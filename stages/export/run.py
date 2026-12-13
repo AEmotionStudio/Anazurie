@@ -1,6 +1,9 @@
 """Export stage: the finished model in other formats.
 
 * obj  - the textured model as OBJ + MTL + texture files, zipped.
+* fbx  - the textured model with its textures embedded, written by Blender
+  (found on the PATH, as the Flatpak org.blender.Blender, or named in
+  STUDIO_BLENDER).
 * stl, 3mf - the shape only, from the full-detail mesh, sized in millimetres
   and standing upright (Z up) for 3D printing.
 
@@ -12,6 +15,10 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
+import shlex
+import shutil
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -23,7 +30,7 @@ sys.path.insert(0, str(STAGE_DIR.parent))
 from glblib import accessor, image_bytes, read_glb  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
-FORMATS = ("obj", "stl", "3mf")
+FORMATS = ("obj", "fbx", "stl", "3mf")
 
 
 def outputs_of(stage: Stage, name: str) -> dict:
@@ -97,6 +104,39 @@ def export_obj(stage: Stage, target: Path) -> dict:
     return {"faces": int(len(faces)), "textures": sorted(pictures), "from": stage.relative(model)}
 
 
+def blender_command() -> list[str] | None:
+    """How to start Blender here, or None when it is not installed."""
+    given = os.environ.get("STUDIO_BLENDER")
+    if given:
+        return shlex.split(given)
+    if shutil.which("blender"):
+        return ["blender"]
+    if shutil.which("flatpak"):
+        found = subprocess.run(["flatpak", "info", "org.blender.Blender"], capture_output=True, timeout=30)
+        if found.returncode == 0:
+            return ["flatpak", "run", "org.blender.Blender"]
+    return None
+
+
+def export_fbx(stage: Stage, target: Path) -> dict:
+    model = existing(stage, outputs_of(stage, "bake").get("mesh")) or existing(stage, outputs_of(stage, "texture").get("mesh"))
+    if model is None:
+        raise SystemExit("export: there is no textured model to export yet")
+    blender = blender_command()
+    if blender is None:
+        raise SystemExit("export: FBX needs Blender, which was not found. Install it, or set STUDIO_BLENDER to the command that starts it.")
+    done = subprocess.run(
+        [*blender, "--background", "--factory-startup", "--python", str(STAGE_DIR / "blender_fbx.py"), "--", str(model), str(target)],
+        capture_output=True, text=True, timeout=900,
+    )
+    marker = next((line for line in done.stdout.splitlines() if line.startswith("FBX-OK")), None)
+    if done.returncode != 0 or marker is None or not target.is_file():
+        tail = "\n".join((done.stdout + done.stderr).strip().splitlines()[-15:])
+        print(tail, file=sys.stderr)
+        raise SystemExit("export: Blender did not write the FBX (details in this stage's log)")
+    return {"from": stage.relative(model), "blender": " ".join(blender), "faces": int(marker.split("faces=")[1])}
+
+
 def print_mesh(stage: Stage):
     """The shape for printing: full detail where it still exists, reduced, cleaned, upright, in millimetres."""
     import trimesh
@@ -162,7 +202,7 @@ def main() -> None:
     unknown = sorted(set(wanted) - set(FORMATS))
     if unknown:
         raise SystemExit(f"export: unknown format {', '.join(unknown)}; choose from {', '.join(FORMATS)}")
-    for old in ("model_obj.zip", "model.stl", "model.3mf"):
+    for old in ("model_obj.zip", "model.fbx", "model.stl", "model.3mf"):
         (stage.out_dir / old).unlink(missing_ok=True)
     if not wanted:
         stage.log("no extra formats asked for")
@@ -176,6 +216,11 @@ def main() -> None:
         path = stage.out_dir / "model_obj.zip"
         metrics["obj"] = export_obj(stage, path)
         outputs["obj"] = stage.relative(path)
+    if "fbx" in wanted:
+        stage.progress("fbx", 0.25, "Writing FBX with Blender")
+        path = stage.out_dir / "model.fbx"
+        metrics["fbx"] = export_fbx(stage, path)
+        outputs["fbx"] = stage.relative(path)
     if "stl" in wanted or "3mf" in wanted:
         stage.progress("print", 0.4, "Preparing the mesh for printing")
         mesh, info = print_mesh(stage)

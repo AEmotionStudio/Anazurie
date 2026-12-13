@@ -265,3 +265,11 @@ Asked for: side/back photos for texture, cut-out preview, several rough shapes, 
 - Browser (headless Chromium, real server): every item above exercised, including a new job taken through both checks with shape 2 picked (server stored `pick: 2` and `view_back`), then cancelled and deleted. No console errors.
 
 **Not checked.** Left, right, top and bottom photos (same code path as back). The "Free space" button for all jobs (the single-job one and the CLI were). Turntable smoothness on a real graphics card: under software rendering it recorded 37 frames in 5.5 s. STL/3MF in a slicer; OBJ in Blender or an engine.
+
+## Loose ends closed (2026-12-13)
+
+- **FBX**: built. Blender 5.3 is installed as a Flatpak (`org.blender.Blender`), which a `which blender` check misses. `stages/export/blender_fbx.py` runs inside Blender (GLB in, FBX out, textures embedded, tangents written). The export stage finds Blender on the PATH, as the Flatpak, or from `STUDIO_BLENDER`. The Flatpak cannot see `/tmp`; job folders under the home folder are fine. 2–5 s.
+- **Exports opened**: FBX, OBJ and STL imported into Blender. All three stand upright with the right triangle counts; OBJ brings albedo, metallic, roughness and normal; FBX brings albedo and normal only (metallic/roughness do not survive Blender's FBX export); STL is 100 mm on its longest side. A Blender render of the imported FBX shows the texture in place. 3MF read back with trimesh's own 3MF loader: millimetres, same size. No slicer is installed, so none was tried.
+- **All five side photos**: `studio run --view-right … --view-back … --view-left … --view-top … --view-bottom …` stored and used all five (`extra_views: back, bottom, left, right, top`). The stand-in pictures were renders of an earlier model, and the "bottom" was a flipped copy of the top; the sword came out with red and teal streaks, which fits those contradictory pictures. Real photographs have not been tried.
+- **Free space for all jobs**: clicked in the page against a copy of three jobs in a separate root: asks first, "Keep" does nothing, then 535 MB to 318 MB; finished models still open; an uploaded rough mesh was kept. The real jobs were not touched.
+- **Turntable on the graphics card**: headless Chromium on the RTX 4070 (ANGLE Vulkan and GL): 177 frames in 5.9 s, 30 per second.

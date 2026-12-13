@@ -348,6 +348,7 @@ fn content_type(path: &FsPath) -> &'static str {
         Some("woff2") => "font/woff2",
         Some("log" | "txt" | "obj" | "ply") => "text/plain; charset=utf-8",
         Some("zip") => "application/zip",
+        Some("fbx") => "application/octet-stream",
         Some("stl") => "model/stl",
         Some("3mf") => "model/3mf",
         _ => "application/octet-stream",

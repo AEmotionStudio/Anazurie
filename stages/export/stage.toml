@@ -1,6 +1,6 @@
 name = "export"
 title = "Export"
-description = "Writes the finished model in other formats: OBJ with separate texture files, or STL and 3MF for 3D printing."
+description = "Writes the finished model in other formats: OBJ with separate texture files, FBX, or STL and 3MF for 3D printing."
 order = 5
 command = [".venv/bin/python", "run.py"]
 
@@ -13,6 +13,11 @@ output = "mesh"
 key = "obj"
 file = "model_obj.zip"
 description = "OBJ, MTL and texture files in one zip"
+
+[[outputs]]
+key = "fbx"
+file = "model.fbx"
+description = "FBX with the textures embedded (written by Blender)"
 
 [[outputs]]
 key = "stl"
@@ -29,7 +34,7 @@ key = "formats"
 type = "string"
 default = ""
 label = "Extra formats"
-help = "Any of obj, stl, 3mf, separated by commas. Empty: this stage is skipped. The page's Export buttons fill this in for a finished job."
+help = "Any of obj, fbx, stl, 3mf, separated by commas. FBX needs Blender installed. Empty: this stage is skipped. The page's Export buttons fill this in for a finished job."
 
 [[settings]]
 key = "print_size_mm"

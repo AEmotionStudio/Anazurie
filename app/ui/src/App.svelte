@@ -36,7 +36,7 @@
   let viewer = $state<ReturnType<typeof Viewer> | null>(null);
   let disk = $state<Disk | null>(null);
   let confirmSlim = $state(false);
-  let exportFormats = $state<Record<string, boolean>>({ obj: false, stl: false, "3mf": false });
+  let exportFormats = $state<Record<string, boolean>>({ obj: false, fbx: false, stl: false, "3mf": false });
   let dragging = $state(false);
   let sending = $state(false);
   let problem = $state("");
@@ -392,6 +392,7 @@
       <p class="downloads export">
         Other formats:
         <label title="OBJ, MTL and texture files in one zip"><input type="checkbox" bind:checked={exportFormats.obj} /> OBJ</label>
+        <label title="Textures embedded; written by Blender, which must be installed"><input type="checkbox" bind:checked={exportFormats.fbx} /> FBX</label>
         <label title="Shape only, from the full-detail mesh, for 3D printing"><input type="checkbox" bind:checked={exportFormats.stl} /> STL</label>
         <label title="Shape only, from the full-detail mesh, for 3D printing"><input type="checkbox" bind:checked={exportFormats["3mf"]} /> 3MF</label>
         <button type="button" disabled={!Object.values(exportFormats).some(Boolean)} onclick={runExport}>Export</button>

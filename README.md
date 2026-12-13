@@ -30,7 +30,7 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 - **A photo with a transparent background** is used as it is: your own cut-out replaces the automatic one.
 - **Enhance** (off by default) first turns the photo into a normal map, and the detail pass follows that instead of the photo. It gives crisper surface detail and adds about a minute. It can change small features such as eyes; look at **Detail reference** to see what it made.
 - **Optional extras** take your own clay render or normal map, or your own rough mesh (GLB, OBJ or PLY). A rough mesh of your own skips VecShape. They also take photos of the back, sides, top and bottom for the texture; without them the unseen sides are made up from the front photo.
-- **Other formats** (under the viewer, on a finished job) exports OBJ with separate texture files, or STL and 3MF for 3D printing. The print files come from the full-detail mesh, 100 mm on the longest side, standing upright.
+- **Other formats** (under the viewer, on a finished job) exports OBJ with separate texture files, FBX with the textures embedded, or STL and 3MF for 3D printing. FBX is written by Blender, so Blender must be installed (on the PATH, or as the Flatpak `org.blender.Blender`; set `STUDIO_BLENDER` to use another copy). FBX carries the colour and normal maps but not metallic and roughness; use GLB or OBJ when those matter. The print files come from the full-detail mesh, 100 mm on the longest side, standing upright.
 - **Soft / Side / Front light**, **Picture** and **Turntable** sit above the viewer. Picture downloads the current view as a PNG with a transparent background; Turntable records one full turn as a WebM video.
 - **Free space** (top of the job list, or per job) deletes the full-detail and rough meshes of finished jobs, which are most of a job's size. The finished model stays. Re-baking or exporting print files in full detail afterwards needs Geometry run again.
 - **Rename** on a job card changes its name.
@@ -45,7 +45,7 @@ scripts/studio.sh continue <job>                      # go on after a check
 scripts/studio.sh run photo.png --review --set geometry.candidates=3
 scripts/studio.sh continue <job> --set geometry.pick=2   # use the second rough shape
 scripts/studio.sh run photo.png --view-back back.png --view-left left.png
-scripts/studio.sh rerun <job> --from export --set export.formats=obj,stl,3mf
+scripts/studio.sh rerun <job> --from export --set export.formats=obj,fbx,stl,3mf
 scripts/studio.sh slim [<job>]                        # free space on one job, or all
 scripts/studio.sh rerun <job> --from texture --set texture.seed=7
 scripts/studio.sh run photo.png --set enhance.enabled=true
@@ -70,7 +70,7 @@ A job passes through seven stages, one at a time. Each stage is a separate progr
 | Mesh preparation | `stages/bridge` | Weld, reduce to 300k faces, drop loose bits, normalise size | 5–10 s |
 | Texture | `stages/texture` | UV unwrap on the GPU, UltraTex painting, PBR maps | 75–90 s |
 | Detail bake | `stages/bake` | Normal map from the full-detail mesh, on the CPU | about 10 s |
-| Export (optional) | `stages/export` | OBJ zip, STL, 3MF | about 15 s |
+| Export (optional) | `stages/export` | OBJ zip, FBX, STL, 3MF | about 15 s |
 
 Other folders:
 

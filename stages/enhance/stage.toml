@@ -1,0 +1,59 @@
+name = "enhance"
+title = "Enhance"
+description = "Optional. Turns the photo into a normal map (or clay render) with Qwen-Image 2.1, which the geometry stage then uses to add finer surface detail."
+order = 0
+command = [".venv/bin/python", "run.py"]
+
+[[inputs]]
+key = "image"
+from = "input"
+
+[[outputs]]
+key = "reference"
+file = "reference.png"
+description = "Normal map or clay render of the photo"
+
+[[settings]]
+key = "enabled"
+type = "bool"
+default = false
+label = "Make a detail reference from the photo"
+help = "Off: this stage is skipped and the photo itself guides the detail pass. On: adds about a minute and uses the Qwen-Image 2.1 files in your ComfyUI models folder (non-commercial licence)."
+
+[[settings]]
+key = "image"
+type = "path"
+label = "Photo"
+help = "Path inside the job folder. Leave empty to use the first image in input/."
+
+[[settings]]
+key = "style"
+type = "string"
+default = "normal"
+choices = ["normal", "clay"]
+label = "Reference style"
+help = "normal: an RGB normal map (what Direct3D-V3 recommends). clay: a grey clay render."
+
+[[settings]]
+key = "resolution"
+type = "int"
+default = 1280
+min = 512
+max = 2048
+label = "Reference size"
+help = "The reference is made at about this many pixels on a side."
+
+[[settings]]
+key = "seed"
+type = "int"
+default = 2026
+min = 0
+label = "Seed"
+
+[[settings]]
+key = "timeout_minutes"
+type = "int"
+default = 20
+min = 1
+max = 240
+label = "Give up after (minutes)"

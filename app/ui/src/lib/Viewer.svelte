@@ -1,0 +1,234 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import * as THREE from "three";
+  import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+  import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+  import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+  export type Mode = "textured" | "clay" | "normals" | "wireframe";
+
+  let { url, mode = "textured" }: { url: string | null; mode?: Mode } = $props();
+
+  let host: HTMLDivElement;
+  let phase = $state<"empty" | "loading" | "ready" | "error">("empty");
+  let detail = $state("");
+  let faces = $state(0);
+
+  let renderer: THREE.WebGLRenderer | undefined;
+  let scene: THREE.Scene;
+  let camera: THREE.PerspectiveCamera;
+  let controls: OrbitControls;
+  let model: THREE.Object3D | null = null;
+  let frame = 0;
+  let loadId = 0;
+  const originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  const clay = new THREE.MeshStandardMaterial({ color: 0xb9b9b9, roughness: 0.85, metalness: 0 });
+  const normals = new THREE.MeshNormalMaterial();
+  const wire = new THREE.MeshBasicMaterial({ color: 0x9fd3ff, wireframe: true });
+
+  function draw() {
+    if (frame || !renderer) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      controls.update();
+      renderer!.render(scene, camera);
+    });
+  }
+
+  function disposeModel() {
+    if (!model) return;
+    scene.remove(model);
+    for (const [mesh, material] of originals) {
+      mesh.geometry.dispose();
+      for (const m of Array.isArray(material) ? material : [material]) {
+        for (const value of Object.values(m)) {
+          if (value instanceof THREE.Texture) value.dispose();
+        }
+        m.dispose();
+      }
+    }
+    originals.clear();
+    for (const made of clayWithDetail.values()) made.dispose();
+    clayWithDetail.clear();
+    model = null;
+  }
+
+  // Clay keeps the model's normal map, so baked surface detail shows without the colours.
+  const clayWithDetail = new Map<THREE.Mesh, THREE.MeshStandardMaterial>();
+  function clayFor(mesh: THREE.Mesh, material: THREE.Material | THREE.Material[]): THREE.Material {
+    const source = (Array.isArray(material) ? material[0] : material) as THREE.MeshStandardMaterial;
+    if (!source?.normalMap) return clay;
+    let made = clayWithDetail.get(mesh);
+    if (!made) {
+      made = clay.clone();
+      made.normalMap = source.normalMap;
+      made.normalScale.copy(source.normalScale);
+      clayWithDetail.set(mesh, made);
+    }
+    return made;
+  }
+
+  function applyMode(current: Mode) {
+    for (const [mesh, material] of originals) {
+      mesh.material =
+        current === "textured" ? material : current === "clay" ? clayFor(mesh, material) : current === "normals" ? normals : wire;
+    }
+    draw();
+  }
+
+  function load(target: string | null) {
+    const id = ++loadId;
+    disposeModel();
+    draw();
+    if (!target) {
+      phase = "empty";
+      return;
+    }
+    phase = "loading";
+    detail = "";
+    new GLTFLoader().load(
+      target,
+      (gltf) => {
+        if (id !== loadId) return;
+        model = gltf.scene;
+        let count = 0;
+        model.traverse((object) => {
+          const mesh = object as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          originals.set(mesh, mesh.material);
+          if (!mesh.geometry.attributes.normal) mesh.geometry.computeVertexNormals();
+          const g = mesh.geometry;
+          count += (g.index ? g.index.count : g.attributes.position.count) / 3;
+        });
+        faces = Math.round(count);
+
+        // Centre the model and pull the camera back until it fits.
+        const box = new THREE.Box3().setFromObject(model);
+        const sphere = box.getBoundingSphere(new THREE.Sphere());
+        const radius = sphere.radius || 1;
+        controls.target.copy(sphere.center);
+        const distance = (radius / Math.sin((camera.fov * Math.PI) / 360)) * 1.15;
+        camera.position.copy(sphere.center).add(new THREE.Vector3(0.45, 0.25, 1).normalize().multiplyScalar(distance));
+        camera.near = distance / 100;
+        camera.far = distance * 100;
+        camera.updateProjectionMatrix();
+
+        scene.add(model);
+        applyMode(mode);
+        phase = "ready";
+      },
+      (progress) => {
+        if (id === loadId && progress.total) detail = `${Math.round((progress.loaded / progress.total) * 100)}%`;
+      },
+      () => {
+        if (id !== loadId) return;
+        phase = "error";
+      },
+    );
+  }
+
+  onMount(() => {
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch {
+      phase = "error";
+      detail = "This browser could not start 3D graphics (WebGL).";
+      return;
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    host.appendChild(renderer.domElement);
+
+    scene = new THREE.Scene();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    camera = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
+    camera.position.set(1, 0.6, 2.2);
+    controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = false;
+    controls.addEventListener("change", draw);
+
+    const resize = new ResizeObserver(() => {
+      const { clientWidth: w, clientHeight: h } = host;
+      if (!w || !h) return;
+      renderer!.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      draw();
+    });
+    resize.observe(host);
+
+    return () => {
+      loadId++;
+      resize.disconnect();
+      cancelAnimationFrame(frame);
+      disposeModel();
+      controls.dispose();
+      for (const m of [clay, normals, wire]) m.dispose();
+      renderer?.dispose();
+      renderer?.domElement.remove();
+      renderer = undefined;
+    };
+  });
+
+  $effect(() => {
+    const target = url;
+    if (renderer) load(target);
+  });
+
+  $effect(() => {
+    const current = mode;
+    if (renderer) applyMode(current);
+  });
+</script>
+
+<div class="viewer" bind:this={host}>
+  {#if phase === "empty"}
+    <p class="note">No model yet. It appears here as soon as a stage finishes.</p>
+  {:else if phase === "loading"}
+    <p class="note">Loading model… {detail}</p>
+  {:else if phase === "error"}
+    <p class="note">{detail || "The model could not be loaded."}</p>
+  {:else}
+    <span class="count">{faces.toLocaleString()} triangles · drag to orbit, scroll to zoom, right-drag to pan</span>
+  {/if}
+</div>
+
+<style>
+  .viewer {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: 320px;
+    border-radius: var(--radius);
+    background: radial-gradient(circle at 50% 35%, #3a3f47, #1b1d21 75%);
+    overflow: hidden;
+  }
+  .viewer :global(canvas) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+  }
+  .note {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    padding: 1rem;
+    text-align: center;
+    color: var(--muted);
+    pointer-events: none;
+  }
+  .count {
+    position: absolute;
+    left: 0.75rem;
+    bottom: 0.6rem;
+    font-size: 0.78rem;
+    color: var(--muted);
+    pointer-events: none;
+  }
+</style>

@@ -1,0 +1,49 @@
+name = "bake"
+title = "Detail bake"
+description = "Bakes the fine surface detail of the full-detail mesh into a normal map on the textured model, so a light model still shades like the detailed one."
+order = 4
+command = [".venv/bin/python", "run.py"]
+
+[[inputs]]
+key = "mesh"
+from = "texture"
+output = "mesh"
+
+[[inputs]]
+key = "raw_mesh"
+from = "bridge"
+output = "raw_mesh"
+
+[[outputs]]
+key = "mesh"
+file = "final.glb"
+description = "Textured model with a normal map"
+
+[[outputs]]
+key = "normal"
+file = "normal.png"
+description = "Tangent-space normal map (OpenGL convention, as glTF uses)"
+
+[[settings]]
+key = "enabled"
+type = "bool"
+default = true
+label = "Bake a normal map"
+help = "Runs on the CPU, no graphics memory needed. Off: this stage is skipped and the textured model is the final result."
+
+[[settings]]
+key = "size"
+type = "int"
+default = 2048
+choices = [1024, 2048, 4096]
+label = "Normal map size"
+help = "2048 already holds nearly all the detail of the full mesh. 4096 takes about four times as long and makes a larger file."
+
+[[settings]]
+key = "max_distance"
+type = "float"
+default = 0.02
+min = 0.001
+max = 0.5
+label = "Search distance"
+help = "How far from the textured model's surface to look for the detailed surface, as a share of the model's size. Places with nothing that close stay flat."

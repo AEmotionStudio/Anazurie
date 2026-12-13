@@ -1,0 +1,114 @@
+# 3DStudio
+
+Turns a photo into a textured 3D model on your own machine. Drop a photo in the browser page, wait about six minutes, and download a GLB with colour, metallic, roughness and normal maps.
+
+Geometry comes from VecShape (rough shape) and Direct3D-V3 (detail). Texture comes from UltraTex. Everything runs locally; the page is served to this machine only.
+
+Built and measured on Linux with an RTX 4070 (12 GB), 32 GB RAM and swap. It needs about 10 GB of free graphics memory while a job runs.
+
+## Start
+
+```sh
+scripts/studio.sh
+```
+
+This builds anything that is out of date, then prints a link such as `http://127.0.0.1:7860/?token=…`. Open it in a browser. The link carries a one-session key; without it the server refuses requests. Stop with Ctrl-C.
+
+In the page:
+
+1. Drop one or more photos on the left. Each photo becomes one model.
+2. Optionally change settings, then press **Make model**.
+3. Watch the job on the right. When it is done, the model shows in the middle.
+4. Use the buttons above the viewer to switch between the final model, the textured model without its normal map, the prepared mesh, the full-detail mesh, the rough shape, the detail reference and the photo. Download links are under the viewer.
+
+Best photos: one object, seen from the front, in flat even light. Shadows and highlights in the photo are painted onto the model.
+
+### Useful options in the page
+
+- **Preset** fills in the settings for a common goal. Low-poly makes a 20,000-triangle model with a 2K texture; Max detail turns Enhance on and makes a one-million-triangle model with a 4K normal map. Settings can still be changed after picking one.
+- **Check the rough shape before adding detail** stops the job after about two minutes so you can approve the shape or try another one before the slow detail pass.
+- **Enhance** (off by default) first turns the photo into a normal map, and the detail pass follows that instead of the photo. It gives crisper surface detail and adds about a minute. It can change small features such as eyes; look at **Detail reference** to see what it made.
+- **Optional extras** take your own clay render or normal map, or your own rough mesh (GLB, OBJ or PLY). A rough mesh of your own skips VecShape.
+- **Run again from here** and **…with a new seed** on each stage row redo that stage and the ones after it, keeping earlier results.
+
+## Command line
+
+```sh
+scripts/studio.sh run photo.png                       # one model, wait for it
+scripts/studio.sh run photo.png --review              # stop at the rough shape
+scripts/studio.sh continue <job>                      # go on after a review
+scripts/studio.sh rerun <job> --from texture --set texture.seed=7
+scripts/studio.sh run photo.png --set enhance.enabled=true
+scripts/studio.sh run photo.png --clay-image clay.png --coarse-mesh rough.glb
+scripts/studio.sh run photo.png --preset low-poly
+scripts/studio.sh stages                              # every stage and setting
+scripts/studio.sh presets                             # every preset and what it changes
+scripts/studio.sh serve --port 7861
+```
+
+Results land in `jobs/<job>/`: `bake/final.glb` is the finished model, `texture/textured.glb` the same without the normal map, `geometry/mesh.glb` the full-detail mesh (about 4 million triangles, no texture), and `logs/` holds one log per stage.
+
+## How it is put together
+
+A job passes through five stages, one at a time. Each stage is a separate program in its own folder with its own Python environment, so they cannot break each other.
+
+| Stage | Folder | What it does | Typical time |
+|---|---|---|---|
+| Enhance (optional) | `stages/enhance` | Photo → normal map or clay render, with Qwen-Image 2.1 | 50–80 s |
+| Geometry | `stages/geometry` | VecShape rough mesh, then Direct3D-V3 detail | 4.5–5 min |
+| Mesh preparation | `stages/bridge` | Weld, reduce to 300k faces, drop loose bits, normalise size | 5–10 s |
+| Texture | `stages/texture` | UV unwrap on the GPU, UltraTex painting, PBR maps | 75–90 s |
+| Detail bake | `stages/bake` | Normal map from the full-detail mesh, on the CPU | about 10 s |
+
+Other folders:
+
+- `app/server` — the Rust program (`studio`): job queue, stage runner, local web server.
+- `app/ui` — the browser page (Svelte, TypeScript, Three.js).
+- `scripts/` — setup scripts, the launcher, and `capped.sh`, which runs every stage under a memory limit so a runaway stage is stopped without taking the desktop down.
+- `models/` — downloaded weights (about 45 GB). `jobs/` — one folder per job. Neither is tracked by git.
+- `docs/build-plan.md` — the build log: decisions, measurements and open items.
+
+Meshes passed between stages are GLB, Y up, front facing +Z.
+
+### Presets
+
+Presets live in `stages/presets.toml`. Each lists only the settings it changes. The server checks every value against the stage manifests when it starts, so a preset cannot drift out of step with a stage unnoticed.
+
+### Adding or changing a stage
+
+A stage is a folder under `stages/` with a `stage.toml` and a program that accepts `--job <job folder>`. The manifest lists its command, inputs, outputs and settings; the page builds its settings forms from it, so a new setting needs no UI work. The program reads `<job>/<stage>/params.json`, writes into `<job>/<stage>/`, prints one JSON progress line per update, and writes `result.json` when it succeeds. `stages/stagelib.py` has the helpers; the existing stages are the examples to copy.
+
+## Setting up on a new machine
+
+Needs: an NVIDIA card with 12 GB, the CUDA toolkit (`nvcc`), `uv`, a Rust toolchain, Node with `pnpm`, and about 60 GB of disk.
+
+```sh
+scripts/setup-geometry.sh          # builds CUDA extensions; slow the first time
+stages/geometry/.venv/bin/python scripts/convert-dinov3.py
+scripts/setup-bridge.sh
+scripts/setup-texture.sh --models  # private ComfyUI + UltraTex weights
+scripts/studio.sh
+```
+
+The geometry weights (about 30 GB) download on the first job.
+
+Enhance needs four Qwen-Image 2.1 files from `Comfy-Org/Qwen-Image-2.1`: the INT8 diffusion model (Turbo, or base plus the Turbo LoRA), `qwen3vl_8b_int8_convrot`, and the VAE. The stage says which file is missing and where to put it.
+
+### The other ComfyUI
+
+The texture and enhance stages run a private, headless ComfyUI in `stages/texture/ComfyUI`, started for each job and stopped after it. If you have a main ComfyUI at `~/ComfyUI`, its `models/` folder is read so weights are not downloaded twice. Nothing is ever written there.
+
+## When something goes wrong
+
+- **"another program is using the graphics card"** — a stage checks for about 9.5 GB of free graphics memory before it starts. Close the other program (a second ComfyUI, a game, a local LLM) and use **Run again from here**. If another program takes the card while a stage is running, that stage fails with an out-of-memory message; the fix is the same.
+- **Dents or dark specks on thin parts of a low-poly model** (a sword blade, for example) — 20,000 triangles is too few for that part. Raise the face budget under Mesh preparation and use **Run again from here**.
+- **Loose fragments or a wrong shape** — run Geometry again with a new seed, or turn on the rough-shape check and retry until the shape is right.
+- **Dark or streaky texture** — run Texture again with a new seed. It takes about 80 seconds and keeps the mesh.
+- **A stage was stopped for using too much memory** — the limit is 20 GB of RAM plus 4 GB of swap per stage. Raise it with `STUDIO_MEM_MAX=24G scripts/studio.sh` if the machine has room.
+- **The page says "Open the link printed in the terminal…"** — open the full link the server printed, including `?token=…`. A new key is made each time the server starts.
+
+Each stage's full output is in `jobs/<job>/logs/<stage>.log`.
+
+## Licences
+
+The models have their own terms; check them before commercial use. In particular DINOv3 is under Meta's DINOv3 License, and Qwen-Image 2.1 Turbo is released for non-commercial use.

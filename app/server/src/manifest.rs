@@ -1,0 +1,331 @@
+//! Stage manifests (`stages/<name>/stage.toml`) and validation of settings.
+
+use std::path::{Component, Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Setting {
+    pub key: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub help: Option<String>,
+}
+
+/// A stage that can stop halfway for the user to look at its result.
+/// `setting` is switched to `first` for the part before the pause and to
+/// `rest` for the part after it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Pause {
+    pub setting: String,
+    pub first: Value,
+    pub rest: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Manifest {
+    pub name: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub order: i64,
+    pub command: Vec<String>,
+    #[serde(default)]
+    pub inputs: Vec<Value>,
+    #[serde(default)]
+    pub outputs: Vec<Value>,
+    #[serde(default)]
+    pub settings: Vec<Setting>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause: Option<Pause>,
+    /// Folder the manifest was read from. Not part of the file or the API.
+    #[serde(skip)]
+    pub dir: PathBuf,
+}
+
+/// A named set of setting changes (`stages/presets.toml`), offered in the UI
+/// and as `studio run --preset <name>`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Preset {
+    pub name: String,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    /// `{stage: {key: value}}`, same shape as a job's settings.
+    #[serde(default)]
+    pub settings: Map<String, Value>,
+}
+
+#[derive(Deserialize)]
+struct PresetFile {
+    #[serde(default)]
+    preset: Vec<Preset>,
+}
+
+/// Parse presets and check every value against the stage manifests, so a
+/// preset that has fallen out of step with a stage is caught at start-up.
+pub fn parse_presets(text: &str, manifests: &[Manifest]) -> Result<Vec<Preset>, String> {
+    let file: PresetFile = toml::from_str(text).map_err(|e| e.to_string())?;
+    for (i, preset) in file.preset.iter().enumerate() {
+        let fail = |why: String| format!("preset {:?}: {why}", preset.name);
+        if !is_safe_name(&preset.name) {
+            return Err(fail("name must be lowercase letters, digits, - or _".into()));
+        }
+        if file.preset[..i].iter().any(|p| p.name == preset.name) {
+            return Err(fail("defined twice".into()));
+        }
+        for (stage, settings) in &preset.settings {
+            let m = manifests.iter().find(|m| &m.name == stage).ok_or_else(|| fail(format!("unknown stage {stage:?}")))?;
+            let settings = settings.as_object().ok_or_else(|| fail(format!("{stage} must be a table")))?;
+            if let Some(key) = settings.keys().find(|k| m.setting(k).is_some_and(|s| s.kind == "path")) {
+                return Err(fail(format!("{stage}.{key} is a file of one job and cannot be preset")));
+            }
+            m.validate(settings).map_err(fail)?;
+        }
+    }
+    Ok(file.preset)
+}
+
+pub fn load_presets(root: &Path, manifests: &[Manifest]) -> Result<Vec<Preset>, String> {
+    let path = root.join("stages").join("presets.toml");
+    match std::fs::read_to_string(&path) {
+        Ok(text) => parse_presets(&text, manifests).map_err(|e| format!("{}: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+/// True when `path` is relative and never leaves the folder it is joined to.
+pub fn is_safe_relative(path: &Path) -> bool {
+    let mut parts = 0;
+    for c in path.components() {
+        match c {
+            Component::Normal(_) => parts += 1,
+            Component::CurDir => {}
+            _ => return false,
+        }
+    }
+    parts > 0
+}
+
+pub fn is_safe_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 40
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+impl Manifest {
+    pub fn parse(text: &str, dir: &Path) -> Result<Manifest, String> {
+        let mut m: Manifest = toml::from_str(text).map_err(|e| e.to_string())?;
+        if !is_safe_name(&m.name) {
+            return Err(format!("stage name {:?} must be lowercase letters, digits, - or _", m.name));
+        }
+        if dir.file_name().and_then(|n| n.to_str()) != Some(m.name.as_str()) {
+            return Err(format!("stage name {:?} does not match its folder", m.name));
+        }
+        match m.command.first() {
+            Some(program) if is_safe_relative(Path::new(program)) => {}
+            _ => return Err("command must start with a program path inside the stage folder".into()),
+        }
+        if let Some(pause) = &m.pause
+            && m.settings.iter().all(|s| s.key != pause.setting)
+        {
+            return Err(format!("pause refers to an unknown setting {:?}", pause.setting));
+        }
+        m.dir = dir.to_path_buf();
+        Ok(m)
+    }
+
+    pub fn setting(&self, key: &str) -> Option<&Setting> {
+        self.settings.iter().find(|s| s.key == key)
+    }
+
+    /// Check settings supplied by a user. Returns them unchanged (nulls dropped);
+    /// defaults are filled in by the stage itself.
+    pub fn validate(&self, given: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+        let mut out = Map::new();
+        for (key, value) in given {
+            let spec = self
+                .setting(key)
+                .ok_or_else(|| format!("{}: unknown setting {key:?}", self.name))?;
+            if value.is_null() {
+                continue;
+            }
+            let bad = |why: &str| format!("{}: setting {key} {why}", self.name);
+            match spec.kind.as_str() {
+                "int" => {
+                    if !(value.is_i64() || value.is_u64()) {
+                        return Err(bad("must be a whole number"));
+                    }
+                }
+                "float" => {
+                    if !value.is_number() {
+                        return Err(bad("must be a number"));
+                    }
+                }
+                "bool" => {
+                    if !value.is_boolean() {
+                        return Err(bad("must be true or false"));
+                    }
+                }
+                "path" => match value.as_str() {
+                    Some(p) if is_safe_relative(Path::new(p)) => {}
+                    _ => return Err(bad("must be a path inside the job folder")),
+                },
+                _ => {
+                    if !value.is_string() {
+                        return Err(bad("must be text"));
+                    }
+                }
+            }
+            if let Some(n) = value.as_f64()
+                && (spec.min.is_some_and(|lo| n < lo) || spec.max.is_some_and(|hi| n > hi)) {
+                    return Err(bad(&format!(
+                        "must be between {} and {}",
+                        spec.min.map_or("-∞".into(), |v| v.to_string()),
+                        spec.max.map_or("∞".into(), |v| v.to_string())
+                    )));
+                }
+            if let Some(choices) = &spec.choices {
+                let hit = choices.iter().any(|c| match (c.as_f64(), value.as_f64()) {
+                    (Some(a), Some(b)) => a == b,
+                    _ => c == value,
+                });
+                if !hit {
+                    return Err(bad("is not one of the allowed choices"));
+                }
+            }
+            out.insert(key.clone(), value.clone());
+        }
+        Ok(out)
+    }
+}
+
+/// Read every `stages/*/stage.toml`, in running order.
+pub fn load_all(root: &Path) -> Result<Vec<Manifest>, String> {
+    let stages = root.join("stages");
+    let mut found = Vec::new();
+    let entries = std::fs::read_dir(&stages).map_err(|e| format!("{}: {e}", stages.display()))?;
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        let file = dir.join("stage.toml");
+        if !file.is_file() {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        found.push(Manifest::parse(&text, &dir).map_err(|e| format!("{}: {e}", file.display()))?);
+    }
+    if found.is_empty() {
+        return Err(format!("no stages found under {}", stages.display()));
+    }
+    found.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.name.cmp(&b.name)));
+    Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const SAMPLE: &str = r#"
+name = "demo"
+order = 2
+command = [".venv/bin/python", "run.py"]
+[[settings]]
+key = "faces"
+type = "int"
+default = 300000
+min = 5000
+max = 2000000
+[[settings]]
+key = "resolution"
+type = "int"
+choices = [512, 1024]
+[[settings]]
+key = "mesh"
+type = "path"
+[[settings]]
+key = "on"
+type = "bool"
+"#;
+
+    fn demo() -> Manifest {
+        Manifest::parse(SAMPLE, Path::new("/x/stages/demo")).unwrap()
+    }
+
+    #[test]
+    fn presets_are_checked_against_the_stages() {
+        let stages = [demo()];
+        let good = "[[preset]]\nname = \"light\"\ntitle = \"Light\"\n[preset.settings.demo]\nfaces = 20000\non = true\n";
+        let presets = parse_presets(good, &stages).unwrap();
+        assert_eq!(presets[0].settings["demo"]["faces"], 20000);
+        let bad = |body: &str| parse_presets(&format!("[[preset]]\nname = \"p\"\ntitle = \"P\"\n{body}"), &stages).is_err();
+        assert!(bad("[preset.settings.demo]\nfaces = 1\n"), "below the minimum");
+        assert!(bad("[preset.settings.demo]\nnope = 1\n"), "unknown setting");
+        assert!(bad("[preset.settings.other]\nfaces = 20000\n"), "unknown stage");
+        assert!(bad("[preset.settings.demo]\nmesh = \"a.glb\"\n"), "paths belong to one job");
+        assert!(parse_presets(&format!("{good}{good}"), &stages).is_err(), "same name twice");
+        assert!(parse_presets("", &stages).unwrap().is_empty());
+    }
+
+    fn check(v: Value) -> Result<Map<String, Value>, String> {
+        demo().validate(v.as_object().unwrap())
+    }
+
+    #[test]
+    fn accepts_good_settings_and_drops_nulls() {
+        let out = check(json!({"faces": 100000, "resolution": 1024, "mesh": "input/a.glb", "on": true, "extra": null}));
+        assert!(out.is_err(), "unknown key must be refused even when null");
+        let out = check(json!({"faces": 100000, "resolution": 1024, "mesh": "input/a.glb", "on": null})).unwrap();
+        assert_eq!(out.len(), 3);
+    }
+
+    #[test]
+    fn refuses_bad_settings() {
+        assert!(check(json!({"faces": 10})).is_err());
+        assert!(check(json!({"faces": 1.5})).is_err());
+        assert!(check(json!({"faces": "many"})).is_err());
+        assert!(check(json!({"resolution": 768})).is_err());
+        assert!(check(json!({"on": 1})).is_err());
+        assert!(check(json!({"mesh": "../other/a.glb"})).is_err());
+        assert!(check(json!({"mesh": "/etc/passwd"})).is_err());
+        assert!(check(json!({"mesh": ""})).is_err());
+    }
+
+    #[test]
+    fn refuses_bad_manifests() {
+        assert!(Manifest::parse(SAMPLE, Path::new("/x/stages/other")).is_err());
+        let abs = SAMPLE.replace(".venv/bin/python", "/usr/bin/python");
+        assert!(Manifest::parse(&abs, Path::new("/x/stages/demo")).is_err());
+        let up = SAMPLE.replace(".venv/bin/python", "../x/python");
+        assert!(Manifest::parse(&up, Path::new("/x/stages/demo")).is_err());
+    }
+
+    #[test]
+    fn safe_paths() {
+        assert!(is_safe_relative(Path::new("a/b.glb")));
+        assert!(is_safe_relative(Path::new("./a")));
+        assert!(!is_safe_relative(Path::new("a/../../b")));
+        assert!(!is_safe_relative(Path::new("/a")));
+        assert!(!is_safe_relative(Path::new("")));
+        assert!(is_safe_name("geo-1_a"));
+        assert!(!is_safe_name("Geo"));
+        assert!(!is_safe_name("a/b"));
+    }
+}

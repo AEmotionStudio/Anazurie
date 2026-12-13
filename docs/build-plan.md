@@ -1,0 +1,237 @@
+# 3DStudio build plan
+
+## Context
+
+3DStudio is a local, single-user tool that turns a photo into a textured 3D model using Direct3D-V3 (geometry) and UltraTex (texture) on an RTX 4070 with 12 GB VRAM and 32 GB RAM. The project folder holds only `docs/stack-decision-review.md`; nothing is built.
+
+Review of that doc, its sources, a walkthrough video and the community node repos changed the route:
+
+- The community Direct3D-V3 ComfyUI nodes are Windows-only, so the official code is the only geometry route on Linux.
+- The official weights are full precision (Direct3D-V3 18 GB, VecShape 17.4 GB). Whether they fit in 12 GB VRAM / 32 GB RAM is unmeasured and is the main risk.
+- Multi-view geometry is a community addition, not in the official code.
+- The owner chose a modular layout: one self-contained part per model, bridged by a mesh file.
+
+Outcome wanted: a working photo → textured GLB pipeline first, proven on the command line, then a Rust server and browser UI on top.
+
+## Route (decisions now fixed)
+
+- **Layout:** one folder per stage, each with its own uv venv, run one at a time as a separate process. No Docker/podman at runtime.
+- **Stages:** `geometry` (Direct3D-V3 + VecShape, official code) → `bridge` (cleanup, reduce, UV unwrap; no torch) → `texture` (second, minimal headless ComfyUI with the core UltraTex template).
+- **Contract:** each stage is `run.py --job <dir>`; it reads inputs from the job folder, writes outputs plus `result.json`, and prints JSON progress lines. Each stage has a `stage.toml` describing command, inputs, outputs and settings; the UI builds its forms from it.
+- **Mesh handoff:** GLB, Y-up, centred, normalised to a unit box. Front axis to be fixed in Phase 3 against what UltraTex expects.
+- **Same torch pin in both torch venvs** (Python 3.12, torch 2.14.1 + cu130) so uv stores it once on btrfs.
+- **Existing `~/ComfyUI` is never modified.** The texture stage only reads its `models/` folder (it already has `birefnet.safetensors`); new weights go in `3DStudio/models/`.
+- **App:** Rust (axum + tokio) server; TypeScript + Svelte + Vite + Three.js (WebGL) UI in a normal browser.
+- **First version scope:** one photo per model, batch of photos, optional user-supplied clay/normal image, optional own coarse mesh. No multi-view geometry.
+
+## Folder layout
+
+```
+3DStudio/
+  docs/build-plan.md            # this plan, kept current
+  docs/stack-decision-review.md # marked superseded, corrections noted
+  stages/geometry/              # stage.toml, run.py, pyproject.toml, vendor/Direct3D-V3 (pinned), wheels/
+  stages/bridge/                # stage.toml, run.py, pyproject.toml
+  stages/texture/               # stage.toml, run.py, ComfyUI/ (pinned tag), workflow/, extra_model_paths.yaml
+  models/                       # shared weights: hf/ (HF_HOME), comfy/ (UltraTex files)
+  jobs/<id>/                    # job.json, input/, geometry/, bridge/, texture/, logs/
+  app/server/                   # Rust crate: `studio run` and `studio serve`
+  app/ui/                       # Svelte + Vite + Three.js
+  scripts/                      # setup-geometry.sh, setup-bridge.sh, setup-texture.sh, measure.sh
+```
+
+## Phases
+
+Each phase ends at a gate. Phases 1–3 are the proof; no server or UI work starts before Gate 3 passes.
+
+### Phase 0 — Scaffold and docs
+- `git init`, `.gitignore` (venvs, `models/`, `jobs/`, vendored checkouts).
+- Write `docs/build-plan.md`; add a "superseded" header and the verified corrections to `docs/stack-decision-review.md`.
+- Create the folder layout and `scripts/measure.sh` (polls `nvidia-smi` and process RSS, writes peak VRAM/RAM and wall time).
+
+### Phase 1 — Geometry stage
+- `scripts/setup-geometry.sh`: uv venv (Python 3.12, uv downloads it); torch 2.14.1 / torchvision 0.29.1 from the cu130 index; clone Direct3D-V3 at a recorded commit; `requirements.txt`; build flash-attn at commit `edb5c76e…` with `CXXFLAGS=-std=c++20`, `MAX_JOBS=2`; build `third_party/voxelization` and `fill_holes`; install VecShape pinned to a recorded commit. Save built wheels to `stages/geometry/wheels/`.
+- Build fallback order if nvcc 13.5 rejects GCC 16.2: (1) older GCC via `CC`/`CXX`/`CUDAHOSTCXX` — needs a system package, ask first; (2) build wheels in a CUDA 13.0 container — needs podman, ask first.
+- `HF_HOME=3DStudio/models/hf`. An HF token file already exists; DINOv3 is gated, so access must be approved on the owner's account before the first run.
+- `run.py` wraps the official `infer.py`: `--image`, `--resolution`, `--max-tokens`, `--steps`, `--cfg`, `--seed`, `--no-enhance`, `--coarse-mesh`, `--target-faces`.
+- First run: resolution 1024 (cascade 512 → 1024), `--max-tokens 120000`, `--no-enhance`. Then repeat with enhance on, and with a hand-supplied clay image, to compare.
+- Record: peak VRAM and RAM per sub-step, time, face count, whether the GLB has UVs, mesh axes and scale.
+- **Gate 1:** a mesh is produced within 12 GB VRAM without swapping the machine to a halt. If not: lower tokens (75k), then `--resolution 512`, then replace the coarse step with the INT8 VecShape nodes inside the texture stage's ComfyUI and pass `--coarse-mesh`.
+
+### Phase 2 — Bridge stage
+- Small venv: trimesh, pyfqmr, xatlas, numpy.
+- `run.py`: load raw mesh → drop small disconnected parts → reduce to target faces (default 300k; test 500k–1M) → xatlas unwrap → normalise scale/axes → write `prepared.glb`; keep the raw mesh path in `result.json`.
+- **Gate 2:** prepared mesh has one non-overlapping UV set, loads in a viewer, and unwrap time is tolerable at the default target.
+- Later addition (after Gate 3): bake a normal map from the raw mesh onto the reduced one.
+
+### Phase 3 — Texture stage
+- `scripts/setup-texture.sh`: clone ComfyUI at the latest tag (≥ 0.46), uv venv with the same torch pin, core requirements only, no custom nodes. `extra_model_paths.yaml` points at `3DStudio/models/comfy` and, read-only, `~/ComfyUI/models`.
+- Download the six missing UltraTex files (about 12.7 GB) from `Comfy-Org/UltraTex` into `models/comfy`.
+- Export the core UltraTex template to API-format JSON in `stages/texture/workflow/`; find how the Load 3D node stores the front camera so it can be set without the UI.
+- `run.py`: start ComfyUI on `127.0.0.1:8189`, wait for ready, submit the workflow with mesh, reference image and texture size, poll to completion, copy the GLB and PNG maps into the job folder, stop the process.
+- **Gate 3:** photo → textured PBR GLB end to end from the command line on this machine, with the reference landing on the correct face. If 12 GB is too tight: fall back to the UltraTex Modular nodes (GGUF Q4, built-in unwrap) with the EGL context workaround.
+
+### Phase 4 — Rust server (`app/server`)
+- One crate, two commands: `studio run <image>` (runs the three stages in order; replaces the manual steps) and `studio serve`.
+- Reads every `stages/*/stage.toml`; owns job folders, a single-slot queue, child-process supervision, cancel, and log capture.
+- HTTP: list stages and settings, create job (multipart upload), job status, progress stream (SSE), cancel, re-run one stage, serve job files.
+- Security: bind `127.0.0.1`, check `Host` and `Origin`, per-session token, upload type/size limits, path checks on served files.
+
+### Phase 5 — UI (`app/ui`)
+- Drag-and-drop photos (batch), optional clay image and coarse mesh, settings forms generated from the stage manifests, presets (default, max detail, low-poly).
+- Job list with per-stage progress, elapsed time, cancel, and re-run of a single stage with a new seed.
+- Three.js viewer: reduced textured mesh by default, raw mesh on request, clay / normal / textured / wireframe modes, download links.
+- Hints for flat lighting and a front-facing photo.
+
+### Phase 6 — Follow-ups (not in the first version)
+- Coarse-mesh preview and approval before refining (split the geometry stage into VecShape and refine steps via the Python API).
+- Normal-map bake, low-poly export preset, metallic/roughness toggle.
+
+## What is needed from the owner
+- DINOv3 access approved on the Hugging Face account whose token is on this machine.
+- About 52 GB of downloads before Qwen-Image, against 121 GB free.
+- A decision only if the native build fails: installing an older GCC or podman.
+
+## Verification
+- **Per gate:** `scripts/measure.sh` output saved under `jobs/<id>/logs/`, with peak VRAM, peak RAM and time per stage recorded in `docs/build-plan.md`.
+- **Gate 1:** `stages/geometry/run.py --job jobs/test1` produces a GLB; open it with trimesh to report faces, UV presence and bounds.
+- **Gate 2:** bridge output checked with trimesh for UV coverage and overlap; viewed in a browser glTF viewer.
+- **Gate 3:** `run.py` for all three stages in sequence on two test photos (one character, one hard-surface object); inspect the textured GLB and the PNG maps.
+- **Server:** `cargo test` for manifest parsing, job state and path checks; `studio run` reproduces Gate 3; curl checks that a wrong `Host`, `Origin` or token is rejected.
+- **UI:** run `studio serve`, drive a full job in the browser, and confirm progress, cancel, viewer modes and downloads work; `~/ComfyUI` is unchanged (`git status` and venv untouched) after everything.
+
+## Progress log
+
+### 2026-12-13
+
+**Done**
+- Phase 0 scaffold; `stages/stagelib.py` implements the stage contract.
+- Bridge stage (Gate 2 passed on test meshes). Synthetic 1.3M faces → 100k: 43 s, under 1 GB RAM. Welds seam-split vertices before cleanup.
+- Texture stage (Gate 3 passed for the texture half, on ComfyUI's sample frog mesh and photo):
+
+| Run | Time | GPU peak (total on card) | RAM peak |
+|---|---|---|---|
+| Sample mesh with its own UVs, 1024 views, 4096 maps, both passes | 105 s | 11.7 GB of 12.3 GB | 13.2 GB |
+| Same mesh re-unwrapped by the bridge stage (xatlas) | 139 s | 11.5 GB | 12.7 GB |
+
+- Geometry stage: environment, requirements and entry point in place; flash-attn / CUDA extension build and first run still open (Gate 1).
+
+**Changes from the plan**
+- Geometry runs VecShape, the optional Qwen step and the Direct3D-V3 refine as separate processes, and keeps one refine stage on the GPU at a time. Upstream `infer.py` loads everything onto the GPU together.
+- DINOv3 no longer needs gated access: `scripts/convert-dinov3.py` turns the ungated ComfyUI repackage into a local model folder (`models/dinov3-vith16plus`). All 615 tensors match by name and shape. The architecture settings are taken from ComfyUI's configuration, not from Meta's gated original.
+- The texture workflow is ComfyUI's core UltraTex template rebuilt for headless use: a Create Camera Info node replaces the browser-driven Load 3D camera. Front is the +Z face, Y up; camera distance is in bounding-sphere diameters.
+- Optional extra texture references (right, back, left, top, bottom) are wired in; the core UltraTex node supports them.
+- The Direct3D-V3 checkout is sparse (pinned commit, no example assets): the full repository is several GB.
+
+**Noted for later**
+- ComfyUI core 0.48 has its own Direct3D-V3 nodes and Comfy-Org publishes repackaged weights (3 GB per stage bf16, 1.6 GB INT8). No workflow template is published yet and the official sampler is non-standard, so this is a fallback, not the route.
+- ComfyUI core also has Decimate, Unwrap UVs, Fill Holes and Bake Normal Map from Mesh nodes; the normal-map bake in Phase 6 can use them.
+- UltraTex at default settings leaves about 0.6 GB of the card free. Close GPU-heavy programs before texturing; 2048 views will need the low-memory fallback.
+- Texture placement on the model has been checked only through the baked maps, not yet in a 3D viewer.
+
+### 2026-12-13, later: crash and its fix
+
+**What happened.** At 07:17 the kernel ran out of memory and killed a process inside the editor's process group, which took the editor session down. The largest memory users at that moment were one `python` process (12.2 GB including swap; not identified) and four CUDA compiler processes from the flash-attn build (12.5 GB together). The build had finished 18 of 96 CUDA files in about 80 minutes, so it would have needed roughly seven hours in total.
+
+**Changes**
+- flash-attn is no longer built. `stages/geometry/shims/flash-attn` is a PyTorch-native stand-in for the four functions Direct3D-V3 and VecShape call (plain attention, inference only). It matches a float64 reference to 3.4e-6, refuses unsupported options, and takes 25 ms for a 120k-token call. `USE_REAL_FLASH_ATTN=1 scripts/setup-geometry.sh` builds the real library instead.
+- `scripts/capped.sh` runs a command in its own systemd scope with a memory limit, so an overrun stops that job only. Builds and geometry runs go through it.
+- The two Direct3D-V3 CUDA extensions (`cudavoxelize`, `fillhole_cpp`) built in minutes with GCC 16.2 and nvcc 13.5. The toolchain risk from the plan did not materialise.
+- VecShape is installed. It moves each of its models to the GPU only while that model runs.
+
+**Not verified.** The stand-in has not been compared against the real flash-attn on a full generation, only against a reference calculation of the same maths.
+
+## Progress log — first full run (2026-12-13)
+
+Photo → textured GLB worked end to end from the command line on `sir_frog.png` (job `jobs/geo1`). Gates 1–3 pass for one photo; the second (hard-surface) test photo is still to do.
+
+| Stage / step | Time | GPU added | RAM peak | Result |
+|---|---|---|---|---|
+| geometry: VecShape coarse | 135 s | 8.8 GB | 18.4 GB (at the 18 GB cap) | 1.12M faces |
+| geometry: Direct3D-V3 refine, 512 → 1024, 120k tokens, no enhance | 171 s | 7.2 GB | 10.9 GB | 4.0M faces, no UVs |
+| bridge: reduce to 300k, unwrap | 502 s (unwrap 492 s) | none | 2.3 GB | 299,590 faces, 119 loose parts removed, not watertight |
+| texture: UltraTex, 4096 atlas | 72 s | 10.6 GB | 16.2 GB | PBR GLB, 28 MB |
+
+Checked by rendering five views of the result (`docs/img/gate3-frog-views.png`): the model matches the photo, Y is up, the front faces +Z, and the texture lands on the right surfaces, so `front_yaw` 0 is correct for geometry-stage output.
+
+Fixes made on the way:
+- The geometry stage now refuses to start a step when less than about 9.5 GB of GPU memory is free (`STUDIO_MIN_FREE_GPU_MIB`). The first attempt failed because another project's benchmark held 9 GB of the card.
+- transformers 5.27 renamed the DINOv3 position module (`rope_embeddings` → `rotary_emb`); `stages/geometry/run.py` adds the old name as an alias instead of patching the vendored code.
+
+Open:
+- xatlas unwrap took 492 s at 300k faces on this mesh (55 s on the 166k-face sample). Another program was using the GPU, and probably the CPU, during that run, so the figure needs repeating on an idle machine before deciding whether to change the unwrap settings.
+- VecShape's RAM peak sits at the cap; measure it uncapped to learn its true need.
+- Enhance and clay-image variants, and the second test photo, are not yet run.
+
+## Progress log — second photo, server and UI (2026-12-13)
+
+Gate 3 is passed on both test photos (frog character, `viking_wolf_rune_axe.png` hard-surface). Axe run: geometry 234 s (8.9 GB GPU, 18.1 GB RAM, 2.36M faces), bridge 256 s, texture 71 s.
+
+Changes:
+- **Unwrap moved to the GPU.** xatlas took 492 s and 486 s on the 300k-face frog mesh in two runs, so it is the mesh, not interference. The texture stage now inserts ComfyUI's `UnwrapMesh` (pec) when the mesh has no UVs (`texture.unwrap` = auto / always / never); the whole texture stage then takes about 90 s. `bridge.unwrap` now defaults to off, and the bridge takes about 10 s. Renders of both variants look the same.
+- **Server (`app/server`, Rust, axum + tokio, no unsafe).** `studio stages | run | rerun | serve`. One job at a time; each stage runs in its own named systemd scope with the memory cap, and cancel stops the whole scope. 11 unit tests. Live checks against stand-in stages: missing/wrong token 401, wrong Host or Origin 403, non-image upload 415, bad settings 400, path escapes 404, queue, cancel (no stray processes), re-run, delete.
+- **UI (`app/ui`, Svelte 5 + Vite + Three.js).** Type-checks and builds; served by the server. Not yet seen rendered in a browser.
+- **`scripts/studio.sh`** builds what is missing and starts the server.
+- Full run through `studio run` on the frog: geometry 309 s, bridge 8 s, texture 76 s — about 6.5 minutes per model.
+
+Open: look at the UI in a browser; enhance and clay-image variants; texture progress is still time-based; VecShape RAM peak sits at the cap.
+
+## Progress log — live progress, rough-shape approval, browser test (2026-12-13)
+
+- **Texture progress is real.** The texture stage follows ComfyUI's websocket and reports the node that is running and sampler steps ("Painting colour: step 2/4").
+- **Rough-shape approval.** `stage.toml` can declare a `[pause]` (geometry does: `steps_to_run` coarse, then refine). A job created with review on stops after the first part with status `review`; `POST /api/jobs/<id>/continue` or `studio continue <id>` goes on, and a re-run of that stage makes another rough shape. UI: a checkbox, then "Looks right, add detail" / "Try another shape".
+- **Both GPU stages check for a free card** before starting (shared `Stage.require_free_gpu`).
+- **Browser test** with headless Chromium driven by a script, against the real pipeline: page load, settings forms, refusal of a non-image, full job with approval pause, live progress messages, viewer modes, orbit, download, rough shape shown during review, "Try another shape", cancel of a running geometry stage (GPU back to idle within seconds, no stray processes), delete. One bug found and fixed: a new job was not selected, so the viewer kept the previous model. Screenshots: `docs/img/ui-review.png`, `docs/img/ui-running.png`.
+- Third photo (stylised lion, three-quarter view) worked but with a weaker texture; a texture reseed improved the mane. Loose fragments in the mesh need a geometry reseed.
+- Enhance needs `Qwen/Qwen-Image-2.1-Turbo`, 32.5 GB, non-commercial licence. Not downloaded.
+
+Open: enhance, clay-image and own-rough-mesh inputs never run; presets; normal-map bake; VecShape RAM peak at the cap; nothing committed.
+
+## Progress log — enhance stage (2026-12-13)
+
+- New optional stage `stages/enhance` (order 0, off by default): photo → normal map (or clay render) with Qwen-Image 2.1 on the project's ComfyUI, using the INT8 files already in `~/ComfyUI/models` (base model + Turbo LoRA, 8-step Turbo schedule, cfg 1, official Direct3D-V3 prompts copied into `stages/enhance/prompts/`). No download. It shares the texture stage's ComfyUI and venv (`stages/enhance/.venv` is a link); the ComfyUI helper code moved to `stages/comfylib.py`.
+- The geometry stage uses, in order: the user's clay image, the enhance stage's reference, its own official-Qwen output, the photo.
+- Measured on the frog: 53–83 s, 10.5 GB GPU added, 14.4 GB RAM.
+- Comparison from the same rough mesh (`docs/img/enhance-compare.png`): sharper eyelids, rivet rings, lotus and folds, and a smooth cape where the photo-guided mesh had facets. Cost: the eyes follow the normal map's half-closed lids instead of the photo's round eyes.
+- Full job through `studio run --set enhance.enabled=true`: enhance 53 s, geometry 304 s, bridge 8 s, texture 74 s.
+- Not compared against the official full-precision Qwen-Image-2.1-Turbo (32.5 GB).
+
+## Detail reference in the page (2026-12-13)
+
+- The viewer row now lists images as well as models: "Detail reference" (the enhance stage's normal map) and "Photo" sit beside Textured / Prepared / Full detail / Rough. Images are drawn in the viewer area; the Display buttons are dimmed for them. A tip under the reference says to rerun with Enhance off or a new Enhance seed if it changed something that matters.
+- Browser check (headless Chromium, real server): enhanced job shows all six buttons, default stays the 3D model, reference shown at 1280×1280, photo at 1024×1024, switching back to 3D works, a job without enhance has no "Detail reference" button, no console errors. Screenshot: `docs/img/ui-detail-reference.png`.
+- Not checked: the reference showing by default while a job is still in geometry.
+
+## Open items (2026-12-13)
+
+- Not checked: the "Optional extras" upload fields in the page (own clay image / rough mesh were run from the command line only); a rough mesh from another tool (different scale or orientation).
+- Known limits: VecShape RAM peak sits at the 18 GB cap (true need unmeasured); a program taking the GPU mid-run still fails the job; some meshes have loose fragments (fix: new geometry seed); enhance can change likeness (frog's eyes); INT8 Qwen not compared with the official full-precision model.
+- Housekeeping: nothing committed to git; test jobs under `jobs/` use disk; `/home` is 94% full.
+
+## Own inputs and clay style (2026-12-13)
+
+Both run on the frog through `studio run`; five-view renders checked by eye.
+
+- `--clay-image` (the earlier normal map) plus `--coarse-mesh` (an earlier VecShape mesh), job `6b1eea1f-24e10d`: PASS. VecShape was skipped, the log shows `detail reference: input/clay.png`, uploads were stored as `input/clay.png` and `input/coarse.glb`. Enhance skipped, geometry 166 s, bridge 8 s, texture 73 s.
+- `enhance.style=clay`, job `6b1eeb16-61ba60`: PASS. The reference is a clean grey clay render on white. Enhance 44 s, geometry 297 s, bridge 8 s, texture 73 s. Result looks much the same as the normal-map style; eyes are again half-lidded.
+- README.md written.
+
+## Normal-map bake and presets (2026-12-13)
+
+**Bake stage** (`stages/bake`, order 4, on by default, uses the bridge stage's environment through a symlink; CPU only).
+- For each texel of the textured model's UV layout: position on the model, then the four nearest vertices of the raw mesh (KD-tree), weighted by closeness and by facing the same way; the result is stored in tangent space. Normals and tangents are written into `bake/final.glb` so viewers use the basis the map was baked against. `texture/textured.glb` is left as it was.
+- Check on a 20k-face stand-in, decoding `final.glb` independently by the glTF rules: mean angle to the raw mesh's normals 11.3° without the map, 1.6° with it (13.9° with the bitangent flipped, so the convention is right).
+- Times: 8 s at 2048 on 300k or 20k faces; 21 s at 4096 on 1M faces. No GPU memory.
+- Page: new "Final" button (shown by default); Clay mode keeps the normal map. Browser check passed with no console errors. Comparison: `docs/img/bake-low-poly.png` (left without, right with the map, 19,716 triangles).
+- Known limit: thin parts (the sword blade) show dents and dark specks at 20k faces. They are in the reduced mesh itself, not the map.
+
+**Presets** (`stages/presets.toml`, `GET /api/presets`, `studio presets`, `studio run --preset`). Values are checked against the manifests at start-up; `--set` wins over a preset. 13 server tests pass.
+- `low-poly`: 20,000 faces, 2K texture. Run through `--preset low-poly`: geometry 212 s (own rough mesh), bridge 8 s, texture 59 s, bake 8 s; final GLB 9.4 MB.
+- `max-detail`: Enhance on, 1,000,000 faces, 4K normal map. The 1M-face and 4K-bake part ran in one job (texture 79 s, bake 21 s, final GLB 65 MB); Enhance was tested in earlier jobs; the preset as a whole has not been run by name.
+
+**Detail resolution 1536** (not in any preset).
+- Needed a further 6 GB download (`shape_transformers_1536`); `models/hf` is now 35 GB.
+- With the default 120k token budget: out of GPU memory at the 1536 pass (81k tokens). With 60k: PASS, 9.1 GB GPU peak, geometry 467 s against 212 s.
+- Close-up against 1024 (`docs/img/detail-1024-vs-1536.png`, left 1024, right 1536): slightly crisper emblem edges, slightly rougher flat areas; no clear gain.
+
+Open: running two `studio` processes at once (for example `run` while `serve` is up) is not prevented; each has its own queue.

@@ -1,0 +1,29 @@
+# Named starting points for the settings. Each one lists only what it changes
+# from the stages' defaults. Offered in the page and as
+#   scripts/studio.sh run photo.png --preset <name>
+# Every value is checked against the stage manifests when the server starts.
+
+[[preset]]
+name = "low-poly"
+title = "Low-poly"
+description = "A light model for games and real-time use: 20,000 triangles with a 2K texture. The normal map carries the detail the triangles no longer can."
+
+[preset.settings.bridge]
+target_faces = 20000
+
+[preset.settings.texture]
+texture_size = 2048
+
+[[preset]]
+name = "max-detail"
+title = "Max detail"
+description = "The most detail this machine gives: a detail reference from the photo, one million triangles and a 4K normal map. About two minutes slower, and the file is around 65 MB."
+
+[preset.settings.enhance]
+enabled = true
+
+[preset.settings.bridge]
+target_faces = 1000000
+
+[preset.settings.bake]
+size = 4096

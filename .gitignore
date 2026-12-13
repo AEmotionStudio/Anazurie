@@ -1,0 +1,25 @@
+# Environments and build output
+.venv/
+__pycache__/
+*.pyc
+target/
+node_modules/
+dist/
+
+# Weights, jobs and vendored checkouts are not tracked
+/models/
+/jobs/
+/stages/geometry/vendor/
+/stages/geometry/wheels/
+/stages/texture/ComfyUI/
+
+# Local secrets and editor files
+.env
+.env.*
+*.log
+
+# Build leftovers
+*.egg-info/
+
+# Written by scripts/setup-texture.sh with this machine's paths
+/stages/texture/extra_model_paths.yaml

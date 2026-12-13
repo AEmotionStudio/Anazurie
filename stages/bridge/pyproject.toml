@@ -1,0 +1,16 @@
+[project]
+name = "studio-stage-bridge"
+version = "0.1.0"
+description = "3DStudio mesh preparation stage"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy>=2.0",
+    "scipy>=1.13",
+    "trimesh>=4.4",
+    "pyfqmr>=0.3",
+    "xatlas>=0.0.9",
+    "pillow>=10.0",
+]
+
+[tool.uv]
+package = false

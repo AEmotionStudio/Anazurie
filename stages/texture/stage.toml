@@ -1,0 +1,166 @@
+name = "texture"
+title = "Texture"
+description = "Paints the prepared mesh from the photo with UltraTex and bakes albedo, metallic and roughness maps into a GLB."
+order = 3
+command = [".venv/bin/python", "run.py"]
+
+[[inputs]]
+key = "mesh"
+from = "bridge"
+output = "mesh"
+
+[[inputs]]
+key = "image"
+from = "input"
+
+[[outputs]]
+key = "mesh"
+file = "textured.glb"
+description = "Textured PBR model"
+
+[[outputs]]
+key = "albedo"
+file = "albedo.png"
+
+[[outputs]]
+key = "roughness"
+file = "roughness.png"
+
+[[outputs]]
+key = "metallic"
+file = "metallic.png"
+
+[[settings]]
+key = "input_mesh"
+type = "path"
+label = "Mesh to texture"
+help = "Path inside the job folder. Leave empty to use the prepared mesh. The mesh must have UVs."
+
+[[settings]]
+key = "image"
+type = "path"
+label = "Reference photo"
+help = "How the object should look from the front. Leave empty to use the first image in input/."
+
+[[settings]]
+key = "view_right"
+type = "path"
+label = "Right-side photo"
+help = "Optional extra reference of the object's right side."
+
+[[settings]]
+key = "view_back"
+type = "path"
+label = "Back photo"
+help = "Optional extra reference of the back."
+
+[[settings]]
+key = "view_left"
+type = "path"
+label = "Left-side photo"
+help = "Optional extra reference of the object's left side."
+
+[[settings]]
+key = "view_top"
+type = "path"
+label = "Top photo"
+
+[[settings]]
+key = "view_bottom"
+type = "path"
+label = "Bottom photo"
+
+[[settings]]
+key = "view_resolution"
+type = "int"
+default = 1024
+choices = [768, 1024, 1536, 2048]
+label = "View resolution"
+help = "Size of each of the six painted views. Higher is sharper and needs more GPU memory and time."
+
+[[settings]]
+key = "texture_size"
+type = "int"
+default = 4096
+choices = [1024, 2048, 4096, 8192]
+label = "Texture size"
+help = "Size of the baked maps."
+
+[[settings]]
+key = "metallic_roughness"
+type = "bool"
+default = true
+label = "Metallic and roughness maps"
+help = "Runs a second pass for the metallic and roughness maps. Turn off for colour only."
+
+[[settings]]
+key = "unwrap"
+type = "string"
+default = "auto"
+choices = ["auto", "always", "never"]
+label = "Unwrap UVs"
+help = "auto unwraps on the GPU only when the mesh has no UVs. always replaces existing UVs. never requires the mesh to bring its own."
+
+[[settings]]
+key = "fill_unseen"
+type = "bool"
+default = true
+label = "Fill areas no view saw"
+
+[[settings]]
+key = "front_yaw"
+type = "float"
+default = 0.0
+min = -180.0
+max = 180.0
+label = "Front direction (degrees)"
+help = "Turns the front camera around the model. 0 looks at the +Z face, which is where the photo is applied."
+
+[[settings]]
+key = "camera_distance"
+type = "float"
+default = 1.75
+min = 0.6
+max = 10.0
+label = "Camera distance"
+help = "In units of the model's bounding-sphere diameter."
+
+[[settings]]
+key = "camera_fov"
+type = "float"
+default = 35.0
+min = 5.0
+max = 90.0
+label = "Camera field of view"
+
+[[settings]]
+key = "seed"
+type = "int"
+default = 1
+min = 0
+max = 2147483647
+label = "Seed"
+
+[[settings]]
+key = "steps_albedo"
+type = "int"
+default = 4
+min = 1
+max = 50
+label = "Colour steps"
+
+[[settings]]
+key = "steps_metallic_roughness"
+type = "int"
+default = 8
+min = 1
+max = 50
+label = "Metallic/roughness steps"
+
+[[settings]]
+key = "timeout_minutes"
+type = "int"
+default = 60
+min = 1
+max = 600
+label = "Give up after (minutes)"

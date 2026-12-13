@@ -1,0 +1,55 @@
+name = "bridge"
+title = "Mesh preparation"
+description = "Cleans the raw mesh, reduces it to a face budget, unwraps UVs and normalises its size so it can be textured."
+order = 2
+command = [".venv/bin/python", "run.py"]
+
+[[inputs]]
+key = "mesh"
+from = "geometry"
+output = "mesh"
+
+[[outputs]]
+key = "mesh"
+file = "prepared.glb"
+description = "Reduced, UV-unwrapped mesh for texturing"
+
+[[settings]]
+key = "input_mesh"
+type = "path"
+label = "Mesh to prepare"
+help = "Path inside the job folder. Leave empty to use the geometry stage's mesh."
+
+[[settings]]
+key = "target_faces"
+type = "int"
+default = 300000
+min = 5000
+max = 2000000
+label = "Face budget"
+help = "Triangles kept for texturing. Higher keeps more shape detail but unwraps more slowly."
+
+[[settings]]
+key = "min_part_fraction"
+type = "float"
+default = 0.001
+min = 0.0
+max = 0.5
+label = "Drop loose parts smaller than"
+help = "Disconnected pieces with fewer than this share of all faces are removed. 0 keeps everything."
+
+[[settings]]
+key = "size"
+type = "float"
+default = 1.0
+min = 0.01
+max = 100.0
+label = "Normalised size"
+help = "Length of the longest side of the bounding box after normalising."
+
+[[settings]]
+key = "unwrap"
+type = "bool"
+default = false
+label = "Unwrap UVs on the CPU"
+help = "Normally off: the texture stage unwraps on the GPU in seconds. The CPU unwrap (xatlas) takes minutes on large meshes; turn it on only if you want its UV layout."

@@ -1,0 +1,755 @@
+//! Job folders, the single-slot queue and the stage runner.
+//!
+//! One job is one photo going through the stages. Only one stage process runs
+//! at a time on the whole machine, because each needs most of the GPU.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::Command;
+use tokio::sync::{Notify, broadcast};
+
+use crate::manifest::{self, Manifest};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Pending,
+    Queued,
+    Running,
+    Done,
+    /// Stopped on purpose so the user can look at a result before going on.
+    Review,
+    Failed,
+    Cancelled,
+}
+
+impl Status {
+    pub fn is_active(self) -> bool {
+        matches!(self, Status::Queued | Status::Running)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StageState {
+    pub status: Status,
+    #[serde(default)]
+    pub fraction: Option<f64>,
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub started: Option<u64>,
+    #[serde(default)]
+    pub seconds: Option<f64>,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub outputs: BTreeMap<String, String>,
+}
+
+impl StageState {
+    fn new(status: Status) -> Self {
+        StageState { status, fraction: None, message: None, started: None, seconds: None, error: None, outputs: BTreeMap::new() }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Job {
+    pub id: String,
+    pub name: String,
+    pub created: u64,
+    pub status: Status,
+    /// Stop after the rough shape and wait for the user's go-ahead.
+    #[serde(default)]
+    pub review: bool,
+    /// Settings per stage, as supplied by the user (defaults are not stored).
+    #[serde(default)]
+    pub params: Map<String, Value>,
+    #[serde(default)]
+    pub stages: BTreeMap<String, StageState>,
+}
+
+/// One stage run. `force` overrides a setting for this run only; `pause`
+/// means the job stops for review after it.
+#[derive(Debug, Clone)]
+struct Step {
+    stage: String,
+    force: Option<(String, Value)>,
+    pause: bool,
+}
+
+struct Cancel {
+    flag: AtomicBool,
+    notify: Notify,
+}
+
+struct Inner {
+    jobs: BTreeMap<String, Job>,
+    queue: VecDeque<(String, Vec<Step>)>,
+    running: Option<(String, Arc<Cancel>)>,
+}
+
+pub struct Hub {
+    pub root: PathBuf,
+    pub manifests: Vec<Manifest>,
+    pub presets: Vec<manifest::Preset>,
+    inner: Mutex<Inner>,
+    wake: Notify,
+    events: broadcast::Sender<String>,
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+fn random_hex(bytes: usize) -> std::io::Result<String> {
+    use std::io::Read;
+    let mut buf = vec![0u8; bytes];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut buf)?;
+    Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// A fresh secret for the browser session.
+pub fn new_token() -> std::io::Result<String> {
+    random_hex(32)
+}
+
+/// Image type from the first bytes of a file. Only these are accepted as photos.
+pub fn sniff_image(head: &[u8]) -> Option<&'static str> {
+    if head.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if head.starts_with(b"\xff\xd8\xff") {
+        Some("jpg")
+    } else if head.len() >= 12 && &head[..4] == b"RIFF" && &head[8..12] == b"WEBP" {
+        Some("webp")
+    } else {
+        None
+    }
+}
+
+/// Mesh type from the file name, cross-checked with the content where possible.
+pub fn sniff_mesh(file_name: &str, head: &[u8]) -> Option<&'static str> {
+    let lower = file_name.to_ascii_lowercase();
+    if lower.ends_with(".glb") {
+        head.starts_with(b"glTF").then_some("glb")
+    } else if lower.ends_with(".ply") {
+        head.starts_with(b"ply").then_some("ply")
+    } else if lower.ends_with(".obj") {
+        (!head.contains(&0)).then_some("obj")
+    } else {
+        None
+    }
+}
+
+/// The three kinds of file a job can be given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Upload {
+    Image,
+    ClayImage,
+    CoarseMesh,
+}
+
+impl Upload {
+    pub fn from_field(name: &str) -> Option<Upload> {
+        match name {
+            "image" => Some(Upload::Image),
+            "clay_image" => Some(Upload::ClayImage),
+            "coarse_mesh" => Some(Upload::CoarseMesh),
+            _ => None,
+        }
+    }
+
+    pub fn max_bytes(self) -> u64 {
+        match self {
+            Upload::CoarseMesh => 512 * 1024 * 1024,
+            _ => 64 * 1024 * 1024,
+        }
+    }
+
+    /// Path inside the job folder for this upload, or None when the content is not accepted.
+    pub fn target(self, file_name: &str, head: &[u8]) -> Option<String> {
+        match self {
+            Upload::Image => sniff_image(head).map(|e| format!("input/image.{e}")),
+            Upload::ClayImage => sniff_image(head).map(|e| format!("input/clay.{e}")),
+            Upload::CoarseMesh => sniff_mesh(file_name, head).map(|e| format!("input/coarse.{e}")),
+        }
+    }
+
+    /// Stage settings that must point at this upload.
+    fn wiring(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Upload::Image => &[("enhance", "image"), ("geometry", "image"), ("texture", "image")],
+            Upload::ClayImage => &[("geometry", "clay_image")],
+            Upload::CoarseMesh => &[("geometry", "coarse_mesh")],
+        }
+    }
+}
+
+impl Hub {
+    pub fn open(root: PathBuf) -> Result<Arc<Hub>, String> {
+        let manifests = manifest::load_all(&root)?;
+        let presets = manifest::load_presets(&root, &manifests)?;
+        let jobs_dir = root.join("jobs");
+        std::fs::create_dir_all(&jobs_dir).map_err(|e| format!("{}: {e}", jobs_dir.display()))?;
+        let mut jobs = BTreeMap::new();
+        for entry in std::fs::read_dir(&jobs_dir).map_err(|e| e.to_string())?.flatten() {
+            let file = entry.path().join("job.json");
+            let Ok(text) = std::fs::read_to_string(&file) else { continue };
+            let Ok(mut job) = serde_json::from_str::<Job>(&text) else { continue };
+            if entry.file_name().to_str() != Some(job.id.as_str()) || !manifest::is_safe_name(&job.id) {
+                continue;
+            }
+            // Nothing survives a restart of the server: whatever was running is gone.
+            if job.status.is_active() {
+                job.status = Status::Failed;
+            }
+            for state in job.stages.values_mut() {
+                if state.status.is_active() {
+                    state.status = Status::Failed;
+                    state.error = Some("Interrupted: the server was stopped while this was running.".into());
+                }
+            }
+            jobs.insert(job.id.clone(), job);
+        }
+        let (events, _) = broadcast::channel(256);
+        let hub = Hub {
+            root,
+            manifests,
+            presets,
+            inner: Mutex::new(Inner { jobs, queue: VecDeque::new(), running: None }),
+            wake: Notify::new(),
+            events,
+        };
+        let ids: Vec<String> = hub.lock().jobs.keys().cloned().collect();
+        for id in ids {
+            hub.update(&id, |_| {});
+        }
+        Ok(Arc::new(hub))
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn manifest(&self, name: &str) -> Option<&Manifest> {
+        self.manifests.iter().find(|m| m.name == name)
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<String> {
+        self.events.subscribe()
+    }
+
+    pub fn list(&self) -> Vec<Job> {
+        let mut jobs: Vec<Job> = self.lock().jobs.values().cloned().collect();
+        jobs.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| b.id.cmp(&a.id)));
+        jobs
+    }
+
+    pub fn get(&self, id: &str) -> Option<Job> {
+        self.lock().jobs.get(id).cloned()
+    }
+
+    /// Folder of a known job. Unknown ids get nothing, so an id can never be used as a path.
+    pub fn job_dir(&self, id: &str) -> Option<PathBuf> {
+        self.lock().jobs.contains_key(id).then(|| self.root.join("jobs").join(id))
+    }
+
+    /// Change a job, save it to `job.json` and tell every listener.
+    fn update(&self, id: &str, change: impl FnOnce(&mut Job)) {
+        let snapshot = {
+            let mut inner = self.lock();
+            let Some(job) = inner.jobs.get_mut(id) else { return };
+            change(job);
+            job.clone()
+        };
+        let Ok(text) = serde_json::to_string_pretty(&snapshot) else { return };
+        let dir = self.root.join("jobs").join(id);
+        let tmp = dir.join("job.json.tmp");
+        if std::fs::write(&tmp, &text).is_ok() {
+            let _ = std::fs::rename(&tmp, dir.join("job.json"));
+        }
+        if let Ok(line) = serde_json::to_string(&snapshot) {
+            let _ = self.events.send(line);
+        }
+    }
+
+    /// Validate settings for all stages: `{"geometry": {...}, "texture": {...}}`.
+    pub fn validate_params(&self, given: &Value) -> Result<Map<String, Value>, String> {
+        let mut out = Map::new();
+        let Some(by_stage) = given.as_object() else {
+            return if given.is_null() { Ok(out) } else { Err("settings must be an object keyed by stage".into()) };
+        };
+        for (stage, settings) in by_stage {
+            let m = self.manifest(stage).ok_or_else(|| format!("unknown stage {stage:?}"))?;
+            let settings = settings.as_object().ok_or_else(|| format!("{stage}: settings must be an object"))?;
+            out.insert(stage.clone(), Value::Object(m.validate(settings)?));
+        }
+        Ok(out)
+    }
+
+    /// Make an empty job folder and return its id and path.
+    pub fn new_job_dir(&self) -> Result<(String, PathBuf), String> {
+        let id = format!("{:08x}-{}", now(), random_hex(3).map_err(|e| e.to_string())?);
+        let dir = self.root.join("jobs").join(&id);
+        std::fs::create_dir_all(dir.join("input")).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(dir.join("logs")).map_err(|e| e.to_string())?;
+        Ok((id, dir))
+    }
+
+    /// Copy a local file into a new job's input folder (command-line use).
+    pub fn import_file(&self, dir: &Path, kind: Upload, source: &Path) -> Result<String, String> {
+        use std::io::Read;
+        let meta = std::fs::metadata(source).map_err(|e| format!("{}: {e}", source.display()))?;
+        if !meta.is_file() || meta.len() > kind.max_bytes() {
+            return Err(format!("{}: not a file, or larger than allowed", source.display()));
+        }
+        let mut head = [0u8; 16];
+        let n = std::fs::File::open(source).and_then(|mut f| f.read(&mut head)).map_err(|e| e.to_string())?;
+        let name = source.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let rel = kind
+            .target(name, &head[..n])
+            .ok_or_else(|| format!("{}: not an accepted file type", source.display()))?;
+        std::fs::copy(source, dir.join(&rel)).map_err(|e| e.to_string())?;
+        Ok(rel)
+    }
+
+    /// Record a job whose folder and input files are in place.
+    pub fn register(&self, id: &str, name: &str, mut params: Map<String, Value>, uploads: &[(Upload, String)], review: bool) -> Job {
+        for (kind, rel) in uploads {
+            for (stage, key) in kind.wiring() {
+                if self.manifest(stage).is_some_and(|m| m.setting(key).is_some()) {
+                    let entry = params.entry(stage.to_string()).or_insert_with(|| Value::Object(Map::new()));
+                    if let Some(obj) = entry.as_object_mut() {
+                        obj.insert(key.to_string(), Value::String(rel.clone()));
+                    }
+                }
+            }
+        }
+        let job = Job {
+            id: id.to_string(),
+            name: name.to_string(),
+            created: now(),
+            status: Status::Pending,
+            review,
+            params,
+            stages: self.manifests.iter().map(|m| (m.name.clone(), StageState::new(Status::Pending))).collect(),
+        };
+        self.lock().jobs.insert(id.to_string(), job.clone());
+        self.update(id, |_| {});
+        job
+    }
+
+    /// Replace the settings of one stage of an existing job.
+    pub fn set_params(&self, id: &str, stage: &str, settings: &Map<String, Value>) -> Result<(), String> {
+        let m = self.manifest(stage).ok_or_else(|| format!("unknown stage {stage:?}"))?;
+        let mut checked = m.validate(settings)?;
+        let job = self.get(id).ok_or("no such job")?;
+        if job.status.is_active() {
+            return Err("the job is running; cancel it first".into());
+        }
+        // Keep the wiring to uploaded files unless the caller replaces it.
+        if let Some(old) = job.params.get(stage).and_then(Value::as_object) {
+            for spec in m.settings.iter().filter(|s| s.kind == "path") {
+                if let (Some(v), false) = (old.get(&spec.key), checked.contains_key(&spec.key)) {
+                    checked.insert(spec.key.clone(), v.clone());
+                }
+            }
+        }
+        self.update(id, |j| {
+            j.params.insert(stage.to_string(), Value::Object(checked));
+        });
+        Ok(())
+    }
+
+    /// Queue a job: all stages, or the stages from `from` onward. With `resume`,
+    /// the first stage picks up after its pause instead of pausing again.
+    pub fn enqueue(&self, id: &str, from: Option<&str>, resume: bool) -> Result<(), String> {
+        let start = match from {
+            None => 0,
+            Some(name) => self.manifests.iter().position(|m| m.name == name).ok_or_else(|| format!("unknown stage {name:?}"))?,
+        };
+        let steps = {
+            let mut inner = self.lock();
+            let job = inner.jobs.get(id).ok_or("no such job")?;
+            if job.status.is_active() {
+                return Err("the job is already queued or running".into());
+            }
+            let mut steps = Vec::new();
+            for (i, m) in self.manifests[start..].iter().enumerate() {
+                let step = |force: Option<&Value>, pause: bool| Step {
+                    stage: m.name.clone(),
+                    force: m.pause.as_ref().zip(force).map(|(p, v)| (p.setting.clone(), v.clone())),
+                    pause,
+                };
+                match &m.pause {
+                    Some(p) if job.review && !(resume && i == 0) => {
+                        steps.push(step(Some(&p.first), true));
+                        break;
+                    }
+                    Some(p) if job.review => steps.push(step(Some(&p.rest), false)),
+                    _ => steps.push(step(None, false)),
+                }
+            }
+            inner.queue.push_back((id.to_string(), steps.clone()));
+            steps
+        };
+        self.update(id, |j| {
+            j.status = Status::Queued;
+            for m in &self.manifests[start..] {
+                let queued = steps.iter().any(|s| s.stage == m.name);
+                j.stages.insert(m.name.clone(), StageState::new(if queued { Status::Queued } else { Status::Pending }));
+            }
+        });
+        self.wake.notify_one();
+        Ok(())
+    }
+
+    /// Go on with a job that is waiting for review.
+    pub fn resume(&self, id: &str) -> Result<(), String> {
+        let job = self.get(id).ok_or("no such job")?;
+        let stage = self
+            .manifests
+            .iter()
+            .find(|m| job.stages.get(&m.name).is_some_and(|s| s.status == Status::Review))
+            .ok_or("the job is not waiting for review")?;
+        self.enqueue(id, Some(&stage.name), true)
+    }
+
+    pub fn cancel(&self, id: &str) -> Result<(), String> {
+        let was_queued = {
+            let mut inner = self.lock();
+            if !inner.jobs.contains_key(id) {
+                return Err("no such job".into());
+            }
+            let before = inner.queue.len();
+            inner.queue.retain(|(job, _)| job != id);
+            if let Some((running, cancel)) = &inner.running
+                && running == id {
+                    cancel.flag.store(true, Ordering::SeqCst);
+                    cancel.notify.notify_one();
+                    return Ok(());
+                }
+            inner.queue.len() != before
+        };
+        if !was_queued {
+            return Err("the job is not queued or running".into());
+        }
+        self.update(id, |j| {
+            j.status = Status::Cancelled;
+            for s in j.stages.values_mut().filter(|s| s.status == Status::Queued) {
+                s.status = Status::Cancelled;
+            }
+        });
+        Ok(())
+    }
+
+    /// Remove a finished job and its folder.
+    pub fn delete(&self, id: &str) -> Result<(), String> {
+        {
+            let mut inner = self.lock();
+            let job = inner.jobs.get(id).ok_or("no such job")?;
+            if job.status.is_active() {
+                return Err("the job is running; cancel it first".into());
+            }
+            inner.jobs.remove(id);
+        }
+        let dir = self.root.join("jobs").join(id);
+        std::fs::remove_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let _ = self.events.send(serde_json::json!({"deleted": id}).to_string());
+        Ok(())
+    }
+
+    /// Start the worker that runs queued jobs one at a time.
+    pub fn spawn_worker(self: &Arc<Self>) {
+        let hub = self.clone();
+        tokio::spawn(async move {
+            loop {
+                let next = {
+                    let mut inner = hub.lock();
+                    let next = inner.queue.pop_front();
+                    if let Some((id, _)) = &next {
+                        let cancel = Arc::new(Cancel { flag: AtomicBool::new(false), notify: Notify::new() });
+                        inner.running = Some((id.clone(), cancel));
+                    }
+                    next
+                };
+                match next {
+                    Some((id, steps)) => {
+                        hub.run_job(&id, &steps).await;
+                        hub.lock().running = None;
+                    }
+                    None => hub.wake.notified().await,
+                }
+            }
+        });
+    }
+
+    /// Stop whatever is running (used when the server shuts down).
+    pub fn cancel_all(&self) {
+        let mut inner = self.lock();
+        inner.queue.clear();
+        if let Some((_, cancel)) = &inner.running {
+            cancel.flag.store(true, Ordering::SeqCst);
+            cancel.notify.notify_one();
+        }
+    }
+
+    pub fn is_idle(&self) -> bool {
+        let inner = self.lock();
+        inner.running.is_none() && inner.queue.is_empty()
+    }
+
+    async fn run_job(&self, id: &str, steps: &[Step]) {
+        let Some(cancel) = self.lock().running.as_ref().map(|(_, c)| c.clone()) else { return };
+        self.update(id, |j| j.status = Status::Running);
+        let mut outcome = Status::Done;
+        for step in steps {
+            if outcome == Status::Done && cancel.flag.load(Ordering::SeqCst) {
+                outcome = Status::Cancelled;
+            }
+            if outcome != Status::Done {
+                let skipped = if outcome == Status::Cancelled { Status::Cancelled } else { Status::Pending };
+                self.update(id, |j| {
+                    j.stages.insert(step.stage.clone(), StageState::new(skipped));
+                });
+                continue;
+            }
+            outcome = match self.manifest(&step.stage) {
+                Some(m) => self.run_stage(id, m, &cancel, step).await,
+                None => Status::Failed,
+            };
+        }
+        if outcome == Status::Done && steps.last().is_some_and(|s| s.pause) {
+            outcome = Status::Review;
+        }
+        self.update(id, |j| j.status = outcome);
+    }
+
+    async fn run_stage(&self, id: &str, m: &Manifest, cancel: &Cancel, step: &Step) -> Status {
+        let started = Instant::now();
+        let stage = m.name.clone();
+        let fail = |hub: &Hub, why: String| {
+            hub.update(id, |j| {
+                if let Some(s) = j.stages.get_mut(&stage) {
+                    s.status = Status::Failed;
+                    s.error = Some(why);
+                    s.seconds = Some(started.elapsed().as_secs_f64());
+                }
+            });
+            Status::Failed
+        };
+
+        let job_dir = self.root.join("jobs").join(id);
+        let out_dir = job_dir.join(&m.name);
+        let mut params = self.get(id).and_then(|j| j.params.get(&m.name).cloned()).unwrap_or_else(|| Value::Object(Map::new()));
+        if let (Some((key, value)), Some(obj)) = (&step.force, params.as_object_mut()) {
+            obj.insert(key.clone(), value.clone());
+        }
+        let finished = if step.pause { Status::Review } else { Status::Done };
+        let prepared = async {
+            tokio::fs::create_dir_all(&out_dir).await?;
+            tokio::fs::create_dir_all(job_dir.join("logs")).await?;
+            tokio::fs::write(out_dir.join("params.json"), serde_json::to_vec_pretty(&params).unwrap_or_default()).await?;
+            match tokio::fs::remove_file(out_dir.join("result.json")).await {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            }?;
+            tokio::fs::File::create(job_dir.join("logs").join(format!("{}.log", m.name))).await
+        };
+        let mut log = match prepared.await {
+            Ok(file) => file,
+            Err(e) => return fail(self, format!("could not prepare the job folder: {e}")),
+        };
+
+        let program = m.dir.join(&m.command[0]);
+        let capped = self.root.join("scripts").join("capped.sh");
+        let unit = format!("studio-{id}-{}-{}", m.name, now());
+        let scoped = capped.is_file() && has_systemd_run().await;
+        let mut cmd = if scoped {
+            let mut c = Command::new(&capped);
+            c.arg(&program).env("STUDIO_UNIT", &unit);
+            c
+        } else {
+            Command::new(&program)
+        };
+        cmd.args(&m.command[1..])
+            .arg("--job")
+            .arg(&job_dir)
+            .current_dir(&m.dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        let mut child = match cmd.spawn() {
+            Ok(child) => child,
+            Err(e) => return fail(self, format!("could not start {}: {e}. Has this stage been set up?", program.display())),
+        };
+        self.update(id, |j| {
+            let mut s = StageState::new(Status::Running);
+            s.started = Some(now());
+            j.stages.insert(stage.clone(), s);
+        });
+
+        let mut out = BufReader::new(child.stdout.take().expect("stdout is piped"));
+        let mut err = BufReader::new(child.stderr.take().expect("stderr is piped"));
+        let (mut out_buf, mut err_buf) = (Vec::new(), Vec::new());
+        let (mut out_open, mut err_open, mut stopping) = (true, true, false);
+        let mut last_error_line: Option<String> = None;
+        while out_open || err_open {
+            tokio::select! {
+                line = read_line(&mut out, &mut out_buf), if out_open => match line {
+                    Some(line) => {
+                        let _ = log.write_all(format!("{line}\n").as_bytes()).await;
+                        if let Ok(Value::Object(event)) = serde_json::from_str::<Value>(&line)
+                            && event.get("event").and_then(Value::as_str) == Some("progress") {
+                                let fraction = event.get("fraction").and_then(Value::as_f64).map(|f| f.clamp(0.0, 1.0));
+                                let message = event.get("message").and_then(Value::as_str).map(|s| s.chars().take(200).collect::<String>());
+                                self.update(id, |j| if let Some(s) = j.stages.get_mut(&stage) {
+                                    s.fraction = fraction.or(s.fraction);
+                                    s.message = message;
+                                });
+                            }
+                    }
+                    None => out_open = false,
+                },
+                line = read_line(&mut err, &mut err_buf), if err_open => match line {
+                    Some(line) => {
+                        // Progress bars redraw with carriage returns; keep only the final state.
+                        let line = line.rsplit('\r').find(|s| !s.trim().is_empty()).unwrap_or("").to_string();
+                        if !line.trim().is_empty() {
+                            let _ = log.write_all(format!("{line}\n").as_bytes()).await;
+                            last_error_line = Some(line.trim().chars().take(400).collect());
+                        }
+                    }
+                    None => err_open = false,
+                },
+                _ = cancel.notify.notified(), if !stopping => {
+                    stopping = true;
+                    if scoped {
+                        stop_unit(&unit, "SIGTERM").await;
+                        let unit = unit.clone();
+                        tokio::spawn(async move {
+                            tokio::time::sleep(Duration::from_secs(10)).await;
+                            stop_unit(&unit, "SIGKILL").await;
+                        });
+                    } else {
+                        let _ = child.start_kill();
+                    }
+                },
+                else => break,
+            }
+        }
+        let exit = child.wait().await;
+        let _ = log.flush().await;
+        let seconds = started.elapsed().as_secs_f64();
+
+        if stopping || cancel.flag.load(Ordering::SeqCst) {
+            self.update(id, |j| if let Some(s) = j.stages.get_mut(&stage) {
+                s.status = Status::Cancelled;
+                s.seconds = Some(seconds);
+            });
+            return Status::Cancelled;
+        }
+        let result = tokio::fs::read(out_dir.join("result.json")).await.ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+        match (exit, result) {
+            (Ok(code), Some(result)) if code.success() => {
+                let outputs: BTreeMap<String, String> = result
+                    .get("outputs")
+                    .and_then(Value::as_object)
+                    .map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect())
+                    .unwrap_or_default();
+                self.update(id, |j| if let Some(s) = j.stages.get_mut(&stage) {
+                    s.status = finished;
+                    s.fraction = Some(1.0);
+                    s.message = None;
+                    s.seconds = Some(seconds);
+                    s.outputs = outputs;
+                });
+                Status::Done
+            }
+            (Ok(code), _) => {
+                let detail = last_error_line.unwrap_or_else(|| "no error message was printed".into());
+                let how = match code.code() {
+                    Some(n) => format!("exit code {n}"),
+                    None => "stopped by the system, most likely for using too much memory".into(),
+                };
+                fail(self, format!("{detail} ({how})"))
+            }
+            (Err(e), _) => fail(self, format!("lost track of the stage process: {e}")),
+        }
+    }
+}
+
+/// One line from a pipe, tolerating bytes that are not UTF-8. None at end of stream.
+async fn read_line<R: AsyncBufRead + Unpin>(reader: &mut R, buf: &mut Vec<u8>) -> Option<String> {
+    // Bytes read before a cancelled call stay in `buf`, so nothing is lost.
+    match reader.read_until(b'\n', buf).await {
+        Ok(0) | Err(_) if buf.is_empty() => None,
+        _ => {
+            let line = String::from_utf8_lossy(buf).trim_end_matches(['\n', '\r']).to_string();
+            buf.clear();
+            Some(line)
+        }
+    }
+}
+
+async fn has_systemd_run() -> bool {
+    Command::new("systemd-run")
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .await
+        .is_ok_and(|s| s.success())
+}
+
+async fn stop_unit(unit: &str, signal: &str) {
+    let _ = Command::new("systemctl")
+        .args(["--user", "kill", "--signal", signal, &format!("{unit}.scope")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_types() {
+        assert_eq!(sniff_image(b"\x89PNG\r\n\x1a\n...."), Some("png"));
+        assert_eq!(sniff_image(b"\xff\xd8\xff\xe0...."), Some("jpg"));
+        assert_eq!(sniff_image(b"RIFF\0\0\0\0WEBPVP8 "), Some("webp"));
+        assert_eq!(sniff_image(b"<svg xmlns="), None);
+        assert_eq!(sniff_image(b"<html>"), None);
+        assert_eq!(sniff_image(b""), None);
+    }
+
+    #[test]
+    fn mesh_types() {
+        assert_eq!(sniff_mesh("A.GLB", b"glTF\x02\0\0\0"), Some("glb"));
+        assert_eq!(sniff_mesh("a.glb", b"not a glb"), None);
+        assert_eq!(sniff_mesh("a.obj", b"# comment\nv 0 0 0"), Some("obj"));
+        assert_eq!(sniff_mesh("a.obj", b"\x7fELF\0\0"), None);
+        assert_eq!(sniff_mesh("a.ply", b"ply\nformat"), Some("ply"));
+        assert_eq!(sniff_mesh("a.exe", b"glTF"), None);
+    }
+
+    #[test]
+    fn upload_targets_ignore_the_given_name() {
+        assert_eq!(Upload::Image.target("../../x.sh", b"\x89PNG\r\n\x1a\n"), Some("input/image.png".into()));
+        assert_eq!(Upload::ClayImage.target("c.png", b"\xff\xd8\xff"), Some("input/clay.jpg".into()));
+        assert_eq!(Upload::CoarseMesh.target("../m.glb", b"glTF"), Some("input/coarse.glb".into()));
+        assert_eq!(Upload::Image.target("a.png", b"plain text"), None);
+    }
+}

@@ -191,6 +191,14 @@ def main() -> None:
     if not mesh_path.is_file():
         raise SystemExit(f"texture: mesh not found: {mesh_path}")
     image_path = pick_image(stage, "image")
+    # The cut-out stage's object-on-white picture, when there is one: the
+    # background remover below then finds the same outline the user checked.
+    flat = stage.job_dir / "cutout" / "flat.png"
+    if (stage.job_dir / "cutout" / "result.json").is_file() and flat.is_file():
+        made = json.loads((stage.job_dir / "cutout" / "result.json").read_text()).get("outputs", {}).get("flat")
+        if made and stage.job_path(made) == flat:
+            image_path = flat
+            stage.log("reference: the cut-out on white")
     stage.require_free_gpu("start")
 
     work = stage.out_dir / "_comfy"

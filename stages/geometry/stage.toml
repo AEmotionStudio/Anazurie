@@ -12,11 +12,13 @@ from = "input"
 key = "coarse_mesh"
 file = "coarse.glb"
 description = "Rough mesh from VecShape (or the one supplied)"
+bulky = true
 
 [[outputs]]
 key = "mesh"
 file = "mesh.glb"
 description = "Detailed mesh from Direct3D-V3"
+bulky = true
 
 [[settings]]
 key = "image"
@@ -85,6 +87,24 @@ max = 2147483647
 label = "Seed"
 
 [[settings]]
+key = "candidates"
+type = "int"
+default = 1
+min = 1
+max = 4
+label = "Rough shapes to try"
+help = "Makes this many rough shapes, each from the next seed, so the best one can be picked. Each extra one adds about a minute and a half. Only useful with the check-before-going-on box ticked."
+
+[[settings]]
+key = "pick"
+type = "int"
+default = 1
+min = 1
+max = 4
+label = "Rough shape to use"
+help = "Which of the rough shapes the detail pass builds on. Set for you when you pick one in the page."
+
+[[settings]]
 key = "target_faces"
 type = "int"
 default = 4000000
@@ -115,3 +135,6 @@ setting = "steps_to_run"
 first = "coarse"
 rest = "refine"
 label = "Check the rough shape before adding detail"
+message = "The rough shape is ready. Look at it in the viewer: the detail pass keeps this shape, so a wrong shape is cheaper to redo now."
+accept = "Looks right, add detail"
+retry = "Try another shape"

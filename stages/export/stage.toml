@@ -1,0 +1,50 @@
+name = "export"
+title = "Export"
+description = "Writes the finished model in other formats: OBJ with separate texture files, or STL and 3MF for 3D printing."
+order = 5
+command = [".venv/bin/python", "run.py"]
+
+[[inputs]]
+key = "mesh"
+from = "bake"
+output = "mesh"
+
+[[outputs]]
+key = "obj"
+file = "model_obj.zip"
+description = "OBJ, MTL and texture files in one zip"
+
+[[outputs]]
+key = "stl"
+file = "model.stl"
+description = "Untextured mesh for 3D printing"
+
+[[outputs]]
+key = "3mf"
+file = "model.3mf"
+description = "Untextured mesh for 3D printing"
+
+[[settings]]
+key = "formats"
+type = "string"
+default = ""
+label = "Extra formats"
+help = "Any of obj, stl, 3mf, separated by commas. Empty: this stage is skipped. The page's Export buttons fill this in for a finished job."
+
+[[settings]]
+key = "print_size_mm"
+type = "float"
+default = 100.0
+min = 5.0
+max = 2000.0
+label = "Print size (mm)"
+help = "Longest side of the STL and 3MF. They stand upright on the print bed (Z up)."
+
+[[settings]]
+key = "print_faces"
+type = "int"
+default = 1000000
+min = 10000
+max = 4000000
+label = "Print triangles"
+help = "The full-detail mesh is reduced to this many triangles for printing. A million is more than a printer can show and keeps the file near 50 MB."

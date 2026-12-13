@@ -21,7 +21,7 @@ export interface Manifest {
   settings: Setting[];
   outputs: { key: string; file: string; description?: string }[];
   /** Present when the stage can stop halfway for the user to check its result. */
-  pause?: { setting: string; label?: string };
+  pause?: { setting?: string; label?: string; message?: string; accept?: string; retry?: string };
 }
 
 export interface StageState {
@@ -32,6 +32,8 @@ export interface StageState {
   seconds?: number | null;
   error?: string | null;
   outputs: Record<string, string>;
+  /** The stage was switched off and did nothing. */
+  skipped?: boolean;
 }
 
 export interface Job {
@@ -66,7 +68,38 @@ export const getStages = () => call<Manifest[]>("/api/stages");
 export const getPresets = () => call<Preset[]>("/api/presets");
 export const getJobs = () => call<Job[]>("/api/jobs");
 export const cancelJob = (id: string) => call<void>(`/api/jobs/${id}/cancel`, { method: "POST" });
-export const continueJob = (id: string) => call<Job>(`/api/jobs/${id}/continue`, { method: "POST" });
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** Go on after a check; `params` carries a choice made while checking (which rough shape to use). */
+export const continueJob = (id: string, params?: Params) => call<Job>(`/api/jobs/${id}/continue`, json("POST", { params }));
+export const renameJob = (id: string, name: string) => call<Job>(`/api/jobs/${id}`, json("PATCH", { name }));
+/** Delete a finished job's bulky intermediate files. */
+export const slimJob = (id: string) => call<{ freed: number }>(`/api/jobs/${id}/slim`, { method: "POST" });
+export const slimAll = () => call<{ freed: number }>("/api/slim", { method: "POST" });
+
+export interface Disk {
+  jobs: Record<string, number>;
+  total: number;
+  free: number | null;
+}
+export const getDisk = () => call<Disk>("/api/disk");
+
+export function formatBytes(bytes: number): string {
+  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+}
+
+/** Other sides of the object, for the texture. */
+export const VIEWS = [
+  { key: "view_back", label: "Back" },
+  { key: "view_left", label: "Left side" },
+  { key: "view_right", label: "Right side" },
+  { key: "view_top", label: "Top" },
+  { key: "view_bottom", label: "Bottom" },
+] as const;
 export const deleteJob = (id: string) => call<void>(`/api/jobs/${id}`, { method: "DELETE" });
 
 export const rerunJob = (id: string, from: string, params?: Params) =>
@@ -76,7 +109,15 @@ export const rerunJob = (id: string, from: string, params?: Params) =>
     body: JSON.stringify({ from, params }),
   });
 
-export function createJob(input: { image: File; name: string; params: Params; review?: boolean; clay?: File | null; coarse?: File | null }) {
+export function createJob(input: {
+  image: File;
+  name: string;
+  params: Params;
+  review?: boolean;
+  clay?: File | null;
+  coarse?: File | null;
+  views?: Record<string, File>;
+}) {
   const form = new FormData();
   // Settings go first so a bad value is refused before the files are stored.
   form.append("params", JSON.stringify(input.params));
@@ -85,6 +126,7 @@ export function createJob(input: { image: File; name: string; params: Params; re
   form.append("image", input.image);
   if (input.clay) form.append("clay_image", input.clay);
   if (input.coarse) form.append("coarse_mesh", input.coarse);
+  for (const [key, file] of Object.entries(input.views ?? {})) form.append(key, file);
   return call<Job>("/api/jobs", { method: "POST", body: form });
 }
 

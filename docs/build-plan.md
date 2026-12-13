@@ -234,4 +234,34 @@ Both run on the frog through `studio run`; five-view renders checked by eye.
 - With the default 120k token budget: out of GPU memory at the 1536 pass (81k tokens). With 60k: PASS, 9.1 GB GPU peak, geometry 467 s against 212 s.
 - Close-up against 1024 (`docs/img/detail-1024-vs-1536.png`, left 1024, right 1536): slightly crisper emblem edges, slightly rougher flat areas; no clear gain.
 
-Open: running two `studio` processes at once (for example `run` while `serve` is up) is not prevented; each has its own queue.
+
+## Feature round (2026-12-13)
+
+Asked for: side/back photos for texture, cut-out preview, several rough shapes, export formats, job housekeeping, one-process lock, lighting choice, picture/turntable export, renaming jobs. Not asked for: waiting for a busy graphics card.
+
+**New stages.** `cutout` (order -1, geometry environment) and `export` (order 5, bridge environment). `stages/glblib.py` holds the GLB reader shared by bake and export.
+- Cut-out: BiRefNet once, first (8 s). VecShape, the Direct3D-V3 detail pass (when the photo is the reference) and the texture stage all use it. A photo that already has transparency is passed through without the model.
+- VecShape quirk: its own background removal hands on red and blue swapped; an image that arrives with transparency is not swapped. The geometry stage swaps the cut-out's channels so the result matches. Checked: rough shape 1 through the cut-out is identical, vertex for vertex, to the earlier shape from the same seed.
+- Export: `obj` (zip of OBJ, MTL, albedo/normal/roughness/metallic PNGs), `stl` and `3mf` (raw mesh reduced to 1M faces, loose parts dropped, Z up, millimetres; 3MF written by hand, no extra dependency). Checked by reading the files back (face counts, bounds, UVs, 3MF XML). Not opened in Blender, a game engine or a slicer.
+- FBX: not built. There is no dependable FBX writer without Blender, which is not installed, and no way here to check the result.
+
+**Geometry.** `candidates` (1–4) makes that many rough shapes from consecutive seeds; `pick` chooses the one to refine. Two shapes: 224 s against 135 s for one.
+
+**Server.**
+- Pauses are generic: a `[pause]` with `setting/first/rest` stops a stage halfway (geometry); without, the job stops after the stage (cut-out). `message`, `accept`, `retry` give the page its wording. A pause on a skipped stage is passed straight through.
+- `StageState.skipped` comes from `metrics.skipped` in the stage's result.
+- Uploads `view_right/back/left/top/bottom` are stored as `input/<view>.<ext>` and wired to the texture stage; CLI flags `--view-*`.
+- `PATCH /api/jobs/{id}` (rename), `POST /api/jobs/{id}/slim`, `POST /api/slim`, `GET /api/disk`, `POST /api/jobs/{id}/continue` with optional `params`. CLI: `continue --set`, `slim [job]`.
+- Free space deletes outputs marked `bulky = true` in the stage manifest, only when the file lies in that stage's own folder (an uploaded rough mesh is never deleted).
+- One process at a time: an exclusive lock on `jobs/.lock`. `studio stages` and `studio presets` do not take it.
+- 14 tests pass; clippy clean.
+
+**Page.** Side-photo inputs under Optional extras; Cut-out picture (checkerboard behind it); Rough 1–4 buttons and "…with shape N" on the accept button; Other formats row; disk use and free space above the job list; size, Rename and Free space on each card; Soft/Side/Front light, Picture, Turntable above the viewer. Pictures now fit their frame (they overflowed slightly before).
+
+**Runs.**
+- `studio run --review --set geometry.candidates=2 --view-back …`: stopped at the cut-out (8 s), then at two rough shapes (224 s); `continue --set geometry.pick=2` refined `coarse_2.glb`, texture used the cut-out on white and the back photo, bake ran. PASS. The back photo was a render of an earlier model's back, not a real photograph.
+- `rerun --from export --set export.formats=obj,3mf`: 14 s. `slim`: 220 MB to 110 MB; bake afterwards fails with the "full-detail mesh is gone" message, as intended.
+- Second `studio` while the server runs: refused.
+- Browser (headless Chromium, real server): every item above exercised, including a new job taken through both checks with shape 2 picked (server stored `pick: 2` and `view_back`), then cancelled and deleted. No console errors.
+
+**Not checked.** Left, right, top and bottom photos (same code path as back). The "Free space" button for all jobs (the single-job one and the CLI were). Turntable smoothness on a real graphics card: under software rendering it recorded 37 frames in 5.5 s. STL/3MF in a slicer; OBJ in Blender or an engine.

@@ -48,6 +48,21 @@ def find_image(stage: Stage) -> Path:
     return candidates[0]
 
 
+def cutout_image(stage: Stage) -> Path | None:
+    """The cut-out stage's result for this job, when it ran."""
+    result = stage.job_dir / "cutout" / "result.json"
+    if not result.is_file():
+        return None
+    made = json.loads(result.read_text()).get("outputs", {}).get("cutout")
+    path = stage.job_path(made) if made else None
+    return path if path is not None and path.is_file() else None
+
+
+def coarse_file(stage: Stage, number: int) -> Path:
+    """Rough shape number 1 is coarse.glb; further tries are coarse_2.glb and so on."""
+    return stage.out_dir / ("coarse.glb" if number <= 1 else f"coarse_{number}.glb")
+
+
 def optional_path(stage: Stage, key: str) -> Path | None:
     value = stage.params.get(key)
     if not value:
@@ -78,14 +93,33 @@ def step_coarse(stage: Stage) -> None:
     sys.path.insert(0, str(VENDOR))
     from direct3d.utils.inputs import DEFAULT_VECSHAPE_MODEL_ID, generate_coarse_mesh, load_vecshape
 
-    image = find_image(stage)
+    image: object = find_image(stage)
+    cutout = cutout_image(stage)
+    if cutout is not None:
+        from PIL import Image
+
+        # VecShape's own background removal hands on red and blue swapped, and
+        # that is what the published results were made with. An image that
+        # arrives with transparency is not swapped, so swap it here to get the
+        # same result as the photo would have given.
+        with Image.open(cutout) as opened:
+            r, g, b, a = opened.convert("RGBA").split()
+        image = Image.merge("RGBA", (b, g, r, a))
+        stage.log(f"using the cut-out: {stage.relative(cutout)}")
+    for old in stage.out_dir.glob("coarse*.glb"):
+        old.unlink()
+    count = max(1, int(stage.params["candidates"]))
+    seed = int(stage.params["seed"])
     stage.progress("coarse", 0.02, "Loading VecShape")
     vecshape = load_vecshape(DEFAULT_VECSHAPE_MODEL_ID, "cuda")
-    stage.progress("coarse", 0.10, "Generating rough mesh")
-    mesh = generate_coarse_mesh(vecshape, image, int(stage.params["seed"]))
-    out = stage.out_dir / "coarse.glb"
-    mesh.export(out)
-    write_step_report(stage, "coarse", started, faces=int(len(mesh.faces)), vertices=int(len(mesh.vertices)))
+    faces = []
+    for number in range(1, count + 1):
+        label = "Generating rough mesh" if count == 1 else f"Generating rough shape {number} of {count}"
+        stage.progress("coarse", round(0.10 + 0.28 * (number - 1) / count, 3), label)
+        mesh = generate_coarse_mesh(vecshape, image, seed + number - 1)
+        mesh.export(coarse_file(stage, number))
+        faces.append(int(len(mesh.faces)))
+    write_step_report(stage, "coarse", started, faces=faces[0], candidates=count, seeds=[seed + i for i in range(count)])
 
 
 def step_enhance(stage: Stage) -> None:
@@ -114,9 +148,10 @@ def step_refine(stage: Stage) -> None:
     from direct3d.pipeline import DEFAULT_MODEL_ID, RESOLUTIONS
 
     p = stage.params
-    coarse = optional_path(stage, "coarse_mesh") or (stage.out_dir / "coarse.glb")
+    coarse = optional_path(stage, "coarse_mesh") or coarse_file(stage, int(p["pick"]))
     if not coarse.is_file():
-        raise SystemExit("geometry: no rough mesh to refine; run the coarse step first")
+        raise SystemExit(f"geometry: rough shape {coarse.name} does not exist; run the rough-shape step first")
+    stage.log(f"rough shape: {stage.relative(coarse)}")
     # Reference for the detail pass, best first: the user's own clay image, the
     # enhance stage's normal map, this stage's own Qwen output, the photo.
     reference = optional_path(stage, "clay_image")
@@ -130,6 +165,8 @@ def step_refine(stage: Stage) -> None:
         generated = stage.out_dir / "reference.png"
         reference = generated if (p["enhance"] and generated.is_file()) else find_image(stage)
     stage.log(f"detail reference: {stage.relative(reference)}")
+    # The photo itself is the reference: use its cut-out instead of removing the background again.
+    foreground = cutout_image(stage) if reference == find_image(stage) else None
 
     resolution = int(p["resolution"])
     stages = tuple(r for r in RESOLUTIONS if r <= resolution)
@@ -175,8 +212,15 @@ def step_refine(stage: Stage) -> None:
         stage.progress("refine", round(fraction, 3), f"Stage {res}: step {completed}/{total}")
 
     target_faces = int(p["target_faces"]) or None
+    image: object = str(reference)
+    if foreground is not None:
+        from PIL import Image
+
+        with Image.open(foreground) as opened:
+            image = opened.convert("RGBA")
+        stage.log(f"using the cut-out: {stage.relative(foreground)}")
     mesh = pipe(
-        str(reference),
+        image,
         str(coarse),
         resolution=resolution,
         num_inference_steps=p.get("steps"),
@@ -184,6 +228,7 @@ def step_refine(stage: Stage) -> None:
         seed=int(p["seed"]),
         max_tokens=int(p["max_tokens"]),
         target_faces=target_faces,
+        background_removed=foreground is not None,
         on_sampling_step=on_step,
     )
     stage.progress("refine", 0.97, "Writing detailed mesh")
@@ -243,9 +288,13 @@ def orchestrate(stage: Stage) -> None:
     outputs: dict[str, str] = {}
     metrics: dict[str, object] = {}
     own_coarse = optional_path(stage, "coarse_mesh")
-    coarse = own_coarse or (stage.out_dir / "coarse.glb")
+    coarse = own_coarse or coarse_file(stage, 1)
     if coarse.is_file():
         outputs["coarse_mesh"] = stage.relative(coarse)
+    if own_coarse is None:
+        for number in range(2, 9):
+            if coarse_file(stage, number).is_file():
+                outputs[f"coarse_mesh_{number}"] = stage.relative(coarse_file(stage, number))
     if (stage.out_dir / "mesh.glb").is_file() and "refine" in steps:
         outputs["mesh"] = stage.relative(stage.out_dir / "mesh.glb")
     if (stage.out_dir / "reference.png").is_file() and "enhance" in steps:

@@ -21,41 +21,10 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from glblib import accessor, read_glb  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
-FLOAT, UINT = 5126, 5125
-COMPONENTS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
-DTYPES = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
-
-
-# -- GLB reading and writing ---------------------------------------------------
-
-
-def read_glb(path: Path) -> tuple[dict, bytes]:
-    data = path.read_bytes()
-    if data[:4] != b"glTF":
-        raise SystemExit(f"bake: {path.name} is not a GLB file")
-    json_len = struct.unpack_from("<I", data, 12)[0]
-    doc = json.loads(data[20 : 20 + json_len])
-    rest = 20 + json_len
-    if rest >= len(data):
-        raise SystemExit(f"bake: {path.name} has no binary part")
-    bin_len = struct.unpack_from("<I", data, rest)[0]
-    return doc, data[rest + 8 : rest + 8 + bin_len]
-
-
-def accessor(doc: dict, blob: bytes, index: int) -> np.ndarray:
-    acc = doc["accessors"][index]
-    view = doc["bufferViews"][acc["bufferView"]]
-    width = COMPONENTS[acc["type"]]
-    dtype = np.dtype(DTYPES[acc["componentType"]])
-    start = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
-    stride = view.get("byteStride") or dtype.itemsize * width
-    if stride == dtype.itemsize * width:
-        flat = np.frombuffer(blob, dtype=dtype, count=acc["count"] * width, offset=start)
-        return flat.reshape(acc["count"], width)
-    raw = np.frombuffer(blob, dtype=np.uint8, count=acc["count"] * stride, offset=start).reshape(acc["count"], stride)
-    return raw[:, : dtype.itemsize * width].copy().view(dtype).reshape(acc["count"], width)
+FLOAT = 5126
 
 
 def write_glb(path: Path, doc: dict, blob: bytes) -> None:
@@ -225,9 +194,10 @@ def main() -> None:
     bridge = stage.previous_result("bridge")
     raw_path = stage.job_path(bridge["outputs"]["raw_mesh"])
     transform = np.asarray(bridge["metrics"]["raw_to_prepared"], dtype=np.float64)
-    for path in (textured, raw_path):
-        if not path.is_file():
-            raise SystemExit(f"bake: file not found: {path}")
+    if not textured.is_file():
+        raise SystemExit(f"bake: textured model not found: {textured}")
+    if not raw_path.is_file():
+        raise SystemExit("bake: the full-detail mesh is gone (removed to free space?). Run the job again from Geometry to rebuild it.")
 
     stage.progress("load", 0.0, "Loading the textured model")
     t = time.monotonic()

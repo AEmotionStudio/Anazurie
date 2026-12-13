@@ -26,17 +26,27 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 ### Useful options in the page
 
 - **Preset** fills in the settings for a common goal. Low-poly makes a 20,000-triangle model with a 2K texture; Max detail turns Enhance on and makes a one-million-triangle model with a 4K normal map. Settings can still be changed after picking one.
-- **Check the rough shape before adding detail** stops the job after about two minutes so you can approve the shape or try another one before the slow detail pass.
+- **Check the cut-out and the rough shape before going on** stops the job twice: after a few seconds, to show how the object was cut out of the photo, and after about two minutes, to show the rough shape before the slow detail pass. Set **Rough shapes to try** (Geometry settings) to 2–4 to get several shapes to choose from; the one on screen when you press the button is the one used. Each extra shape adds about a minute and a half.
+- **A photo with a transparent background** is used as it is: your own cut-out replaces the automatic one.
 - **Enhance** (off by default) first turns the photo into a normal map, and the detail pass follows that instead of the photo. It gives crisper surface detail and adds about a minute. It can change small features such as eyes; look at **Detail reference** to see what it made.
-- **Optional extras** take your own clay render or normal map, or your own rough mesh (GLB, OBJ or PLY). A rough mesh of your own skips VecShape.
+- **Optional extras** take your own clay render or normal map, or your own rough mesh (GLB, OBJ or PLY). A rough mesh of your own skips VecShape. They also take photos of the back, sides, top and bottom for the texture; without them the unseen sides are made up from the front photo.
+- **Other formats** (under the viewer, on a finished job) exports OBJ with separate texture files, or STL and 3MF for 3D printing. The print files come from the full-detail mesh, 100 mm on the longest side, standing upright.
+- **Soft / Side / Front light**, **Picture** and **Turntable** sit above the viewer. Picture downloads the current view as a PNG with a transparent background; Turntable records one full turn as a WebM video.
+- **Free space** (top of the job list, or per job) deletes the full-detail and rough meshes of finished jobs, which are most of a job's size. The finished model stays. Re-baking or exporting print files in full detail afterwards needs Geometry run again.
+- **Rename** on a job card changes its name.
 - **Run again from here** and **…with a new seed** on each stage row redo that stage and the ones after it, keeping earlier results.
 
 ## Command line
 
 ```sh
 scripts/studio.sh run photo.png                       # one model, wait for it
-scripts/studio.sh run photo.png --review              # stop at the rough shape
-scripts/studio.sh continue <job>                      # go on after a review
+scripts/studio.sh run photo.png --review              # stop at the cut-out, then at the rough shape
+scripts/studio.sh continue <job>                      # go on after a check
+scripts/studio.sh run photo.png --review --set geometry.candidates=3
+scripts/studio.sh continue <job> --set geometry.pick=2   # use the second rough shape
+scripts/studio.sh run photo.png --view-back back.png --view-left left.png
+scripts/studio.sh rerun <job> --from export --set export.formats=obj,stl,3mf
+scripts/studio.sh slim [<job>]                        # free space on one job, or all
 scripts/studio.sh rerun <job> --from texture --set texture.seed=7
 scripts/studio.sh run photo.png --set enhance.enabled=true
 scripts/studio.sh run photo.png --clay-image clay.png --coarse-mesh rough.glb
@@ -50,15 +60,17 @@ Results land in `jobs/<job>/`: `bake/final.glb` is the finished model, `texture/
 
 ## How it is put together
 
-A job passes through five stages, one at a time. Each stage is a separate program in its own folder with its own Python environment, so they cannot break each other.
+A job passes through seven stages, one at a time. Each stage is a separate program in its own folder with its own Python environment, so they cannot break each other.
 
 | Stage | Folder | What it does | Typical time |
 |---|---|---|---|
+| Cut-out | `stages/cutout` | Removes the photo's background once, for every later stage | 8 s |
 | Enhance (optional) | `stages/enhance` | Photo → normal map or clay render, with Qwen-Image 2.1 | 50–80 s |
 | Geometry | `stages/geometry` | VecShape rough mesh, then Direct3D-V3 detail | 4.5–5 min |
 | Mesh preparation | `stages/bridge` | Weld, reduce to 300k faces, drop loose bits, normalise size | 5–10 s |
 | Texture | `stages/texture` | UV unwrap on the GPU, UltraTex painting, PBR maps | 75–90 s |
 | Detail bake | `stages/bake` | Normal map from the full-detail mesh, on the CPU | about 10 s |
+| Export (optional) | `stages/export` | OBJ zip, STL, 3MF | about 15 s |
 
 Other folders:
 
@@ -105,6 +117,8 @@ The texture and enhance stages run a private, headless ComfyUI in `stages/textur
 - **Loose fragments or a wrong shape** — run Geometry again with a new seed, or turn on the rough-shape check and retry until the shape is right.
 - **Dark or streaky texture** — run Texture again with a new seed. It takes about 80 seconds and keeps the mesh.
 - **A stage was stopped for using too much memory** — the limit is 20 GB of RAM plus 4 GB of swap per stage. Raise it with `STUDIO_MEM_MAX=24G scripts/studio.sh` if the machine has room.
+- **"3DStudio is already running here"** — only one copy runs jobs at a time. Use the page that is already open, or stop the other one (Ctrl-C in its terminal) first.
+- **"the full-detail mesh is gone"** — Free space removed it. Use **Run again from here** on Geometry to rebuild it.
 - **The page says "Open the link printed in the terminal…"** — open the full link the server printed, including `?token=…`. A new key is made each time the server starts.
 
 Each stage's full output is in `jobs/<job>/logs/<stage>.log`.

@@ -42,20 +42,43 @@ enum Cmd {
         /// Optional rough mesh of your own (GLB, OBJ or PLY); skips VecShape.
         #[arg(long)]
         coarse_mesh: Option<PathBuf>,
+        /// Photo of the object's right side, for the texture.
+        #[arg(long)]
+        view_right: Option<PathBuf>,
+        /// Photo of the back, for the texture.
+        #[arg(long)]
+        view_back: Option<PathBuf>,
+        /// Photo of the object's left side, for the texture.
+        #[arg(long)]
+        view_left: Option<PathBuf>,
+        /// Photo from above, for the texture.
+        #[arg(long)]
+        view_top: Option<PathBuf>,
+        /// Photo from below, for the texture.
+        #[arg(long)]
+        view_bottom: Option<PathBuf>,
         /// Start from a named preset (see `studio presets`); --set still wins.
         #[arg(long)]
         preset: Option<String>,
         /// Change a setting, for example --set geometry.max_tokens=75000
         #[arg(long = "set", value_name = "STAGE.KEY=VALUE")]
         set: Vec<String>,
-        /// Stop after the rough shape; go on with `studio continue <job>`.
+        /// Stop to check the cut-out and the rough shape; go on with `studio continue <job>`.
         #[arg(long)]
         review: bool,
     },
-    /// Go on with a job that stopped for review of its rough shape.
+    /// Go on with a job that stopped for you to check its cut-out or rough shape.
     Continue {
         /// Job id (folder name under jobs/).
         job: String,
+        /// A choice made while checking, for example --set geometry.pick=2
+        #[arg(long = "set", value_name = "STAGE.KEY=VALUE")]
+        set: Vec<String>,
+    },
+    /// Free disk space: delete the bulky intermediate files of finished jobs.
+    Slim {
+        /// Job id; leave out to do every finished job.
+        job: Option<String>,
     },
     /// Run an existing job again from one stage onward.
     Rerun {
@@ -157,14 +180,14 @@ async fn follow(hub: &Arc<Hub>, id: &str) -> ExitCode {
                 let Some(s) = job.stages.get(&m.name) else { continue };
                 match (s.status, &s.error) {
                     (Status::Done, _) => println!("{:<9} done in {:.0} s", m.name, s.seconds.unwrap_or(0.0)),
-                    (Status::Review, _) => println!("{:<9} rough shape ready in {:.0} s", m.name, s.seconds.unwrap_or(0.0)),
+                    (Status::Review, _) => println!("{:<9} ready to check in {:.0} s", m.name, s.seconds.unwrap_or(0.0)),
                     (Status::Failed, Some(e)) => println!("{:<9} FAILED: {e}", m.name),
                     (status, _) => println!("{:<9} {status:?}", m.name),
                 }
             }
             let dir = hub.root.join("jobs").join(id);
             if job.status == Status::Review {
-                println!("Look at the rough shape, then: studio continue {id}   (or: studio rerun {id} --from <stage> for another try)");
+                println!("Look at the result, then: studio continue {id}   (or: studio rerun {id} --from <stage> for another try)");
             }
             return if matches!(job.status, Status::Done | Status::Review) {
                 for m in &hub.manifests {
@@ -213,20 +236,20 @@ async fn serve(hub: Arc<Hub>, port: u16) -> Result<(), String> {
 }
 
 async fn run(cli: Cli) -> Result<ExitCode, String> {
-    let hub = Hub::open(find_root(cli.root)?)?;
-    match cli.command {
-        Cmd::Stages => {
-            for m in &hub.manifests {
+    let root = find_root(cli.root)?;
+    // Listing needs no job queue, so it works while the server is running.
+    if matches!(cli.command, Cmd::Stages | Cmd::Presets) {
+        let manifests = manifest::load_all(&root)?;
+        if matches!(cli.command, Cmd::Stages) {
+            for m in &manifests {
                 println!("{} — {}\n  {}", m.name, m.title, m.description);
                 for s in &m.settings {
                     let default = s.default.as_ref().map_or(String::new(), |d| format!(" (default {d})"));
                     println!("    {}.{} [{}]{default}  {}", m.name, s.key, s.kind, s.label.as_deref().unwrap_or(""));
                 }
             }
-            Ok(ExitCode::SUCCESS)
-        }
-        Cmd::Presets => {
-            for p in &hub.presets {
+        } else {
+            for p in manifest::load_presets(&root, &manifests)? {
                 println!("{} — {}\n  {}", p.name, p.title, p.description);
                 for (stage, settings) in &p.settings {
                     for (key, value) in settings.as_object().into_iter().flatten() {
@@ -234,9 +257,29 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
                     }
                 }
             }
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    let hub = Hub::open(root)?;
+    match cli.command {
+        Cmd::Stages | Cmd::Presets => Ok(ExitCode::SUCCESS),
+        Cmd::Slim { job } => {
+            let ids = match job {
+                Some(id) => vec![id],
+                None => hub.list().into_iter().map(|j| j.id).collect(),
+            };
+            let mut total = 0;
+            for id in &ids {
+                match hub.slim(id) {
+                    Ok(freed) => total += freed,
+                    Err(e) if ids.len() == 1 => return Err(e),
+                    Err(_) => {}
+                }
+            }
+            println!("Freed {:.1} MB", total as f64 / 1e6);
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Run { image, name, clay_image, coarse_mesh, preset, set, review } => {
+        Cmd::Run { image, name, clay_image, coarse_mesh, view_right, view_back, view_left, view_top, view_bottom, preset, set, review } => {
             let base = match &preset {
                 None => Map::new(),
                 Some(name) => {
@@ -246,7 +289,16 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
             };
             let params = hub.validate_params(&overlay(&base, &parse_sets(&set)?))?;
             let (id, dir) = hub.new_job_dir()?;
-            let given = [(Upload::Image, Some(image.clone())), (Upload::ClayImage, clay_image), (Upload::CoarseMesh, coarse_mesh)];
+            let given = [
+                (Upload::Image, Some(image.clone())),
+                (Upload::ClayImage, clay_image),
+                (Upload::CoarseMesh, coarse_mesh),
+                (Upload::View("view_right"), view_right),
+                (Upload::View("view_back"), view_back),
+                (Upload::View("view_left"), view_left),
+                (Upload::View("view_top"), view_top),
+                (Upload::View("view_bottom"), view_bottom),
+            ];
             let mut uploads = Vec::new();
             for (kind, path) in given {
                 if let Some(path) = path {
@@ -279,7 +331,15 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
             hub.enqueue(&job, Some(&from), false)?;
             Ok(follow(&hub, &job).await)
         }
-        Cmd::Continue { job } => {
+        Cmd::Continue { job, set } => {
+            let current = hub.get(&job).ok_or_else(|| format!("no job {job:?}"))?;
+            if let Value::Object(by_stage) = parse_sets(&set)? {
+                for (stage, changes) in &by_stage {
+                    let mut settings = current.params.get(stage).and_then(Value::as_object).cloned().unwrap_or_default();
+                    settings.extend(changes.as_object().ok_or("bad --set")?.clone());
+                    hub.set_params(&job, stage, &settings)?;
+                }
+            }
             hub.spawn_worker();
             hub.resume(&job)?;
             Ok(follow(&hub, &job).await)

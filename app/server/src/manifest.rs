@@ -24,16 +24,39 @@ pub struct Setting {
     pub help: Option<String>,
 }
 
-/// A stage that can stop halfway for the user to look at its result.
-/// `setting` is switched to `first` for the part before the pause and to
-/// `rest` for the part after it.
+/// A stage the job can stop at for the user to look at its result.
+///
+/// With `setting`, the stage stops halfway: the setting is switched to `first`
+/// for the part before the pause and to `rest` for the part after it. Without,
+/// the job stops once the stage has finished and goes on with the next one.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Pause {
-    pub setting: String,
-    pub first: Value,
-    pub rest: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setting: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rest: Option<Value>,
+    /// Text for the "stop to check" box.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// What to tell the user while the job waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// Button that lets the job go on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accept: Option<String>,
+    /// Button that runs the stage again with a new seed, when that makes sense.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<String>,
+}
+
+impl Pause {
+    /// The forced value for the part before (`true`) or after the pause.
+    pub fn force(&self, before: bool) -> Option<(String, Value)> {
+        let value = if before { &self.first } else { &self.rest };
+        self.setting.clone().zip(value.clone())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -143,13 +166,26 @@ impl Manifest {
             Some(program) if is_safe_relative(Path::new(program)) => {}
             _ => return Err("command must start with a program path inside the stage folder".into()),
         }
-        if let Some(pause) = &m.pause
-            && m.settings.iter().all(|s| s.key != pause.setting)
-        {
-            return Err(format!("pause refers to an unknown setting {:?}", pause.setting));
+        if let Some(pause) = &m.pause {
+            match (&pause.setting, &pause.first, &pause.rest) {
+                (None, None, None) => {}
+                (Some(key), Some(_), Some(_)) if m.settings.iter().any(|s| &s.key == key) => {}
+                (Some(key), Some(_), Some(_)) => return Err(format!("pause refers to an unknown setting {key:?}")),
+                _ => return Err("pause needs setting, first and rest together, or none of them".into()),
+            }
         }
         m.dir = dir.to_path_buf();
         Ok(m)
+    }
+
+    /// True when `key` names an output marked `bulky`: large, and rebuilt by
+    /// running the stage again. Numbered variants (`key_2`) count as well.
+    pub fn is_bulky(&self, key: &str) -> bool {
+        self.outputs.iter().any(|o| {
+            let name = o.get("key").and_then(Value::as_str).unwrap_or("");
+            let numbered = key.strip_prefix(name).and_then(|rest| rest.strip_prefix('_')).is_some_and(|n| n.parse::<u32>().is_ok());
+            o.get("bulky").and_then(Value::as_bool) == Some(true) && !name.is_empty() && (key == name || numbered)
+        })
     }
 
     pub fn setting(&self, key: &str) -> Option<&Setting> {
@@ -282,6 +318,22 @@ type = "bool"
         assert!(bad("[preset.settings.demo]\nmesh = \"a.glb\"\n"), "paths belong to one job");
         assert!(parse_presets(&format!("{good}{good}"), &stages).is_err(), "same name twice");
         assert!(parse_presets("", &stages).unwrap().is_empty());
+    }
+
+    #[test]
+    fn pauses_and_bulky_outputs() {
+        let with = |extra: &str| Manifest::parse(&format!("{SAMPLE}{extra}"), Path::new("/x/stages/demo"));
+        let halfway = with("[pause]\nsetting = \"resolution\"\nfirst = 512\nrest = 1024\n").unwrap();
+        assert_eq!(halfway.pause.as_ref().unwrap().force(true), Some(("resolution".into(), json!(512))));
+        assert_eq!(halfway.pause.as_ref().unwrap().force(false), Some(("resolution".into(), json!(1024))));
+        let after = with("[pause]\nlabel = \"Check\"\n").unwrap();
+        assert_eq!(after.pause.unwrap().force(true), None);
+        assert!(with("[pause]\nsetting = \"nope\"\nfirst = 1\nrest = 2\n").is_err());
+        assert!(with("[pause]\nsetting = \"resolution\"\nfirst = 512\n").is_err(), "half a pause");
+
+        let m = with("[[outputs]]\nkey = \"mesh\"\nbulky = true\n[[outputs]]\nkey = \"small\"\n").unwrap();
+        assert!(m.is_bulky("mesh") && m.is_bulky("mesh_2"));
+        assert!(!m.is_bulky("small") && !m.is_bulky("mesh_x") && !m.is_bulky("meshes") && !m.is_bulky("other"));
     }
 
     fn check(v: Value) -> Result<Map<String, Value>, String> {

@@ -1,20 +1,31 @@
 <script lang="ts">
-  import { cancelJob, continueJob, deleteJob, fileUrl, formatSeconds, rerunJob, type Job, type Manifest, type Params } from "./api";
+  import { cancelJob, continueJob, deleteJob, fileUrl, formatBytes, formatSeconds, renameJob, rerunJob, slimJob, type Job, type Manifest, type Params } from "./api";
 
   let {
     job,
     stages,
     selected,
     now,
+    bytes,
+    choice,
+    choiceLabel,
     onselect,
     onerror,
+    onchange,
   }: {
     job: Job;
     stages: Manifest[];
     selected: boolean;
     now: number;
+    /** Disk space the job's folder uses, when known. */
+    bytes?: number;
+    /** What the user is looking at while the job waits, sent along when they accept (which rough shape). */
+    choice?: Params;
+    choiceLabel?: string;
     onselect: () => void;
     onerror: (message: string) => void;
+    /** Called after something that changes disk use. */
+    onchange?: () => void;
   } = $props();
 
   const labels: Record<string, string> = {
@@ -33,6 +44,18 @@
     return typeof image === "string" ? fileUrl(job.id, image) : null;
   });
   let confirmDelete = $state(false);
+  let renaming = $state(false);
+  let newName = $state("");
+  // Bulky files a stage can rebuild: present while the full-detail or rough meshes are still on disk.
+  const canSlim = $derived(
+    !active && job.status !== "review" && ["mesh", "coarse_mesh"].some((key) => job.stages.geometry?.outputs[key]?.startsWith("geometry/")),
+  );
+
+  async function rename() {
+    const name = newName.trim();
+    renaming = false;
+    if (name && name !== job.name) await attempt(() => renameJob(job.id, name));
+  }
 
   async function attempt(action: () => Promise<unknown>) {
     try {
@@ -76,7 +99,7 @@
             <span class="state {s.status}">
               {#if s.status === "running" && s.started}
                 {formatSeconds(now / 1000 - s.started)}
-              {:else if s.status === "done" && Object.keys(s.outputs).length === 0}
+              {:else if s.status === "done" && (s.skipped || (Object.keys(s.outputs).length === 0 && (s.seconds ?? 0) < 2))}
                 Skipped
               {:else if (s.status === "done" || s.status === "review") && s.seconds != null}
                 {formatSeconds(s.seconds)}
@@ -106,20 +129,42 @@
   {#if job.status === "review"}
     {@const paused = stages.find((m) => job.stages[m.name]?.status === "review")}
     <div class="approve">
-      <p>The rough shape is ready. Look at it in the viewer: the detail pass keeps this shape, so a wrong shape is cheaper to redo now.</p>
-      <button type="button" class="primary" onclick={() => attempt(() => continueJob(job.id))}>Looks right, add detail</button>
-      {#if paused}
-        <button type="button" onclick={() => rerun(paused.name, true)}>Try another shape</button>
+      <p>{paused?.pause?.message ?? "Ready for you to check."}</p>
+      <button type="button" class="primary" onclick={() => attempt(() => continueJob(job.id, selected ? choice : undefined))}>
+        {paused?.pause?.accept ?? "Continue"}{selected && choiceLabel ? ` with ${choiceLabel}` : ""}
+      </button>
+      {#if paused?.pause?.retry}
+        <button type="button" onclick={() => rerun(paused.name, true)}>{paused.pause.retry}</button>
       {/if}
     </div>
   {/if}
 
+  {#if renaming}
+    <form class="rename" onsubmit={(e) => { e.preventDefault(); rename(); }}>
+      <!-- svelte-ignore a11y_autofocus -->
+      <input type="text" bind:value={newName} maxlength="80" aria-label="Job name" autofocus onkeydown={(e) => e.key === "Escape" && (renaming = false)} />
+      <button type="submit">Save</button>
+    </form>
+  {/if}
+
   <div class="actions">
+    {#if bytes != null}<span class="size">{formatBytes(bytes)}</span>{/if}
+    {#if !renaming && !confirmDelete}
+      <button type="button" class="link" onclick={() => { newName = job.name; renaming = true; }}>Rename</button>
+    {/if}
+    {#if canSlim && !confirmDelete}
+      <button
+        type="button"
+        class="link"
+        title="Deletes this job's full-detail and rough meshes. The finished model stays. Run Geometry again to rebuild them."
+        onclick={() => attempt(async () => { await slimJob(job.id); onchange?.(); })}>Free space</button
+      >
+    {/if}
     {#if active}
       <button type="button" onclick={() => attempt(() => cancelJob(job.id))}>Cancel</button>
     {:else if confirmDelete}
       <span>Delete this job and its files?</span>
-      <button type="button" class="danger" onclick={() => attempt(() => deleteJob(job.id))}>Delete</button>
+      <button type="button" class="danger" onclick={() => attempt(async () => { await deleteJob(job.id); onchange?.(); })}>Delete</button>
       <button type="button" onclick={() => (confirmDelete = false)}>Keep</button>
     {:else}
       <button type="button" onclick={() => (confirmDelete = true)}>Delete</button>
@@ -242,6 +287,20 @@
     display: flex;
     gap: 0.75rem;
     font-size: 0.78rem;
+  }
+  .rename {
+    display: flex;
+    gap: 0.4rem;
+    margin-top: 0.6rem;
+  }
+  .rename input {
+    flex: 1;
+    min-width: 0;
+  }
+  .size {
+    margin-right: auto;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
   }
   .actions {
     display: flex;

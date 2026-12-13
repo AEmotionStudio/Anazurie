@@ -52,11 +52,14 @@ pub struct StageState {
     pub error: Option<String>,
     #[serde(default)]
     pub outputs: BTreeMap<String, String>,
+    /// The stage was switched off and did nothing.
+    #[serde(default)]
+    pub skipped: bool,
 }
 
 impl StageState {
     fn new(status: Status) -> Self {
-        StageState { status, fraction: None, message: None, started: None, seconds: None, error: None, outputs: BTreeMap::new() }
+        StageState { status, fraction: None, message: None, started: None, seconds: None, error: None, outputs: BTreeMap::new(), skipped: false }
     }
 }
 
@@ -100,6 +103,8 @@ pub struct Hub {
     pub root: PathBuf,
     pub manifests: Vec<Manifest>,
     pub presets: Vec<manifest::Preset>,
+    /// Held for as long as this process lives, so two never run jobs at once.
+    _lock: std::fs::File,
     inner: Mutex<Inner>,
     wake: Notify,
     events: broadcast::Sender<String>,
@@ -148,12 +153,17 @@ pub fn sniff_mesh(file_name: &str, head: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// The three kinds of file a job can be given.
+/// Extra photos of the object's other sides, used by the texture stage.
+pub const VIEWS: [&str; 5] = ["view_right", "view_back", "view_left", "view_top", "view_bottom"];
+
+/// The kinds of file a job can be given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Upload {
     Image,
     ClayImage,
     CoarseMesh,
+    /// One of `VIEWS`.
+    View(&'static str),
 }
 
 impl Upload {
@@ -162,7 +172,7 @@ impl Upload {
             "image" => Some(Upload::Image),
             "clay_image" => Some(Upload::ClayImage),
             "coarse_mesh" => Some(Upload::CoarseMesh),
-            _ => None,
+            other => VIEWS.iter().find(|v| **v == other).map(|v| Upload::View(v)),
         }
     }
 
@@ -179,15 +189,17 @@ impl Upload {
             Upload::Image => sniff_image(head).map(|e| format!("input/image.{e}")),
             Upload::ClayImage => sniff_image(head).map(|e| format!("input/clay.{e}")),
             Upload::CoarseMesh => sniff_mesh(file_name, head).map(|e| format!("input/coarse.{e}")),
+            Upload::View(view) => sniff_image(head).map(|e| format!("input/{view}.{e}")),
         }
     }
 
     /// Stage settings that must point at this upload.
-    fn wiring(self) -> &'static [(&'static str, &'static str)] {
+    fn wiring(self) -> Vec<(&'static str, &'static str)> {
         match self {
-            Upload::Image => &[("enhance", "image"), ("geometry", "image"), ("texture", "image")],
-            Upload::ClayImage => &[("geometry", "clay_image")],
-            Upload::CoarseMesh => &[("geometry", "coarse_mesh")],
+            Upload::Image => vec![("cutout", "image"), ("enhance", "image"), ("geometry", "image"), ("texture", "image")],
+            Upload::ClayImage => vec![("geometry", "clay_image")],
+            Upload::CoarseMesh => vec![("geometry", "coarse_mesh")],
+            Upload::View(view) => vec![("texture", view)],
         }
     }
 }
@@ -198,6 +210,20 @@ impl Hub {
         let presets = manifest::load_presets(&root, &manifests)?;
         let jobs_dir = root.join("jobs");
         std::fs::create_dir_all(&jobs_dir).map_err(|e| format!("{}: {e}", jobs_dir.display()))?;
+        // One 3DStudio at a time: a second one would run its own queue and
+        // fight the first for the graphics card.
+        let lock_path = jobs_dir.join(".lock");
+        let lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&lock_path)
+            .map_err(|e| format!("{}: {e}", lock_path.display()))?;
+        if lock.try_lock().is_err() {
+            return Err("3DStudio is already running here (the page's server, or another command). \
+                        Use the page, or stop the other one first."
+                .into());
+        }
         let mut jobs = BTreeMap::new();
         for entry in std::fs::read_dir(&jobs_dir).map_err(|e| e.to_string())?.flatten() {
             let file = entry.path().join("job.json");
@@ -223,6 +249,7 @@ impl Hub {
             root,
             manifests,
             presets,
+            _lock: lock,
             inner: Mutex::new(Inner { jobs, queue: VecDeque::new(), running: None }),
             wake: Notify::new(),
             events,
@@ -369,12 +396,24 @@ impl Hub {
     }
 
     /// Queue a job: all stages, or the stages from `from` onward. With `resume`,
-    /// the first stage picks up after its pause instead of pausing again.
+    /// the job goes on from the pause it is waiting at instead of pausing there again.
     pub fn enqueue(&self, id: &str, from: Option<&str>, resume: bool) -> Result<(), String> {
-        let start = match from {
+        self.enqueue_at(id, from, resume, false)
+    }
+
+    fn enqueue_at(&self, id: &str, from: Option<&str>, resume: bool, front: bool) -> Result<(), String> {
+        let mut start = match from {
             None => 0,
             Some(name) => self.manifests.iter().position(|m| m.name == name).ok_or_else(|| format!("unknown stage {name:?}"))?,
         };
+        let mut resume = resume;
+        // A pause that comes after a finished stage: that stage stays as it is.
+        let mut kept: Option<String> = None;
+        if resume && self.manifests[start].pause.as_ref().is_some_and(|p| p.setting.is_none()) {
+            kept = Some(self.manifests[start].name.clone());
+            start += 1;
+            resume = false;
+        }
         let steps = {
             let mut inner = self.lock();
             let job = inner.jobs.get(id).ok_or("no such job")?;
@@ -383,25 +422,28 @@ impl Hub {
             }
             let mut steps = Vec::new();
             for (i, m) in self.manifests[start..].iter().enumerate() {
-                let step = |force: Option<&Value>, pause: bool| Step {
-                    stage: m.name.clone(),
-                    force: m.pause.as_ref().zip(force).map(|(p, v)| (p.setting.clone(), v.clone())),
-                    pause,
-                };
+                let step = |force: Option<(String, Value)>, pause: bool| Step { stage: m.name.clone(), force, pause };
                 match &m.pause {
                     Some(p) if job.review && !(resume && i == 0) => {
-                        steps.push(step(Some(&p.first), true));
+                        steps.push(step(p.force(true), true));
                         break;
                     }
-                    Some(p) if job.review => steps.push(step(Some(&p.rest), false)),
+                    Some(p) if job.review => steps.push(step(p.force(false), false)),
                     _ => steps.push(step(None, false)),
                 }
             }
-            inner.queue.push_back((id.to_string(), steps.clone()));
+            if front {
+                inner.queue.push_front((id.to_string(), steps.clone()));
+            } else {
+                inner.queue.push_back((id.to_string(), steps.clone()));
+            }
             steps
         };
         self.update(id, |j| {
             j.status = Status::Queued;
+            if let Some(s) = kept.as_ref().and_then(|name| j.stages.get_mut(name)) {
+                s.status = Status::Done;
+            }
             for m in &self.manifests[start..] {
                 let queued = steps.iter().any(|s| s.stage == m.name);
                 j.stages.insert(m.name.clone(), StageState::new(if queued { Status::Queued } else { Status::Pending }));
@@ -413,13 +455,98 @@ impl Hub {
 
     /// Go on with a job that is waiting for review.
     pub fn resume(&self, id: &str) -> Result<(), String> {
+        self.resume_at(id, false)
+    }
+
+    fn resume_at(&self, id: &str, front: bool) -> Result<(), String> {
         let job = self.get(id).ok_or("no such job")?;
         let stage = self
             .manifests
             .iter()
             .find(|m| job.stages.get(&m.name).is_some_and(|s| s.status == Status::Review))
             .ok_or("the job is not waiting for review")?;
-        self.enqueue(id, Some(&stage.name), true)
+        self.enqueue_at(id, Some(&stage.name), true, front)
+    }
+
+    /// Give a job a new name.
+    pub fn rename(&self, id: &str, name: &str) -> Result<(), String> {
+        let name: String = name.trim().chars().filter(|c| !c.is_control()).take(80).collect();
+        if name.is_empty() {
+            return Err("a name cannot be empty".into());
+        }
+        if self.get(id).is_none() {
+            return Err("no such job".into());
+        }
+        self.update(id, |j| j.name = name);
+        Ok(())
+    }
+
+    /// Free space: delete a finished job's bulky outputs (the ones a stage
+    /// rebuilds when run again). Returns the bytes freed.
+    pub fn slim(&self, id: &str) -> Result<u64, String> {
+        let job = self.get(id).ok_or("no such job")?;
+        if job.status.is_active() || job.status == Status::Review {
+            return Err("the job is still in progress".into());
+        }
+        let dir = self.root.join("jobs").join(id);
+        let mut freed = 0;
+        let mut gone: Vec<(String, String)> = Vec::new();
+        for m in &self.manifests {
+            let Some(state) = job.stages.get(&m.name) else { continue };
+            for (key, rel) in &state.outputs {
+                // Only files the stage itself wrote; never an uploaded input.
+                let own = Path::new(rel).starts_with(&m.name) && manifest::is_safe_relative(Path::new(rel));
+                if !own || !m.is_bulky(key) {
+                    continue;
+                }
+                let path = dir.join(rel);
+                if let Ok(meta) = std::fs::symlink_metadata(&path)
+                    && meta.is_file()
+                    && std::fs::remove_file(&path).is_ok()
+                {
+                    freed += meta.len();
+                }
+                gone.push((m.name.clone(), key.clone()));
+            }
+        }
+        if !gone.is_empty() {
+            self.update(id, |j| {
+                for (stage, key) in &gone {
+                    if let Some(s) = j.stages.get_mut(stage) {
+                        s.outputs.remove(key);
+                    }
+                }
+            });
+        }
+        Ok(freed)
+    }
+
+    /// Bytes used by each job folder, and bytes free on the disk they are on.
+    pub fn disk(&self) -> (BTreeMap<String, u64>, Option<u64>) {
+        fn size(path: &Path) -> u64 {
+            let Ok(entries) = std::fs::read_dir(path) else { return 0 };
+            entries
+                .flatten()
+                .map(|e| match e.metadata() {
+                    Ok(m) if m.is_dir() => size(&e.path()),
+                    Ok(m) if m.is_file() => m.len(),
+                    _ => 0,
+                })
+                .sum()
+        }
+        let jobs_dir = self.root.join("jobs");
+        let ids: Vec<String> = self.lock().jobs.keys().cloned().collect();
+        let used = ids.into_iter().map(|id| { let bytes = size(&jobs_dir.join(&id)); (id, bytes) }).collect();
+        let free = std::process::Command::new("df")
+            .args(["-B1", "--output=avail"])
+            .arg(&jobs_dir)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .and_then(|text| text.lines().nth(1).and_then(|l| l.trim().parse::<u64>().ok()));
+        (used, free)
     }
 
     pub fn cancel(&self, id: &str) -> Result<(), String> {
@@ -530,6 +657,14 @@ impl Hub {
             outcome = Status::Review;
         }
         self.update(id, |j| j.status = outcome);
+        // Nothing to look at (the stage was switched off): go straight on.
+        if outcome == Status::Review
+            && let Some(last) = steps.last()
+            && last.force.is_none()
+            && self.get(id).is_some_and(|j| j.stages.get(&last.stage).is_some_and(|s| s.skipped))
+        {
+            let _ = self.resume_at(id, true);
+        }
     }
 
     async fn run_stage(&self, id: &str, m: &Manifest, cancel: &Cancel, step: &Step) -> Status {
@@ -665,7 +800,9 @@ impl Hub {
                     .and_then(Value::as_object)
                     .map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect())
                     .unwrap_or_default();
+                let skipped = result.pointer("/metrics/skipped").and_then(Value::as_bool) == Some(true);
                 self.update(id, |j| if let Some(s) = j.stages.get_mut(&stage) {
+                    s.skipped = skipped;
                     s.status = finished;
                     s.fraction = Some(1.0);
                     s.message = None;
@@ -751,5 +888,10 @@ mod tests {
         assert_eq!(Upload::ClayImage.target("c.png", b"\xff\xd8\xff"), Some("input/clay.jpg".into()));
         assert_eq!(Upload::CoarseMesh.target("../m.glb", b"glTF"), Some("input/coarse.glb".into()));
         assert_eq!(Upload::Image.target("a.png", b"plain text"), None);
+        let back = Upload::from_field("view_back").unwrap();
+        assert_eq!(back.target("../../b.JPG", b"\xff\xd8\xff"), Some("input/view_back.jpg".into()));
+        assert_eq!(back.wiring(), vec![("texture", "view_back")]);
+        assert_eq!(Upload::from_field("view_front"), None);
+        assert_eq!(Upload::from_field("view_back/../x"), None);
     }
 }

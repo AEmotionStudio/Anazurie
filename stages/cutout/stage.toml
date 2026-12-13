@@ -1,0 +1,38 @@
+name = "cutout"
+title = "Cut-out"
+description = "Cuts the object out of the photo. Every later stage works from this cut-out, so what you see here is what the model is made from."
+order = -1
+command = [".venv/bin/python", "run.py"]
+
+[[inputs]]
+key = "image"
+from = "input"
+
+[[outputs]]
+key = "cutout"
+file = "cutout.png"
+description = "The object with a transparent background"
+
+[[outputs]]
+key = "flat"
+file = "flat.png"
+description = "The object on white, as the texture stage sees it"
+
+[[settings]]
+key = "enabled"
+type = "bool"
+default = true
+label = "Cut the object out first"
+help = "Off: each stage removes the background itself and there is nothing to check beforehand."
+
+[[settings]]
+key = "image"
+type = "path"
+label = "Photo"
+help = "Path inside the job folder. Leave empty to use the first image in input/."
+
+# With "check before going on" ticked, the job stops here first.
+[pause]
+label = "Check the cut-out and the rough shape before going on"
+message = "The cut-out is ready. Everything is built from it: if part of the object is missing, or background was kept, use a cleaner photo or one with a transparent background of your own."
+accept = "Looks right, continue"

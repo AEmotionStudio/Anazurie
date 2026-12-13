@@ -1,0 +1,91 @@
+"""Cut-out stage: photo -> object on a transparent background (BiRefNet).
+
+VecShape, Direct3D-V3 and UltraTex each remove the background themselves, with
+this same model. Doing it once, first, lets the user see the cut-out before
+minutes of work are spent on it, and lets a photo that already has a
+transparent background be used as it is.
+
+Runs in the geometry stage's environment (`.venv` is a link to it) and uses
+the background remover from the vendored Direct3D-V3 code.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+STAGE_DIR = Path(__file__).resolve().parent
+ROOT = STAGE_DIR.parent.parent
+VENDOR = ROOT / "stages" / "geometry" / "vendor" / "Direct3D-V3"
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+
+os.environ.setdefault("HF_HUB_CACHE", str(ROOT / "models" / "hf" / "hub"))
+
+sys.path.insert(0, str(STAGE_DIR.parent))
+from stagelib import Stage  # noqa: E402
+
+
+def find_image(stage: Stage) -> Path:
+    if stage.params.get("image"):
+        path = stage.job_path(stage.params["image"])
+        if not path.is_file():
+            raise SystemExit(f"cutout: image not found: {path}")
+        return path
+    found = sorted(p for p in (stage.job_dir / "input").glob("image.*") if p.suffix.lower() in IMAGE_SUFFIXES)
+    if not found:
+        raise SystemExit(f"cutout: no photo in {stage.job_dir / 'input'}")
+    return found[0]
+
+
+def main() -> None:
+    stage = Stage(STAGE_DIR)
+    if not stage.params["enabled"]:
+        stage.log("not enabled; each stage removes the background itself")
+        stage.finish({}, {"skipped": True})
+        return
+    import numpy as np
+    from PIL import Image, ImageOps
+
+    source = find_image(stage)
+    with Image.open(source) as opened:
+        photo = ImageOps.exif_transpose(opened)
+        has_alpha = photo.mode in ("RGBA", "LA") or "transparency" in photo.info
+        photo = photo.convert("RGBA")
+    own = has_alpha and int(np.asarray(photo)[:, :, 3].min()) < 250
+    if own:
+        stage.progress("cutout", 0.5, "The photo already has a transparent background; using it")
+        cutout = photo
+    else:
+        stage.require_free_gpu("cutout", needed_mib=3000)
+        stage.progress("cutout", 0.1, "Loading the background remover")
+        sys.path.insert(0, str(VENDOR))
+        import torch
+        from direct3d.utils.image import BackgroundRemover
+
+        remover = BackgroundRemover()
+        stage.progress("cutout", 0.6, "Cutting the object out")
+        with torch.inference_mode():
+            cutout = remover(photo.convert("RGB"), torch.device("cuda"))
+
+    rgba = np.asarray(cutout)
+    alpha = rgba[:, :, 3].astype(np.float32) / 255.0
+    coverage = float((alpha > 0.5).mean())
+    warning = None
+    if coverage < 0.01:
+        warning = "Almost nothing was kept. The object may be too small in the photo or blend into the background."
+    elif coverage > 0.9:
+        warning = "Almost the whole photo was kept. The background may not have been removed."
+    if warning:
+        stage.log(warning)
+    white = (rgba[:, :, :3] * alpha[:, :, None] + 255.0 * (1.0 - alpha[:, :, None])).round().astype(np.uint8)
+    cutout.save(stage.out_dir / "cutout.png")
+    Image.fromarray(white, "RGB").save(stage.out_dir / "flat.png")
+    stage.finish(
+        {"cutout": stage.relative(stage.out_dir / "cutout.png"), "flat": stage.relative(stage.out_dir / "flat.png")},
+        {"coverage": round(coverage, 4), "own_transparency": own, "warning": warning, "size": list(cutout.size)},
+    )
+
+
+if __name__ == "__main__":
+    main()

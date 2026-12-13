@@ -47,7 +47,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/presets", get(presets))
         .route("/api/events", get(events))
         .route("/api/jobs", get(list_jobs).post(create_job).layer(DefaultBodyLimit::max(700 * 1024 * 1024)))
-        .route("/api/jobs/{id}", get(get_job).delete(delete_job))
+        .route("/api/disk", get(disk))
+        .route("/api/slim", post(slim_all))
+        .route("/api/jobs/{id}", get(get_job).delete(delete_job).patch(rename_job))
+        .route("/api/jobs/{id}/slim", post(slim_job))
         .route("/api/jobs/{id}/cancel", post(cancel_job))
         .route("/api/jobs/{id}/run", post(rerun_job))
         .route("/api/jobs/{id}/continue", post(continue_job))
@@ -158,9 +161,61 @@ async fn delete_job(State(app): Shared, Path(id): Path<String>) -> Result<Status
     app.hub.delete(&id).map(|_| StatusCode::NO_CONTENT).map_err(|e| (StatusCode::CONFLICT, e))
 }
 
-async fn continue_job(State(app): Shared, Path(id): Path<String>) -> Result<Json<Job>, ApiError> {
+#[derive(Deserialize, Default)]
+struct Continue {
+    /// Optional choices made while looking at the result, keyed by stage.
+    #[serde(default)]
+    params: Option<Map<String, Value>>,
+}
+
+async fn continue_job(State(app): Shared, Path(id): Path<String>, body: Option<Json<Continue>>) -> Result<Json<Job>, ApiError> {
+    let job = app.hub.get(&id).ok_or_else(not_found)?;
+    if job.status != crate::jobs::Status::Review {
+        return Err((StatusCode::CONFLICT, "the job is not waiting for review".into()));
+    }
+    for (stage, changes) in body.and_then(|b| b.0.params).iter().flatten() {
+        let changes = changes.as_object().ok_or_else(|| bad(format!("{stage}: settings must be an object")))?;
+        // Laid over what the job already has, so one choice does not reset the rest.
+        let mut settings = job.params.get(stage).and_then(Value::as_object).cloned().unwrap_or_default();
+        settings.extend(changes.clone());
+        app.hub.set_params(&id, stage, &settings).map_err(bad)?;
+    }
     app.hub.resume(&id).map_err(|e| (StatusCode::CONFLICT, e))?;
     app.hub.get(&id).map(Json).ok_or_else(not_found)
+}
+
+#[derive(Deserialize)]
+struct Rename {
+    name: String,
+}
+
+async fn rename_job(State(app): Shared, Path(id): Path<String>, Json(body): Json<Rename>) -> Result<Json<Job>, ApiError> {
+    if app.hub.get(&id).is_none() {
+        return Err(not_found());
+    }
+    app.hub.rename(&id, &body.name).map_err(bad)?;
+    app.hub.get(&id).map(Json).ok_or_else(not_found)
+}
+
+async fn slim_job(State(app): Shared, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    if app.hub.get(&id).is_none() {
+        return Err(not_found());
+    }
+    let freed = app.hub.slim(&id).map_err(|e| (StatusCode::CONFLICT, e))?;
+    Ok(Json(json!({ "freed": freed })))
+}
+
+/// Free space on every job that is not in progress.
+async fn slim_all(State(app): Shared) -> Json<Value> {
+    let hub = app.hub.clone();
+    let freed = tokio::task::spawn_blocking(move || hub.list().iter().filter_map(|j| hub.slim(&j.id).ok()).sum::<u64>()).await.unwrap_or(0);
+    Json(json!({ "freed": freed }))
+}
+
+async fn disk(State(app): Shared) -> Json<Value> {
+    let hub = app.hub.clone();
+    let (jobs, free) = tokio::task::spawn_blocking(move || hub.disk()).await.unwrap_or_default();
+    Json(json!({ "jobs": jobs, "total": jobs.values().sum::<u64>(), "free": free }))
 }
 
 #[derive(Deserialize)]
@@ -292,6 +347,9 @@ fn content_type(path: &FsPath) -> &'static str {
         Some("wasm") => "application/wasm",
         Some("woff2") => "font/woff2",
         Some("log" | "txt" | "obj" | "ply") => "text/plain; charset=utf-8",
+        Some("zip") => "application/zip",
+        Some("stl") => "model/stl",
+        Some("3mf") => "model/3mf",
         _ => "application/octet-stream",
     }
 }

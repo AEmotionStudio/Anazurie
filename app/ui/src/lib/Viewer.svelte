@@ -6,8 +6,9 @@
   import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
   export type Mode = "textured" | "clay" | "normals" | "wireframe";
+  export type Light = "soft" | "side" | "front";
 
-  let { url, mode = "textured" }: { url: string | null; mode?: Mode } = $props();
+  let { url, mode = "textured", light = "soft" }: { url: string | null; mode?: Mode; light?: Light } = $props();
 
   let host: HTMLDivElement;
   let phase = $state<"empty" | "loading" | "ready" | "error">("empty");
@@ -19,6 +20,8 @@
   let camera: THREE.PerspectiveCamera;
   let controls: OrbitControls;
   let model: THREE.Object3D | null = null;
+  let lamp: THREE.DirectionalLight;
+  let recording = $state(false);
   let frame = 0;
   let loadId = 0;
   const originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
@@ -33,6 +36,71 @@
       controls.update();
       renderer!.render(scene, camera);
     });
+  }
+
+  // Soft: even light from all round. Side: one strong light from the upper
+  // left, which brings out surface relief. Front: a light at the camera.
+  function applyLight(current: Light) {
+    scene.environmentIntensity = current === "soft" ? 1 : current === "side" ? 0.2 : 0.35;
+    lamp.intensity = current === "soft" ? 0 : current === "side" ? 3.2 : 2.2;
+    if (current === "side") lamp.position.set(-1.4, 1.1, 0.5);
+    else lamp.position.set(0, 0, 1);
+    draw();
+  }
+
+  function save(blob: Blob | null, name: string) {
+    if (!blob) return;
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  }
+
+  /** Download the current view as a PNG with a transparent background. */
+  export function snapshot(name = "model") {
+    if (!renderer || phase !== "ready") return;
+    renderer.render(scene, camera);
+    renderer.domElement.toBlob((blob) => save(blob, `${name}.png`), "image/png");
+  }
+
+  /** Record one full turn of the model and download it as a video. Resolves to false when the browser cannot record. */
+  export async function turntable(name = "model", seconds = 6): Promise<boolean> {
+    if (!renderer || phase !== "ready" || recording) return false;
+    const type = ["video/webm;codecs=vp9", "video/webm"].find((t) => window.MediaRecorder?.isTypeSupported(t));
+    if (!type) return false;
+    const canvas = renderer.domElement;
+    const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: type, videoBitsPerSecond: 8_000_000 });
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
+    const finished = new Promise<void>((resolve) => (recorder.onstop = () => resolve()));
+    const offset = camera.position.clone().sub(controls.target);
+    const up = new THREE.Vector3(0, 1, 0);
+    recording = true;
+    controls.enabled = false;
+    scene.background = new THREE.Color(0x1b1d21); // video has no transparency
+    recorder.start();
+    const began = performance.now();
+    await new Promise<void>((resolve) => {
+      const step = (time: number) => {
+        const turn = Math.min(1, (time - began) / (seconds * 1000));
+        camera.position.copy(controls.target).add(offset.clone().applyAxisAngle(up, turn * Math.PI * 2));
+        camera.lookAt(controls.target);
+        renderer?.render(scene, camera);
+        if (turn < 1 && renderer) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+    recorder.stop();
+    await finished;
+    scene.background = null;
+    controls.enabled = true;
+    recording = false;
+    camera.position.copy(controls.target).add(offset);
+    draw();
+    save(new Blob(chunks, { type: "video/webm" }), `${name}-turntable.webm`);
+    return true;
   }
 
   function disposeModel() {
@@ -146,6 +214,11 @@
 
     camera = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
     camera.position.set(1, 0.6, 2.2);
+    // The lamp rides on the camera, so the relief stays lit from the same side while orbiting.
+    lamp = new THREE.DirectionalLight(0xffffff, 0);
+    camera.add(lamp);
+    scene.add(camera);
+    applyLight(light);
     controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = false;
     controls.addEventListener("change", draw);
@@ -182,6 +255,11 @@
     const current = mode;
     if (renderer) applyMode(current);
   });
+
+  $effect(() => {
+    const current = light;
+    if (renderer) applyLight(current);
+  });
 </script>
 
 <div class="viewer" bind:this={host}>
@@ -192,7 +270,9 @@
   {:else if phase === "error"}
     <p class="note">{detail || "The model could not be loaded."}</p>
   {:else}
-    <span class="count">{faces.toLocaleString()} triangles · drag to orbit, scroll to zoom, right-drag to pan</span>
+    <span class="count">
+      {recording ? "Recording one full turn…" : `${faces.toLocaleString()} triangles · drag to orbit, scroll to zoom, right-drag to pan`}
+    </span>
   {/if}
 </div>
 

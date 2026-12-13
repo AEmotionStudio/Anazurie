@@ -1,4 +1,4 @@
-"""Geometry stage: photo -> rough mesh (VecShape) -> detailed mesh (Direct3D-V3).
+"""Geometry stage: photo -> rough mesh (VecShape) -> detailed mesh (Direct3D-V3 or Hi3D).
 
 Upstream's infer.py loads VecShape, Qwen-Image and all Direct3D-V3 stages onto
 the GPU together. That does not suit a 12 GB card, so this entry point runs
@@ -8,6 +8,10 @@ before refining" a matter of running the steps separately.
 
 The parent process only orchestrates; a child is the same script started with
 STUDIO_GEOMETRY_STEP set.
+
+Hi3D, the optional second detail model, runs as INT8 weights on the project's
+private ComfyUI (the one the texture stage uses), through a vendored node pack
+(scripts/setup-hi3d.sh).
 """
 
 from __future__ import annotations
@@ -22,6 +26,15 @@ from pathlib import Path
 STAGE_DIR = Path(__file__).resolve().parent
 ROOT = STAGE_DIR.parent.parent
 VENDOR = STAGE_DIR / "vendor" / "Direct3D-V3"
+COMFY_PYTHON = STAGE_DIR.parent / "texture" / ".venv" / "bin" / "python"
+COMFY_MODEL_PATHS = STAGE_DIR.parent / "texture" / "extra_model_paths.yaml"
+COMFY_MODELS = ROOT / "models" / "comfy"
+HI3D_NODES = STAGE_DIR / "vendor" / "comfy_nodes"
+HI3D_CHECKPOINT = "hi3d_v1_int8.safetensors"
+HI3D_ENCODERS = {"dino": "dinov2-large.safetensors", "clip": "clip-vit-large-patch14.safetensors"}
+# Detail resolution of each pass, with its measured seconds of sampling and of
+# mesh building on a 12 GB card; only their proportions are used, for progress.
+HI3D_PASSES = {512: (13.0, 4.0), 1024: (55.0, 11.0), 1536: (155.0, 20.0)}
 STEP_ENV = "STUDIO_GEOMETRY_STEP"
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 
@@ -82,6 +95,43 @@ def gpu_peak_mib() -> int:
 def write_step_report(stage: Stage, step: str, started: float, **fields) -> None:
     report = {"seconds": round(time.monotonic() - started, 1), "gpu_peak_mib": gpu_peak_mib(), **fields}
     (stage.out_dir / f"{step}.json").write_text(json.dumps(report, indent=2))
+
+
+def pick_coarse(stage: Stage) -> Path:
+    """The rough mesh the detail pass builds on: the user's own, or the chosen VecShape one."""
+    coarse = optional_path(stage, "coarse_mesh") or coarse_file(stage, int(stage.params["pick"]))
+    if not coarse.is_file():
+        raise SystemExit(f"geometry: rough shape {coarse.name} does not exist; run the rough-shape step first")
+    stage.log(f"rough shape: {stage.relative(coarse)}")
+    return coarse
+
+
+def pick_reference(stage: Stage) -> tuple[Path, Path | None]:
+    """The image the detail pass follows, and the photo's cut-out when that image is the photo.
+
+    Best first: the user's own clay image, the enhance stage's normal map,
+    this stage's own Qwen output, the photo.
+    """
+    reference = optional_path(stage, "clay_image")
+    if reference is None:
+        enhanced = stage.job_dir / "enhance" / "result.json"
+        if enhanced.is_file():
+            made = json.loads(enhanced.read_text()).get("outputs", {}).get("reference")
+            if made and stage.job_path(made).is_file():
+                reference = stage.job_path(made)
+    if reference is None:
+        generated = stage.out_dir / "reference.png"
+        reference = generated if (stage.params["enhance"] and generated.is_file()) else find_image(stage)
+    stage.log(f"detail reference: {stage.relative(reference)}")
+    # The photo itself is the reference: use its cut-out instead of removing the background again.
+    foreground = cutout_image(stage) if reference == find_image(stage) else None
+    if foreground is not None:
+        stage.log(f"using the cut-out: {stage.relative(foreground)}")
+    return reference, foreground
+
+
+def reference_label(stage: Stage, reference: Path) -> str:
+    return stage.relative(reference) if reference.is_relative_to(stage.job_dir) else str(reference)
 
 
 # -- steps (each runs in its own process) ------------------------------------
@@ -148,25 +198,8 @@ def step_refine(stage: Stage) -> None:
     from direct3d.pipeline import DEFAULT_MODEL_ID, RESOLUTIONS
 
     p = stage.params
-    coarse = optional_path(stage, "coarse_mesh") or coarse_file(stage, int(p["pick"]))
-    if not coarse.is_file():
-        raise SystemExit(f"geometry: rough shape {coarse.name} does not exist; run the rough-shape step first")
-    stage.log(f"rough shape: {stage.relative(coarse)}")
-    # Reference for the detail pass, best first: the user's own clay image, the
-    # enhance stage's normal map, this stage's own Qwen output, the photo.
-    reference = optional_path(stage, "clay_image")
-    if reference is None:
-        enhanced = stage.job_dir / "enhance" / "result.json"
-        if enhanced.is_file():
-            made = json.loads(enhanced.read_text()).get("outputs", {}).get("reference")
-            if made and stage.job_path(made).is_file():
-                reference = stage.job_path(made)
-    if reference is None:
-        generated = stage.out_dir / "reference.png"
-        reference = generated if (p["enhance"] and generated.is_file()) else find_image(stage)
-    stage.log(f"detail reference: {stage.relative(reference)}")
-    # The photo itself is the reference: use its cut-out instead of removing the background again.
-    foreground = cutout_image(stage) if reference == find_image(stage) else None
+    coarse = pick_coarse(stage)
+    reference, foreground = pick_reference(stage)
 
     resolution = int(p["resolution"])
     stages = tuple(r for r in RESOLUTIONS if r <= resolution)
@@ -218,7 +251,6 @@ def step_refine(stage: Stage) -> None:
 
         with Image.open(foreground) as opened:
             image = opened.convert("RGBA")
-        stage.log(f"using the cut-out: {stage.relative(foreground)}")
     mesh = pipe(
         image,
         str(coarse),
@@ -243,12 +275,179 @@ def step_refine(stage: Stage) -> None:
         vertices=int(len(mesh.vertices)),
         has_uvs=bool(uv is not None and len(uv) == len(mesh.vertices)),
         bounds=[[round(float(x), 5) for x in row] for row in mesh.bounds],
-        reference=stage.relative(reference) if reference.is_relative_to(stage.job_dir) else str(reference),
+        reference=reference_label(stage, reference),
         stages=list(stages),
+        model="direct3d-v3",
     )
 
 
-STEPS = {"coarse": step_coarse, "enhance": step_enhance, "refine": step_refine}
+def hi3d_missing() -> str | None:
+    """What is not there yet for Hi3D, or None when everything is."""
+    needed = {
+        "the private ComfyUI (scripts/setup-texture.sh)": COMFY_PYTHON,
+        "its model paths file (scripts/setup-texture.sh)": COMFY_MODEL_PATHS,
+        "the Hi3D node pack": HI3D_NODES / "ComfyUI-Hi3D" / "nodes_hi3d.py",
+        "the Hi3D INT8 weights": COMFY_MODELS / "checkpoints" / HI3D_CHECKPOINT,
+        **{f"the image encoder {name}": COMFY_MODELS / "clip_vision" / name for name in HI3D_ENCODERS.values()},
+    }
+    missing = [what for what, path in needed.items() if not path.is_file()]
+    return ", ".join(missing) if missing else None
+
+
+def hi3d_frame(path: Path):
+    """The photo framed the way Hi3D was trained: a square on the subject, on white, with a 1.2x margin."""
+    from PIL import Image, ImageOps
+
+    with Image.open(path) as opened:
+        rgba = ImageOps.exif_transpose(opened).convert("RGBA")
+    box = rgba.getchannel("A").getbbox()
+    if box is not None:
+        left, upper, right, lower = box
+        side = max(right - left, lower - upper)
+        left -= (side - (right - left)) // 2
+        upper -= (side - (lower - upper)) // 2
+        rgba = rgba.crop((left, upper, left + side, upper + side))
+    white = Image.new("RGB", rgba.size, (255, 255, 255))
+    white.paste(rgba, (0, 0), rgba)
+    side = int(max(white.size) * 1.2)
+    framed = Image.new("RGB", (side, side), (255, 255, 255))
+    framed.paste(white, ((side - white.width) // 2, (side - white.height) // 2))
+    return framed
+
+
+def hi3d_workflow(passes: list[int], steps: int, seed: int) -> tuple[dict, dict, dict]:
+    """The ComfyUI graph for the passes, with a label and a progress weight per node."""
+    graph: dict[str, dict] = {}
+    labels = {"model": "Loading Hi3D", "condition": "Reading the photo", "save": "Saving the mesh"}
+    weights = {"model": 4.0, "condition": 3.0, "save": 3.0}
+
+    def node(node_id: str, class_type: str, **inputs) -> list:
+        graph[node_id] = {"class_type": class_type, "inputs": inputs}
+        return [node_id, 0]
+
+    node("model", "Hi3DCheckpointLoader", ckpt_name=HI3D_CHECKPOINT)
+    dino = node("dino", "CLIPVisionLoader", clip_name=HI3D_ENCODERS["dino"])
+    clip = node("clip", "CLIPVisionLoader", clip_name=HI3D_ENCODERS["clip"])
+    image = node("image", "LoadImage", image="reference.png")
+    node("condition", "Hi3DConditioning", dino_vision=dino, clip_vision=clip, image=image)
+    file_3d = node("file", "Load3DAdvanced", model_file="rough.glb", viewport_state={}, width=512, height=512)
+    mesh = node("rough", "Get3DComponents", model_3d=file_3d)
+    for res in passes:
+        # Each pass builds on the mesh of the one before it.
+        node(f"voxels{res}", "Hi3DRefineStage", positive=["condition", 0], negative=["condition", 1], mesh=mesh, resolution=str(res))
+        latent = node(f"sample{res}", "Hi3DSampler", model=["model", 0], positive=[f"voxels{res}", 0],
+                      negative=[f"voxels{res}", 1], latent=[f"voxels{res}", 2], seed=seed, steps=steps)
+        mesh = node(f"decode{res}", "VAEDecodeHi3D", samples=latent, vae=["model", 1])
+        labels.update({f"voxels{res}": f"Pass {res}", f"sample{res}": f"Pass {res}", f"decode{res}": f"Building the {res} mesh"})
+        weights[f"sample{res}"], weights[f"decode{res}"] = (w * steps / 25.0 if i == 0 else w for i, w in enumerate(HI3D_PASSES[res]))
+    node("save", "SaveGLB", mesh=mesh, filename_prefix="hi3d")
+    return graph, labels, weights
+
+
+class RefineProgress:
+    """Passes ComfyUI's progress on as the second part of this stage's own."""
+
+    def __init__(self, stage: Stage) -> None:
+        self.stage, self.name, self.log = stage, stage.name, stage.log
+
+    def progress(self, step: str, fraction: float | None = None, message: str | None = None) -> None:
+        self.stage.progress("refine", round(0.42 + 0.48 * (fraction or 0.0), 3), message)
+
+
+def step_refine_hi3d(stage: Stage) -> None:
+    """Hi3D (INT8, on the private ComfyUI): rough mesh + reference image -> detailed mesh."""
+    started = time.monotonic()
+    import shutil
+    import threading
+
+    import numpy as np
+    import trimesh
+    from comfylib import Comfy, newest
+
+    p = stage.params
+    coarse = pick_coarse(stage)
+    reference, foreground = pick_reference(stage)
+    resolution = int(p["resolution"])
+    passes = [res for res in HI3D_PASSES if res <= resolution]
+
+    work = stage.out_dir / "_comfy"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    # The project's model folders, plus the two Hi3D reads and the folder its node pack is in.
+    model_paths = work / "model_paths.yaml"
+    model_paths.write_text(
+        COMFY_MODEL_PATHS.read_text()
+        + f"hi3d:\n  base_path: {COMFY_MODELS}\n  checkpoints: checkpoints\n  clip_vision: clip_vision\n"
+        + f"hi3d_nodes:\n  base_path: {HI3D_NODES.parent}\n  custom_nodes: {HI3D_NODES.name}\n"
+    )
+
+    def gpu_used() -> int | None:
+        try:
+            out = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+                                 capture_output=True, text=True, timeout=20, check=True).stdout
+            return int(out.split()[0])
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+            return None
+
+    gpu_before, gpu_peak, watching = gpu_used(), [0], threading.Event()
+
+    def watch_gpu() -> None:
+        while not watching.wait(1.0):
+            gpu_peak[0] = max(gpu_peak[0], gpu_used() or 0)
+
+    stage.progress("refine", 0.40, f"Starting Hi3D for passes {tuple(passes)}")
+    comfy = Comfy(RefineProgress(stage), work, stage.out_dir / "comfy.log", python=str(COMFY_PYTHON), model_paths=model_paths)
+    threading.Thread(target=watch_gpu, daemon=True).start()
+    try:
+        hi3d_frame(foreground or reference).save(comfy.dirs["input"] / "reference.png")
+        # Any mesh format in, plain GLB out: scene transforms applied, materials left behind.
+        rough = trimesh.load(coarse, force="mesh", process=False)
+        trimesh.Trimesh(vertices=rough.vertices, faces=rough.faces, process=False).export(comfy.dirs["input"] / "rough.glb")
+        comfy.wait_ready()
+        graph, labels, weights = hi3d_workflow(passes, int(p.get("steps") or 25), int(p["seed"]))
+        comfy.run(graph, labels, weights, timeout_minutes=30, expected_seconds=sum(sum(HI3D_PASSES[res]) for res in passes) + 20)
+        made = newest(comfy.dirs["output"], "hi3d", ".glb")
+        if made is None:
+            raise SystemExit("geometry: Hi3D finished without writing a mesh; see geometry/comfy.log")
+        mesh = trimesh.load(made, force="mesh", process=False)
+    finally:
+        watching.set()
+        comfy.stop()
+    shutil.rmtree(work, ignore_errors=True)
+
+    # The node pack hands back every triangle it extracted, already placed on the rough shape.
+    extracted = int(len(mesh.faces))
+    target_faces = int(p["target_faces"])
+    if target_faces and extracted > target_faces:
+        import pyfqmr
+
+        stage.progress("refine", 0.92, f"Reducing {extracted} triangles to {target_faces}")
+        simplifier = pyfqmr.Simplify()
+        simplifier.setMesh(np.asarray(mesh.vertices), np.asarray(mesh.faces))
+        simplifier.simplify_mesh(target_count=target_faces, aggressiveness=5, preserve_border=True, verbose=False)
+        vertices, faces, _ = simplifier.getMesh()
+        mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+    else:
+        mesh = trimesh.Trimesh(vertices=mesh.vertices, faces=mesh.faces, process=False)
+
+    stage.progress("refine", 0.97, "Writing detailed mesh")
+    mesh.export(stage.out_dir / "mesh.glb")
+    report = {
+        "seconds": round(time.monotonic() - started, 1),
+        "gpu_added_mib": max(0, gpu_peak[0] - gpu_before) if gpu_before is not None else None,
+        "faces": int(len(mesh.faces)),
+        "faces_extracted": extracted,
+        "vertices": int(len(mesh.vertices)),
+        "has_uvs": False,
+        "bounds": [[round(float(x), 5) for x in row] for row in mesh.bounds],
+        "reference": reference_label(stage, reference),
+        "stages": passes,
+        "model": "hi3d-int8",
+    }
+    (stage.out_dir / "refine.json").write_text(json.dumps(report, indent=2))
+
+
+STEPS = {"coarse": step_coarse, "enhance": step_enhance, "refine": step_refine, "refine_hi3d": step_refine_hi3d}
 
 
 # -- orchestration -------------------------------------------------------------
@@ -264,7 +463,7 @@ def plan_steps(stage: Stage) -> list[str]:
     if want in ("all", "refine"):
         if p["enhance"] and not p.get("clay_image"):
             steps.append("enhance")
-        steps.append("refine")
+        steps.append("refine_hi3d" if p["detail_model"] == "hi3d" else "refine")
     return steps
 
 
@@ -274,6 +473,10 @@ def orchestrate(stage: Stage) -> None:
     steps = plan_steps(stage)
     stage.log(f"steps: {', '.join(steps) or 'none'}")
 
+    # Checked before anything runs, so a missing set-up is reported at once.
+    if "refine_hi3d" in steps and (missing := hi3d_missing()):
+        raise SystemExit(f"geometry: Hi3D is not set up ({missing} not found). Run scripts/setup-hi3d.sh, "
+                         "or set the detail model back to Direct3D-V3.")
     for step in steps:
         stage.require_free_gpu(step)
         env = {**os.environ, STEP_ENV: step}
@@ -295,11 +498,12 @@ def orchestrate(stage: Stage) -> None:
         for number in range(2, 9):
             if coarse_file(stage, number).is_file():
                 outputs[f"coarse_mesh_{number}"] = stage.relative(coarse_file(stage, number))
-    if (stage.out_dir / "mesh.glb").is_file() and "refine" in steps:
+    refined = "refine" in steps or "refine_hi3d" in steps
+    if (stage.out_dir / "mesh.glb").is_file() and refined:
         outputs["mesh"] = stage.relative(stage.out_dir / "mesh.glb")
     if (stage.out_dir / "reference.png").is_file() and "enhance" in steps:
         outputs["reference"] = stage.relative(stage.out_dir / "reference.png")
-    for step in steps:
+    for step in ("refine" if step == "refine_hi3d" else step for step in steps):
         report = stage.out_dir / f"{step}.json"
         if report.is_file():
             metrics[step] = json.loads(report.read_text())

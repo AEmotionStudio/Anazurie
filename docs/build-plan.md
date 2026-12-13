@@ -273,3 +273,72 @@ Asked for: side/back photos for texture, cut-out preview, several rough shapes, 
 - **All five side photos**: `studio run --view-right … --view-back … --view-left … --view-top … --view-bottom …` stored and used all five (`extra_views: back, bottom, left, right, top`). The stand-in pictures were renders of an earlier model, and the "bottom" was a flipped copy of the top; the sword came out with red and teal streaks, which fits those contradictory pictures. Real photographs have not been tried.
 - **Free space for all jobs**: clicked in the page against a copy of three jobs in a separate root: asks first, "Keep" does nothing, then 535 MB to 318 MB; finished models still open; an uploaded rough mesh was kept. The real jobs were not touched.
 - **Turntable on the graphics card**: headless Chromium on the RTX 4070 (ANGLE Vulkan and GL): 177 frames in 5.9 s, 30 per second.
+
+## Hi3D as a second detail model (2026-12-13)
+
+Hi3D v1.0 (`hi3d-official/Hi3Dv1.0`, code name Sparc3D) is a mesh refiner: photo plus rough mesh in, detailed untextured mesh out. It does not make a shape from a photo and does not texture, so it sits beside Direct3D-V3's detail pass and nowhere else. Chosen with `geometry.detail_model = hi3d`; Direct3D-V3 stays the default.
+
+**How it was first wired** (replaced the same day by the INT8 port; see the end of this file). Hi3D needs Python 3.10, torch 2.5 (CUDA 12.4), spconv and the real flash-attn, so `scripts/setup-hi3d.sh` makes a second environment, `stages/geometry/hi3d/.venv` (6.1 GB). flash-attn comes as the prebuilt wheel; nothing is compiled. The geometry stage already ran each step as its own process, so the Hi3D step (`refine_hi3d`) is the same `run.py` started with that environment's Python. The server and the page are unchanged.
+
+**Three things that did not work as published, and what was done.**
+
+- Triton runs its bundled `ptxas` through a shell without quoting the path, which breaks on the space in "Antigravity Projects". `run.py` points `TRITON_PTXAS_PATH` at a link under `~/.cache/3dstudio`.
+- `Sparc3DPipeline.from_pretrained` refuses its own download folder on the second run, once the 1024 weights are in it (the check allows only the first-run files). The pipeline is built from the loader's parts instead, which also means a 512 run does not download or load the 1024 model.
+- Upstream's low-memory mode (`enable_sequential_cpu_offload`) loads both transformers and moves every layer on every call. `run.py` moves one whole model to the card at a time instead (image encoders, then the transformer of the pass, then the VAE), as the Direct3D-V3 step does.
+
+**Settings.** Detail resolution and seed mean the same. Sampling steps default to 25. The token budget caps Hi3D's own per-pass budgets (80,000 / 90,000 / 110,000), so only lower values change anything. Output triangles replaces upstream's 1 to 2 million target. Guidance scale is ignored: Hi3D's guidance is fixed. The result comes back centred with unit radius and is moved back onto the rough shape's bounding box.
+
+**Measured** on the frog knight (`jobs/hi3d-test`, own rough mesh of 1.1M triangles, photo with cut-out as reference), desktop using about 1.4 GB of the card:
+
+| Run | Time | Card, added | RAM | Triangles |
+|---|---|---|---|---|
+| Hi3D 512 | 86 s | 5.8 GB | 9.1 GB | 1.0M (all it made) |
+| Hi3D 1024 | 286 s | 10.4 GB | 12.8 GB | 4.0M (4.57M before reduction) |
+| Direct3D-V3 1024, same inputs | 173 s | 7.3 GB | 11.6 GB | 4.0M |
+
+Sampled once a second, the 1024 run holds 4.1 GB during the 512 pass and 5.4 GB during the 1024 pass; the 10.4 GB is a spike of a few seconds while the last pass is decoded and turned into a mesh, with the transformer already off the card. So 1024 fits a 12 GB card with about 0.4 GB to spare, and only when nothing else is using it. With another program holding 5 GB it ran out of memory in the 1024 pass. The stage asks for 10.3 GB free before a Hi3D run at 1024 or above and turns an out-of-memory error into advice (close other programs, token budget 60000, or 512).
+
+**INT8.** Looked at because smaller weights were asked for. The weights are not what fills the card: the peak comes with no transformer loaded, so INT8 would save disk (3.7 GB to about 2.1 GB per transformer) and perhaps time, not fit. Of the quantised copies on the Hub, four are Apple-only (MLX), one repository is empty, and one works on NVIDIA: `Aero-Ex/ComfyUI-Hi3D`, a ComfyUI node pack with its own port of the model and a 4.3 GB INT8 file, whose author reports the whole 512 to 1536 chain on a 6 GB card (326 s INT8, 517 s fp16, decode peak near 5 GB). Tried next; see below.
+
+**Placement.** The Hi3D mesh lies on the rough shape as placed (mean distance 0.3% of the object's size; 5 to 7% under any mirror or half turn), so Y is up and the front faces +Z, like the Direct3D-V3 result.
+
+![Hi3D at 512 and 1024, and Direct3D-V3 at 1024, all from the same photo and rough shape](img/hi3d-512-1024-direct3d.png)
+
+All three followed the photo, with no Enhance or clay reference. On this one object Hi3D at 1024 keeps more surface detail (folds in the scarf and trousers, the sheath, the shield emblem) and Direct3D-V3 comes out smoother, with flat facets on the trousers and cape. Direct3D-V3 does better from a clay or normal-map reference, which is how the earlier jobs were made; that comparison has not been run.
+
+**Whole job.** `studio run … --set geometry.detail_model=hi3d` (job `6b1f16c9-e544ac`): Hi3D geometry 254 s, then mesh preparation, texture and bake ran on its mesh unchanged. Front and back renders of `bake/final.glb` show the texture on the right surfaces. A first try was refused by the free-memory check while another program held 5 GB of the card, as intended. Afterwards the default Direct3D-V3 path was run on the same inputs to confirm it still works.
+
+**Not checked.** 1536 with the official code. A clay or normal-map reference with Hi3D (it was trained on photos; the stage passes whatever reference the job has).
+
+## Hi3D through the ComfyUI INT8 port: trial (2026-12-13)
+
+`Aero-Ex/ComfyUI-Hi3D` at commit `d1ad696`, checked out in `stages/geometry/vendor/comfy_nodes/` and handed to the project's private ComfyUI (v0.48.2) through a `custom_nodes` entry in a model-paths file, so the ComfyUI install itself was not touched. The pack's code was read first: it imports only PyTorch and ComfyUI modules, loads weights with safe loading, and makes no network or subprocess calls. Nothing extra was installed.
+
+The INT8 checkpoint was made here from the official weights with the pack's own `convert_hi3d.py --int8` (44 s, 4.32 GB, `models/comfy/checkpoints/hi3d_v1_int8.safetensors`); the author's upload was not downloaded. The two image encoders are links to the copies the official code had already fetched.
+
+Same photo, cut-out, rough shape and seed as the runs above, desktop using 1.2 to 1.5 GB of the card:
+
+| Run | Time, whole chain | Card, added | Triangles |
+|---|---|---|---|
+| Official fp16, 512 then 1024 | 286 s | 10.4 GB | 4.0M after reduction |
+| Port INT8, 512 then 1024 | 99 s | 7.8 GB | 4.6M, not reduced |
+| Port INT8, 512, 1024, 1536 | 280 s | 9.0 GB | 11.0M, not reduced |
+
+ComfyUI's memory manager uses what the card has, so the port's figures are what it took, not what it needs. The meshes sit on the rough shape like the official ones (mean distance 0.3% of the object's size).
+
+![Official fp16 at 1024, the port's INT8 at 1024 and at 1536](img/hi3d-int8-port.png)
+
+At 1024 the two are of the same standard and not identical: the eyelids and the belt buckle differ. The port draws its noise differently, so the same seed is not the same sample, and nothing here separates the effect of INT8 from that. The port's fp16 file was not built, so its speed is not split between the port and INT8 either. One object.
+
+## Hi3D switched to the INT8 port (2026-12-13)
+
+`detail_model = hi3d` now runs the port. The official code path, its Python 3.10 environment (6.1 GB) and the three workarounds it needed are gone from the repository.
+
+- **Step.** `refine_hi3d` in `stages/geometry/run.py` runs in the geometry environment and starts the private ComfyUI with the texture stage's Python, as the texture and enhance stages do. `stages/comfylib.py` takes that interpreter and a model-paths file as arguments. The step writes its own paths file: the project's, plus `checkpoints`, `clip_vision` and a `custom_nodes` entry for `stages/geometry/vendor/comfy_nodes`. The ComfyUI folder and its environment are not changed.
+- **Around the graph.** The photo is framed the way Hi3D was trained (square on the subject, white, 1.2x margin). The rough mesh is rewritten as a plain GLB, so OBJ and PLY still work. The port returns every triangle it extracts, so the step reduces to the output-triangles setting with pyfqmr, with upstream's settings. The port already places its result on the rough shape.
+- **Settings.** Resolution, seed, steps and output triangles apply. Token budget, guidance and "one stage on the GPU" are Direct3D-V3 only; the help texts say so.
+- **Set-up.** `scripts/setup-hi3d.sh` pins the pack, adds `aiohttp` to the geometry environment (live progress), links the two image encoders and makes the INT8 file from the official weights. `--drop-source` deletes the official download afterwards.
+
+Through the stage, same inputs: 142 s at 1024 on its own (18 s of that is ComfyUI starting, 15 s loading the result back and reducing 4.64M triangles to 4.0M), 7.8 GB added on the card, 8.8 GB of RAM. As part of a whole job through the server (`6b1f16c9-e544ac`, run again from Geometry): geometry 107 s, mesh preparation 9 s, texture 77 s, bake 8 s; front and back renders of `bake/final.glb` show the texture in place.
+
+**Not checked.** 1536 through the stage (it ran in the trial script, 280 s and 9.0 GB, before reduction from 11M triangles was added). A clay or normal-map reference. An OBJ or PLY rough mesh. The setting in the browser page. A fresh machine: the set-up script was run here with everything already downloaded, so its download and conversion steps ran as separate commands, not from the script.

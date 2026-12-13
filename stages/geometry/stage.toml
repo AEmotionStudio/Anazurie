@@ -1,6 +1,6 @@
 name = "geometry"
 title = "Geometry"
-description = "Builds a rough mesh from the photo with VecShape, then adds detail with Direct3D-V3."
+description = "Builds a rough mesh from the photo with VecShape, then adds detail with Direct3D-V3 or Hi3D."
 order = 1
 command = [".venv/bin/python", "run.py"]
 
@@ -17,7 +17,7 @@ bulky = true
 [[outputs]]
 key = "mesh"
 file = "mesh.glb"
-description = "Detailed mesh from Direct3D-V3"
+description = "Detailed mesh from Direct3D-V3 or Hi3D"
 bulky = true
 
 [[settings]]
@@ -39,6 +39,14 @@ label = "Your own rough mesh"
 help = "Optional OBJ, GLB or PLY aligned with the photo. Skips VecShape."
 
 [[settings]]
+key = "detail_model"
+type = "string"
+default = "direct3d-v3"
+choices = ["direct3d-v3", "hi3d"]
+label = "Detail model"
+help = "Which model turns the rough shape into the detailed mesh. Hi3D is a second opinion on the same rough shape: it follows the photo and has not been tried with a clay or normal-map reference. It runs as INT8 weights on the same private ComfyUI as the texture stage and needs scripts/setup-hi3d.sh run once. At 1024 it takes about two minutes and 8 GB of graphics memory."
+
+[[settings]]
 key = "enhance"
 type = "bool"
 default = false
@@ -51,7 +59,7 @@ type = "int"
 default = 1024
 choices = [512, 1024, 1536]
 label = "Detail resolution"
-help = "Stages run in order up to this value. 1536 is a further 6 GB download, doubles the time, and on a 12 GB card only fits with the token budget lowered to about 60000; in testing it added little over 1024."
+help = "Stages run in order up to this value. With Direct3D-V3, 1536 is a further 6 GB download, doubles the time, and on a 12 GB card only fits with the token budget lowered to about 60000; in testing it added little over 1024. With Hi3D, 1536 fits as it is and takes about five minutes."
 
 [[settings]]
 key = "max_tokens"
@@ -60,7 +68,7 @@ default = 120000
 min = 20000
 max = 400000
 label = "Token budget"
-help = "The main memory dial. Lower it if the GPU runs out of memory; fine detail drops with it."
+help = "The main memory dial. Lower it if the GPU runs out of memory; fine detail drops with it. Direct3D-V3 only: Hi3D sets its own budget per pass."
 
 [[settings]]
 key = "steps"
@@ -68,7 +76,7 @@ type = "int"
 min = 1
 max = 100
 label = "Sampling steps"
-help = "Leave empty for the model's default per stage."
+help = "Leave empty for the model's default per stage (25 for Hi3D)."
 
 [[settings]]
 key = "cfg"
@@ -76,7 +84,7 @@ type = "float"
 min = 0.0
 max = 30.0
 label = "Guidance scale"
-help = "Leave empty for the model's default per stage."
+help = "Leave empty for the model's default per stage. Hi3D has its own fixed guidance and ignores this."
 
 [[settings]]
 key = "seed"
@@ -118,7 +126,7 @@ key = "one_stage_on_gpu"
 type = "bool"
 default = true
 label = "Keep one stage on the GPU at a time"
-help = "Moves each detail stage's model to the GPU only while it runs. Slightly slower, much less GPU memory."
+help = "Moves each detail stage's model to the GPU only while it runs. Slightly slower, much less GPU memory. Direct3D-V3 only: with Hi3D, ComfyUI manages memory itself."
 
 [[settings]]
 key = "steps_to_run"

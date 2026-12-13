@@ -57,7 +57,10 @@ def describe_errors(payload: dict) -> str:
 class Comfy:
     """A private ComfyUI server with its own input, output, temp and user folders under ``work``."""
 
-    def __init__(self, stage: Stage, work: Path, log_path: Path) -> None:
+    def __init__(self, stage: Stage, work: Path, log_path: Path, python: str | None = None,
+                 model_paths: Path | None = None) -> None:
+        """``python`` is ComfyUI's own interpreter when the caller runs in another environment;
+        ``model_paths`` replaces the project's model paths file, for a caller that adds folders to it."""
         if not (COMFY_DIR / "main.py").is_file():
             raise SystemExit(f"{stage.name}: ComfyUI is not installed; run scripts/setup-texture.sh")
         self.stage = stage
@@ -69,9 +72,9 @@ class Comfy:
         self.log = open(log_path, "wb")
         self.process = subprocess.Popen(
             [
-                sys.executable, str(COMFY_DIR / "main.py"),
+                python or sys.executable, str(COMFY_DIR / "main.py"),
                 "--listen", "127.0.0.1", "--port", str(self.port), "--disable-auto-launch",
-                "--extra-model-paths-config", str(MODEL_PATHS),
+                "--extra-model-paths-config", str(model_paths or MODEL_PATHS),
                 "--input-directory", str(self.dirs["input"]),
                 "--output-directory", str(self.dirs["output"]),
                 "--temp-directory", str(self.dirs["temp"]),
@@ -161,10 +164,13 @@ class ProgressWatcher(threading.Thread):
         self.stage = stage
         self.url = base.replace("http://", "ws://") + f"/ws?clientId={client_id}"
         self.labels = labels
-        self.samplers = {n for n, spec in workflow.items() if spec["class_type"] in ("KSampler", "SamplerCustomAdvanced")}
+        self.samplers = {n for n, spec in workflow.items()
+                         if spec["class_type"] in ("KSampler", "SamplerCustomAdvanced", "Hi3DSampler")}
         self.weights = {}
         for node_id, spec in workflow.items():
-            if node_id in self.samplers:
+            if node_id in weights:  # a weight for this one node, ahead of its type's
+                self.weights[node_id] = weights[node_id]
+            elif node_id in self.samplers:
                 self.weights[node_id] = 3.0 * int(spec["inputs"].get("steps", 8))
             else:
                 self.weights[node_id] = weights.get(spec["class_type"], 0.5)

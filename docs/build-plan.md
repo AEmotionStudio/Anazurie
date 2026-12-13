@@ -341,4 +341,6 @@ At 1024 the two are of the same standard and not identical: the eyelids and the 
 
 Through the stage, same inputs: 142 s at 1024 on its own (18 s of that is ComfyUI starting, 15 s loading the result back and reducing 4.64M triangles to 4.0M), 7.8 GB added on the card, 8.8 GB of RAM. As part of a whole job through the server (`6b1f16c9-e544ac`, run again from Geometry): geometry 107 s, mesh preparation 9 s, texture 77 s, bake 8 s; front and back renders of `bake/final.glb` show the texture in place.
 
-**Not checked.** 1536 through the stage (it ran in the trial script, 280 s and 9.0 GB, before reduction from 11M triangles was added). A clay or normal-map reference. An OBJ or PLY rough mesh. The setting in the browser page. A fresh machine: the set-up script was run here with everything already downloaded, so its download and conversion steps ran as separate commands, not from the script.
+**1536 through the stage** (checked afterwards, same inputs): 317 s, 9.1 GB added on the card, 9.5 GB of RAM; 11.0M triangles extracted and reduced to 4.0M in about 15 s. In a close-up it is a little crisper than 1024 at the same 4M triangles (eyelid creases, belt), and the reduction keeps most of what the 11M mesh has. A modest gain for about three more minutes.
+
+**Not checked.** A clay or normal-map reference. An OBJ or PLY rough mesh. The setting in the browser page. A fresh machine: the set-up script was run here with everything already downloaded, so its download and conversion steps ran as separate commands, not from the script.

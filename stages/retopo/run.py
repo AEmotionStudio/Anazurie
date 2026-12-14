@@ -75,6 +75,47 @@ def drop_small_parts(mesh: trimesh.Trimesh, min_fraction: float) -> tuple[trimes
     return kept, removed
 
 
+def fix_winding(mesh: trimesh.Trimesh, reference: trimesh.Trimesh) -> tuple[trimesh.Trimesh, int]:
+    """Turn faces over so that each faces the way the detailed mesh does at that place.
+
+    LATO.2's rebuilt surface comes back with some faces the wrong way round. Edges whose two faces are wound
+    against each other split the mesh into regions; inside a region all faces agree with their neighbours, so a
+    region is right or wrong as a whole. Each region is compared with the nearest parts of the reference mesh
+    and turned over when it faces the other way. Going by the reference, not by which side encloses a volume,
+    matters because the rebuilt surface can pass through itself, which leaves a whole limb or a cloak
+    consistently wound and still inside out.
+    """
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    from scipy.spatial import cKDTree
+
+    vertices, faces = np.asarray(mesh.vertices, dtype=np.float64), np.asarray(mesh.faces).copy()
+    count = len(faces)
+    a, b = faces[:, [0, 1, 2]].reshape(-1), faces[:, [1, 2, 0]].reshape(-1)
+    face = np.repeat(np.arange(count), 3)
+    key = np.minimum(a, b) * (len(vertices) + 1) + np.maximum(a, b)
+    order = np.argsort(key, kind="stable")
+    pair = np.nonzero(key[order][1:] == key[order][:-1])[0]
+    i, j = order[pair], order[pair + 1]
+    agree = a[i] != a[j]  # the two faces run along the shared edge in opposite directions, as they should
+    graph = coo_matrix((np.ones(int(agree.sum())), (face[i][agree], face[j][agree])), shape=(count, count))
+    regions, label = connected_components(graph, directed=False)
+
+    points, source = trimesh.sample.sample_surface(reference, REFERENCE_SAMPLES, seed=np.random.default_rng(0))
+    reference_normals = np.asarray(reference.face_normals)[source]
+    cross = np.cross(vertices[faces[:, 1]] - vertices[faces[:, 0]], vertices[faces[:, 2]] - vertices[faces[:, 0]])
+    area = np.linalg.norm(cross, axis=1)
+    normal = cross / np.maximum(area, 1e-20)[:, None]
+    distance, index = cKDTree(points).query(vertices[faces].mean(axis=1), k=8)
+    # Near points count for more, so on a thin part the side the face lies on outweighs the far side.
+    weight = 1.0 / (distance ** 2 + (distance[:, :1] + 1e-6) ** 2)
+    agreement = np.einsum("nk,nk->n", weight, np.einsum("nkj,nj->nk", reference_normals[index], normal)) / weight.sum(axis=1)
+    wrong = np.bincount(label, weights=area * agreement, minlength=regions) < 0
+    flip = wrong[label]
+    faces[flip] = faces[flip][:, ::-1]
+    return trimesh.Trimesh(vertices=vertices, faces=faces, process=False), int(flip.sum())
+
+
 def topology(mesh: trimesh.Trimesh) -> dict:
     """Counts that say whether the mesh is one clean surface."""
     faces = np.asarray(mesh.faces)
@@ -86,7 +127,7 @@ def topology(mesh: trimesh.Trimesh) -> dict:
     folded = int((np.einsum("ij,ij->i", normals[pairs[:, 0]], normals[pairs[:, 1]]) < -0.5).sum()) if len(pairs) else 0
     parts = int(trimesh.graph.connected_component_labels(pairs, node_count=len(faces)).max() + 1) if len(faces) else 0
     # Two faces that run along a shared edge in the same direction are wound against each other: the surface
-    # doubles back or changes sides there. LATO.2's rebuilt surface has some on thin parts.
+    # changes sides there. fix_winding() leaves only those where the surface passes through itself.
     directed = faces[:, [0, 1, 2]].reshape(-1) * (int(faces.max()) + 1) + faces[:, [1, 2, 0]].reshape(-1) if len(faces) else np.zeros(0, dtype=np.int64)
     against = int((np.unique(directed, return_counts=True)[1] > 1).sum())
     return {
@@ -207,11 +248,12 @@ def main() -> None:
     mesh.remove_unreferenced_vertices()
     if len(mesh.faces) == 0:
         raise SystemExit("retopo: nothing was left of the mesh after cleaning")
+    prepared = load_mesh(source)
+    mesh, faces_turned = fix_winding(mesh, prepared)
     timings["clean"] = time.monotonic() - t
 
     stage.progress("measure", 0.95, "Measuring the result")
     t = time.monotonic()
-    prepared = load_mesh(source)
     counts = topology(mesh)
     distance = surface_distance(mesh, prepared)
     timings["measure"] = time.monotonic() - t
@@ -241,6 +283,7 @@ def main() -> None:
             "faces_in": int(len(prepared.faces)),
             **counts,
             "parts_removed": parts_removed,
+            "faces_turned": faces_turned,
             "as_returned": raw_counts,
             "distance": distance,
             "bytes": out_path.stat().st_size,

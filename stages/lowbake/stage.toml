@@ -1,0 +1,79 @@
+name = "lowbake"
+title = "Low-poly textures"
+description = "Carries the colour, surface detail, metallic and roughness of the textured model onto the low-poly mesh's own UVs, and adds an ambient occlusion map. The result is a game-ready model that looks like the detailed one."
+order = 7
+command = [".venv/bin/python", "run.py"]
+
+[[inputs]]
+key = "mesh"
+from = "unwrap"
+output = "mesh"
+
+[[inputs]]
+key = "source"
+from = "bake"
+output = "mesh"
+
+[[outputs]]
+key = "mesh"
+file = "game_model.glb"
+description = "Low-poly model with colour, normal, and occlusion-roughness-metallic maps"
+
+[[outputs]]
+key = "albedo"
+file = "albedo.png"
+
+[[outputs]]
+key = "normal"
+file = "normal.png"
+description = "Tangent-space normal map (OpenGL convention, as glTF uses)"
+
+[[outputs]]
+key = "orm"
+file = "orm.png"
+description = "Red: ambient occlusion. Green: roughness. Blue: metallic."
+
+[[outputs]]
+key = "comparison"
+file = "comparison.png"
+description = "The textured model (top) and the low-poly model (bottom) under the same light"
+
+[[settings]]
+key = "enabled"
+type = "bool"
+default = true
+label = "Texture the low-poly mesh"
+help = "Runs on the CPU. Skipped by itself when there is no low-poly mesh with UVs."
+
+[[settings]]
+key = "size"
+type = "int"
+default = 2048
+choices = [1024, 2048, 4096]
+label = "Texture size"
+help = "Size of each map. 2048 suits a game character; 4096 makes files four times as large."
+
+[[settings]]
+key = "max_distance"
+type = "float"
+default = 0.03
+min = 0.002
+max = 0.5
+label = "Search distance"
+help = "How far from the low-poly surface to look for the detailed one, as a share of the model's size. Raise it if parts of the model come out blank."
+
+[[settings]]
+key = "ambient_occlusion"
+type = "bool"
+default = true
+label = "Ambient occlusion map"
+help = "Darkens creases and covered places under soft light. Off: the map's red channel is left white."
+
+[[settings]]
+key = "occlusion_distance"
+type = "float"
+default = 0.25
+min = 0.01
+max = 4.0
+label = "Occlusion reach"
+help = "Only surfaces closer than this, as a share of the model's size, cast occlusion. Keep it short for characters that will be animated, so an arm does not leave a shadow on the body."

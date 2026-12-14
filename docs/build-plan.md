@@ -511,7 +511,7 @@ Ours has fewer islands, shorter seams, even density and a fuller square. xatlas 
 - A few single faces are stretched far more than the rest (the worst is 132 on the frog at 4,000). They are under 1 % of the area.
 - The time varies a lot with the mesh: the lion at 5,000 took 95 s where the others took 11 to 27 s. Joining stops after 5 minutes whatever happens.
 
-**Found on the way: the low-poly meshes are not wound consistently.** Each has some edges whose two faces are wound against each other (lion 28 / 77 / 179 and frog 99 / 137 / 193 at 2,000 / 4,000 / 5,000 vertices), where the surface doubles back on thin parts. The runner orients such faces outward on purpose. Phase 1 reported the meshes as closed, which is true, but did not count these. The unwrap stage treats those edges as seams that are never joined, so no island is mirrored inside. The retopo stage now reports the count as `edges_wound_against`. A few of these faces show their back in a render with back faces hidden.
+**Found on the way: the low-poly meshes are not wound consistently.** Each has some edges whose two faces are wound against each other (lion 28 / 77 / 179 and frog 99 / 137 / 193 at 2,000 / 4,000 / 5,000 vertices), where the surface doubles back on thin parts. The runner orients such faces outward on purpose. Phase 1 reported the meshes as closed, which is true, but did not count these. The unwrap stage treats those edges as seams that are never joined, so no island is mirrored inside. The retopo stage now reports the count as `edges_wound_against`. A few of these faces show their back in a render with back faces hidden. (Phase 3 added a repair for the ones that are simply the wrong way round; see below.)
 
 **xatlas for packing only was tried and dropped.** Given ready-made islands it returned a 1535 x 2079 layout that the binding scales to a square one axis at a time, and it mirrored islands.
 
@@ -520,3 +520,53 @@ Ours has fewer islands, shorter seams, even density and a fuller square. xatlas 
 **Not checked.** The page in a browser. Baking a texture onto these UVs, which is the real test and is phase 3. Normal maps across the seams. Other models, other stretch limits and angles beyond the two "largest island" values tried (0.25 and 0.15). Meshes that are not LATO.2's. The new `edges_wound_against` number through a retopo run in the server (the function was run on two saved meshes and gave 137 and 77).
 
 **Not built.** Seams placed along the symmetry plane or around limbs, which the catalogue lists: limb rings need the skeleton from the rig stage. Straightening of seams. Joining the many tiny islands into neighbours at a higher local stretch.
+
+## Character pipeline, phase 3: textures for the low-poly mesh (2026-12-14)
+
+**What was added.** A `lowbake` stage after `unwrap` (order 7), titled "Low-poly textures". It runs whenever there is a low-poly mesh with UVs and reports skipped otherwise. It writes `lowbake/game_model.glb` (the low-poly mesh with normals, tangents and three embedded maps), `albedo.png`, `normal.png`, `orm.png` (red ambient occlusion, green roughness, blue metallic) and `comparison.png`. CPU only, in the bridge stage's environment, nothing new to install, no Blender. The page lists "Game model" and "Detailed vs game model".
+
+**Method** (all our own code, `stages/lowbake/run.py`; the helpers it shares with the detail bake moved to `stages/bakelib.py`, and the detail bake's output is byte-for-byte what it was):
+
+1. The textured model (the detail bake's `final.glb`, or the texture stage's model when the detail bake was skipped) becomes a cloud of surface points, one for every texel of its own texture: about 8.5 million at 4096. Each point has its place, the colour, roughness and metallic of its texel, and a surface direction that includes the model's normal map.
+2. The low-poly UV layout is sampled more finely than the output, about as finely as the cloud (4 places per texel at 2048, 16 at 1024, 1 at 4096). Each place takes the nearest cloud point that faces the same way, looked up with a KD-tree. Where none within reach faces the same way, it takes the nearest of any.
+3. The places inside a texel are averaged: colour in linear light, directions as vectors. The direction is stored in the frame a renderer builds from the blended vertex normal and tangent (bitangent = normal x tangent x sign).
+4. Ambient occlusion: the cloud is drawn as a depth picture from 128 directions; a point is covered for a direction when the surface drawn at its place is nearer by more than a tolerance and within the occlusion reach (a quarter of the model's size by default).
+5. Island edges are spread outwards by 32 texels at 2048 so filtering does not pull in the background.
+6. Both models are drawn as point pictures from three sides under one light, with the game model's maps read back as a renderer would, and the difference is written to `result.json`.
+
+**Matching is by nearest point, not by casting rays.** The catalogue planned a ray caster (Embree). It was not added: installing it into the bridge environment was not permitted in this session, and the result without it is close. The low-poly surface lies 0.002 of the model's size from the detailed one on average, about two texels at 2048, so the two methods differ by less than that. If rays turn out to be needed (a low-poly mesh that sits far from the detailed one), Embree through `embreex` is the one thing to add.
+
+| At 2048, 4,000 vertices | Lion | Frog |
+|---|---|---|
+| Texels filled | 2.32 M (55 %) | 2.54 M (61 %) |
+| Places with nothing in reach | 0 | 0 |
+| Places with no surface facing the same way | 1.2 % | 3.4 % |
+| Distance to the matched point, mean / 99 % | 0.0017 / 0.0074 | 0.0019 / 0.0078 |
+| Pictures differ by (mean, of full scale) | 2.9 % | 2.0 % |
+| Outlines differ by | 3.2 % | 2.5 % |
+| Occlusion, mean | 0.86 | 0.78 |
+| File | 8.1 MB | 9.7 MB |
+| Time | 62 s | 67 s |
+
+Peak memory was 2.7 GB at 2048 (lion). On the frog: 1024 took 55 s and 2.4 GB, 4096 took 83 s and 5.3 GB (28.8 MB file); without occlusion 47 s.
+
+![The detailed model above the game model, frog and lion, three sides each](img/lowbake-comparison.png)
+
+- Seen like this the game models match the detailed ones in colour and shading. The differences are in shape: the lion's mane and the frog's belt and sword edge are simpler.
+- The normal maps have strongly tilted patches on the many small islands that sit on folded parts of the low-poly mesh, where the mesh's own blended normals are poor.
+- The occlusion maps darken the creases, the undersides and the insides of the legs. Some small islands are fully dark; they lie on low-poly faces buried inside the model.
+
+**The winding repair, and a mistake on the way.** Phase 2 found edges whose two faces are wound against each other. The retopo stage now repairs what can be repaired: those edges split the mesh into regions, and a region is turned over when it faces against the nearest parts of the prepared mesh. The first version spread agreement from face to face and made each closed part enclose a positive volume. That made five of the six test meshes fully consistent and inverted the frog's shield and cloak, because LATO.2's rebuilt surface passes through itself there: the baker then put the back of the shield on its front, and 36 % of places had no surface facing the same way. Comparing with the prepared mesh fixes that, and leaves the edges where the surface really changes sides:
+
+| Edges wound against each other | Lion 2,000 | Lion 4,000 | Lion 5,000 | Frog 2,000 | Frog 4,000 | Frog 5,000 |
+|---|---|---|---|---|---|---|
+| Before | 28 | 77 | 179 | 99 | 137 | 193 |
+| After (faces turned) | 18 (6) | 61 (8) | 154 (19) | 43 (92) | 122 (9) | 123 (114) |
+
+So most of these edges stay, and the unwrap stage keeps treating them as fixed seams. With the repaired meshes it made 59 islands on the lion (66 before) and 170 on the frog (178).
+
+**Checked.** Direct runs on the lion and frog test jobs. The frog job through the server (`rerun --from retopo`): retopo 65 s with 9 faces turned, unwrap 26 s, lowbake 65 s, export still runs; that job has no detail bake, so it also covers taking the look from the texture stage's model (no normal map there, so the game model's normal map then carries only the 300k mesh's shape). Sizes 1024 and 4096, occlusion off, no unwrapped mesh, and the stage turned off: all as expected. `game_model.glb` opens in trimesh with all four texture slots. `stages` lists the stage. Server tests and the UI type-check pass.
+
+**Not checked.** The game model in the page or in any real renderer: the comparison pictures are drawn by the stage's own point renderer, which reads the normal map with the same frame it was written in, so a renderer that builds its frame differently could shade seams differently. Game engines. Models other than these two. Low-poly meshes at 2,000 and 5,000 vertices. Larger search distances. Whether the occlusion's depth pictures miss thin gaps.
+
+**Not built.** Ray casting (above). Curvature and thickness maps. Taking detail straight from the raw mesh when the detail bake was skipped. Export of the game model in other formats: the export stage still writes the detailed model, and is phase 6.

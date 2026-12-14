@@ -31,7 +31,7 @@ size = 4096
 [[preset]]
 name = "game-character"
 title = "Game character"
-description = "Adds a low-poly game mesh of about 4,000 vertices, rebuilt by LATO.2 and laid out with UVs, next to the textured model. Needs scripts/setup-retopo.sh run once. About a minute and a half slower."
+description = "Adds a low-poly game mesh of about 4,000 vertices, rebuilt by LATO.2, laid out with UVs and given the detailed model's colour, normal, roughness, metallic and occlusion maps. Needs scripts/setup-retopo.sh run once. About two and a half minutes slower."
 
 [preset.settings.retopo]
 enabled = true

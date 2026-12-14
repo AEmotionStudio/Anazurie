@@ -52,6 +52,7 @@
 
   // What the selected job can show, best first: its models, then the images behind them.
   const choices = [
+    { key: "lowbake.mesh", label: "Game model" },
     { key: "bake.mesh", label: "Final" },
     { key: "texture.mesh", label: "Textured" },
     { key: "retopo.mesh", label: "Low-poly" },
@@ -62,6 +63,7 @@
     { key: "geometry.coarse_mesh_2", label: "Rough 2" },
     { key: "geometry.coarse_mesh_3", label: "Rough 3" },
     { key: "geometry.coarse_mesh_4", label: "Rough 4" },
+    { key: "lowbake.comparison", label: "Detailed vs game model" },
     { key: "unwrap.layout", label: "UV layout" },
     { key: "enhance.reference", label: "Detail reference" },
     { key: "cutout.cutout", label: "Cut-out" },
@@ -378,6 +380,12 @@
     </div>
     {#if shown?.key === "bake.mesh"}
       <p class="tip">The textured model with a normal map baked from the full-detail mesh. Switch to Clay to see the surface detail without the colours.</p>
+    {/if}
+    {#if shown?.key === "lowbake.mesh"}
+      <p class="tip">The low-poly mesh carrying the colour, surface detail, metallic, roughness and occlusion of the detailed model. Switch to Wireframe to see how few triangles it has.</p>
+    {/if}
+    {#if shown?.key === "lowbake.comparison"}
+      <p class="tip">Top: the detailed, textured model. Bottom: the game model, under the same light. They should differ only along the outline and where the low-poly mesh has smoothed a shape away.</p>
     {/if}
     {#if shown?.key === "retopo.mesh"}
       <p class="tip">The low-poly game mesh, not textured yet. Switch to Wireframe to see how its triangles are laid out.</p>

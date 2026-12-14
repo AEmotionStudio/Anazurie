@@ -207,7 +207,7 @@ No tool, neural or classical, places edge loops at joints automatically ("neithe
 
 ## 9. UV unwrapping
 
-**Best pick:** our own chart script with a minimum-stretch unwrap, inside 3DStudio. **Built as the `unwrap` stage (2026-12-14):** seams from facing direction, islands joined while they still flatten within a stretch limit, LSCM then as-rigid-as-possible flattening, and our own packer. On the lion and frog at 4,000 vertices it gave 66 and 178 islands against xatlas's 209 and 260, with every island at the same texel density and none mirrored; figures in `docs/build-plan.md`. Seams along the symmetry plane and limb rings are not built yet; limb rings need the skeleton. xatlas (already in the bridge stage) stays as the never-fails fallback and as a setting. Its packing of ready-made islands was tried and dropped: it scaled the two axes differently and mirrored islands. Blender is not needed here.
+**Best pick:** our own chart script with a minimum-stretch unwrap, inside 3DStudio. **Built as the `unwrap` stage (2026-12-14):** seams from facing direction, islands joined while they still flatten within a stretch limit, LSCM then as-rigid-as-possible flattening, and our own packer. On the lion and frog at 4,000 vertices it gave 66 and 178 islands (59 and 170 since the retopo stage repairs winding) against xatlas's 209 and 260, with every island at the same texel density and none mirrored; figures in `docs/build-plan.md`. Seams along the symmetry plane and limb rings are not built yet; limb rings need the skeleton. xatlas (already in the bridge stage) stays as the never-fails fallback and as a setting. Its packing of ready-made islands was tried and dropped: it scaled the two axes differently and mirrored islands. Blender is not needed here.
 
 | Tool | Licence | Class | Notes |
 |---|---|---|---|
@@ -227,6 +227,8 @@ ArtUV, SeamGPT and Hunyuan UV are not released. The video's 56-island chart scri
 
 **Best pick: our own baker inside 3DStudio, no Blender.** Decision 2026-12-14: baking should not leave 3DStudio.
 
+**Built as the `lowbake` stage (2026-12-14):** colour, normal, roughness, metallic and ambient occlusion onto the low-poly UVs, about a minute on the CPU at 2048, 2.7 GB of RAM. It matches by nearest surface point (a KD-tree over 8.5 million points sampled from the textured model), not by rays, and measures occlusion from depth pictures of the same points. On the lion and frog the game model's pictures differ from the detailed model's by 2.9 % and 2.0 %. Not yet seen in a real renderer. Figures in `docs/build-plan.md`. The notes below are the plan as written before the build; ray casting stays the upgrade if a low-poly mesh sits far from the detailed one.
+
 `stages/bake/run.py` already has most of the parts: a UV rasteriser (`rasterise`), tangent maths (`tangents`), smooth normals and a GLB writer, all numpy/scipy on the CPU. Today it finds the nearest high-poly vertex with a KD-tree. For high → low baking it needs:
 
 - **Ray casting instead of nearest vertex.** For each texel of the low-poly UV map, cast a ray along the interpolated normal, inward and outward, to the high-poly mesh; take the nearest hit within a cage distance measured from the two meshes. Options for the ray caster: Open3D `RaycastingScene` (MIT, Embree, CPU), trimesh with embreex, or our own BVH in torch on the GPU.
@@ -237,7 +239,7 @@ None of this needs a differentiable rasteriser, so nvdiffrast is not involved. T
 
 | Tool | Maps | Licence | Class | Notes |
 |---|---|---|---|---|
-| Own ray-cast baker (extend `stages/bake`) | Normal, colour, metallic, roughness, AO | ours | — | See above |
+| Own baker (`stages/lowbake`) | Normal, colour, metallic, roughness, AO | ours | — | Built; nearest-point matching. See above |
 | Blender Cycles bake (headless) | Normal, colour, AO, roughness, emission; metallic via emission | GPL | Open | Reference only. Cages, GPU |
 | ComfyUI built-in bakers | Normal, AO, texture from views/voxels | GPL-3.0 | Open (S) | Pure torch rasteriser and BVH, no nvdiffrast |
 | [LODTailor Bake Forger](https://github.com/Mstafa-awad/LODTailor-Bake-Forger) v1.2 | Colour, normal, roughness, metallic, emission, AO | GPL-3.0+ | Open (S) | A wrapper around background Blender; AO was black in the video |

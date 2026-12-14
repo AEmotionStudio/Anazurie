@@ -38,3 +38,17 @@ enabled = true
 
 [preset.settings.rig]
 enabled = true
+
+[[preset]]
+name = "animated-character"
+title = "Animated character"
+description = "The game character, plus animation clips written from text by HY-Motion and fitted to its skeleton: idle, walk and run unless the Animate settings say otherwise. For two-legged characters only. Needs scripts/setup-retopo.sh, scripts/setup-rig.sh and scripts/setup-animate.sh run once. About five to six minutes slower than a plain model."
+
+[preset.settings.retopo]
+enabled = true
+
+[preset.settings.rig]
+enabled = true
+
+[preset.settings.animate]
+enabled = true

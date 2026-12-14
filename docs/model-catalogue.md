@@ -340,6 +340,8 @@ TokenRig's training set includes ModelsResource and VRoid, so the comparison is 
 | [MoMask](https://github.com/EricGuo5513/momask-codes) | MIT code; HumanML3D-derived weights | NC in effect | small, CPU-capable | BVH 22-joint | Stale since 2024 |
 | MoMask++, MotionGPT3, MDM, T2M-GPT, MotionStreamer, MotionLCM, DART and similar | mostly MIT code; AMASS/HumanML3D weights | NC in effect (S) | — | SMPL | Not checked individually |
 
+**Built as the `animate` stage (2026-12-14):** HY-Motion 1.0 (full model) through the Aero-Ex node pack on the private ComfyUI, in its own Python environment; only its generation and NPZ nodes are used, so the FBX SDK is not needed. Looping, retargeting, foot placement and holding, and the checks are our own code. **Measured here (RTX 4070):** about 40 s a clip, of which the Qwen3-8B text model on the processor is 20 to 35 s; 5.5 GB of graphics memory, 17 GB of system memory. Seven clips on one character. Figures and shortcomings in `docs/build-plan.md`.
+
 ### Video → motion, hands, face
 
 **Best pick / best open pick:** GEM-X (same skeleton as Kimodo).

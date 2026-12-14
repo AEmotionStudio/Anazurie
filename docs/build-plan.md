@@ -643,3 +643,81 @@ Of the time, 22 to 25 s is ComfyUI starting, loading the weights and the four tr
 **Not built**
 
 - A skeleton view in the page (the pictures stand in for it), seams along limb rings from the skeleton, mirrored weights, a fallback to UniRig, fingers and face.
+
+## Character pipeline, phase 5: animation (2026-12-14)
+
+A new stage, `animate` (order 9, after `rig`), writes motion clips from text and puts them on the rigged model. Off by default; the **Animated character** preset turns it on with the game mesh and the rig. Outputs: `animated.glb` (the rigged model with one glTF animation per clip, 30 frames a second) and `clips.png`.
+
+![Five clips on the frog](img/animate-clips.png)
+
+Idle, walk and run are the default clips; jump and attack were asked for by text. Six moments of each, left to right.
+
+**The model.** HY-Motion 1.0, the full 1.0B model, through the Aero-Ex/ComfyUI-HyMotion node pack (commit `898dd8b`) on the private ComfyUI. It gives each clip as joint rotations of the SMPL-H body (22 body joints used) and a root path, saved as NPZ.
+
+- The pack needs packages the ComfyUI environment lacks, so the stage has its own environment (`stages/animate/.venv`, same PyTorch as the texture stage) and starts the same ComfyUI checkout with it. Nothing is added to the ComfyUI folder: the pack is handed over as an extra node folder and the weights through `--models-directory`.
+- The pack was read before use. It runs nothing and downloads nothing at start-up. It registers three HTTP routes on the local server with weak path checks; the server listens on 127.0.0.1 for the length of one job. Its FBX parts need the Autodesk FBX SDK, which is not installed; the stage does not use them.
+- Three things had to be worked around, all recorded in `scripts/setup-animate.sh` or the stage:
+  - `transformers` is held below 5: with 5 the CLIP half of the text model gets no weights.
+  - One line of the pack is changed by the setup script: it asked the text model for next-word scores from a layer the weight file leaves out.
+  - ComfyUI runs with `--disable-dynamic-vram`: its lazy weight loading leaves the layers the pack fills by hand empty.
+- The motion checkpoint is fetched from Tencent's own repository (it is byte-identical to the pack author's copy, by hash). The FP8 Qwen3-8B text model and CLIP come from the pack author's repository.
+- The text model runs on the processor: with the motion model it does not fit in 12 GB together, and the pack cannot unload one before the other.
+
+**Our own steps** (numpy and scipy, `stages/animate/run.py`):
+
+| Step | What it does |
+|---|---|
+| Loop | Compares every pair of moments by joint positions around the pelvis, joint speeds and pelvis height, seen from the body's own heading. Takes the pair furthest apart among those within 1.3 times the best match, at least 0.7 s apart. A loop may not leave out a pose that has nothing like it inside the loop (limit 0.12 m), so a jump next to a stretch of standing is kept whole. The difference left at the loop point is spread over the last half second. A loop that travels under 0.15 m/s is treated as standing and its drift is closed too. A clip with no pair under 0.09 m plays once. |
+| Retarget | Each bone takes the world rotation of the body joint with the same role, after a fixed rotation that takes our rest pose to the body's (limbs by bone direction; hips and chest by two directions; hands follow the forearm; head, feet and toes are left as modelled). Left and right are told by where the legs are, not by name. Travel and heights are scaled by hip height above the floor. |
+| Feet | Each ankle is put where the scaled source ankle is, with the model's own stance width kept, by a two-bone leg solve. While the source foot is low (within 5 cm of standing) and slow (under 0.3 m/s) it is held at one place on the floor, eased in and out over four frames; a contact that runs through the loop point is held as one. A foot that points down is lifted until its lowest point is on the floor. |
+| In place | A looping clip that travels has the travel taken out at a steady rate, so it stays on the spot (setting `in_place`). |
+
+**Measured (RTX 4070, frog, 27 bones, 5 s asked for per clip, seed 0)**
+
+| Clip | Kept | Loop match | Foot slide before → after | Torn edges, worst frame | Below floor |
+|---|---|---|---|---|---|
+| Idle | 3.2 s loop | 0.020 m | 0.026 → 0.003 | 0.2 % | 0.1 % |
+| Walk | 1.1 s loop (one cycle) | 0.024 m | 0.070 → 0.009 | 0.4 % | 0.0 % |
+| Run | 1.7 s loop | 0.031 m | 0.040 → 0.000 | 1.7 % | 0.3 % |
+| Jump | 3.4 s loop, jump included | 0.042 m | 0.039 → 0.001 | 0.3 % | 1.3 % |
+| Wave | 4.6 s loop (whole clip) | 0.011 m | 0.007 → 0.001 | 0.2 % | 0.1 % |
+| Attack | 4.6 s loop (whole clip) | 0.031 m | 0.104 → 0.015 | 2.9 % | 0.7 % |
+| Turn | 4.6 s loop (whole clip) | 0.034 m | 0.053 → 0.011 | 0.5 % | 0.1 % |
+
+Foot slide is the mean speed of the ankles over the ground while the source foot is in contact, in model heights a second; "before" is the retargeted motion without the foot work. Below floor is how far the lowest vertex goes under the floor, as a share of the model's height. After closing, the first and last frame of every loop are the same to five decimals of the model's height.
+
+Time: 139 s for the three default clips through the server, 186 s for four. Per clip about 40 s, of which the text model takes 20 to 35 s and the motion model 3 to 20 s; fitting, checks and writing take 4 s in all. Peak graphics memory 5.5 GB in total; peak system memory of the ComfyUI process 17 GB.
+
+**Checked**
+
+- Seven clips on the frog, by the measures above and by eye in `clips.png`: each shows the motion asked for.
+- The joint positions worked out by the stage from the model's rotations match the ones the model saved to within 0.00001 m on all seven clips (the stage stops if they differ by more than 2 cm).
+- The animated file in three.js 0.187 under Node: three clips found, and at four frames of each the skinned vertices are where the stage computed them, to 9e-7.
+- The page in headless Chromium on the real frog job: the **Animated** and **Clips** views appear, the clip buttons are there, the first clip starts by itself, successive screenshots differ, **Rest pose** and **Bones** work, and no page errors were logged.
+- Through the server (`rerun --from animate`): same results as the direct run.
+- Skipped when off, when there is no rig, and for the lion (not a two-legged skeleton).
+- A made-up motion (T-pose, then one arm down, one up, a leg lifted) lands on the right limbs of the frog.
+- The rig stage gives the same result as before after its shared code moved to `stages/riglib.py`.
+
+**Not checked**
+
+- Any character but the frog, and any rig with missing spine or toe bones, or with left and right named the wrong way round (both are handled in code and untested).
+- The `ue5` and `vroid` bone names: the tables are written, never run.
+- The animated file in a game engine or Blender.
+- Clips longer than 5 s, other seeds, and whether the loop finder's limits hold for other kinds of motion: they were set on these seven clips.
+- A person watching the clips play at speed and judging them. I looked at still frames and numbers.
+
+**Known shortcomings**
+
+- **Slow, and memory-hungry, because of the text model.** Qwen3-8B on the processor takes most of each clip's time and 17 GB of system memory. Running a quantised text model on the graphics card beside the motion model (Q4 GGUF is 5 GB) or our own INT8 would fix both; not done.
+- **The motion is a person's.** The frog's sword keeps the angle to the forearm it was modelled with, so in the idle it points forward across the body; arms can pass through the shield, cloak or belly, because nothing checks for the body's own shape.
+- **Feet still slide a little in the walk, attack and turn** (0.009 to 0.015 heights a second). The frog's legs are short for its stride, so they are fully stretched for half the walk and cannot reach the held place.
+- **Walk loops are one cycle** when one cycle matches best; two or three would look less mechanical.
+- **Props bend** (carried over from the rig): the shield at the elbow, the cloak with the spine. The attack tears 2.9 % of edges at its worst frame.
+- **No hands, face, or secondary motion** (cloak, ears). Fingers keep their rest pose.
+- **Only two-legged characters.** The lion is skipped.
+- A looping clip that turns (the "turn" clip) is closed as if standing, since it ends near where it began; a clip that ends facing another way would be bent back over its last half second.
+
+**Not built**
+
+- A second motion model (Kimodo), motion from video, creature motion, cloth and spring bones, root-motion clips with a separate root bone, blending between clips, FBX export (phase 6).

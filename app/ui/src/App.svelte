@@ -52,6 +52,7 @@
 
   // What the selected job can show, best first: its models, then the images behind them.
   const choices = [
+    { key: "animate.mesh", label: "Animated" },
     { key: "rig.mesh", label: "Rigged model" },
     { key: "lowbake.mesh", label: "Game model" },
     { key: "bake.mesh", label: "Final" },
@@ -64,6 +65,7 @@
     { key: "geometry.coarse_mesh_2", label: "Rough 2" },
     { key: "geometry.coarse_mesh_3", label: "Rough 3" },
     { key: "geometry.coarse_mesh_4", label: "Rough 4" },
+    { key: "animate.clips", label: "Clips" },
     { key: "rig.skeleton", label: "Skeleton" },
     { key: "rig.pose_test", label: "Pose test" },
     { key: "lowbake.comparison", label: "Detailed vs game model" },
@@ -384,8 +386,14 @@
     {#if shown?.key === "bake.mesh"}
       <p class="tip">The textured model with a normal map baked from the full-detail mesh. Switch to Clay to see the surface detail without the colours.</p>
     {/if}
+    {#if shown?.key === "animate.mesh"}
+      <p class="tip">The rigged model with its animation clips in one file. Pick a clip in the corner of the view to play it; Rest pose stops it. Looping clips stay on the spot unless that setting is off.</p>
+    {/if}
+    {#if shown?.key === "animate.clips"}
+      <p class="tip">Six moments of every clip, one clip to a row. The motion is written for a person and fitted to this model, so look for feet through the floor, arms through the body and a cloak or weapon bending where it should not.</p>
+    {/if}
     {#if shown?.key === "rig.mesh"}
-      <p class="tip">The game model with its skeleton and skin weights inside the file. It looks the same as the game model here; the Skeleton and Pose test pictures show the rig.</p>
+      <p class="tip">The game model with its skeleton and skin weights inside the file. Bones draws the skeleton over it; the Skeleton and Pose test pictures show how the rig holds up.</p>
     {/if}
     {#if shown?.key === "rig.skeleton"}
       <p class="tip">The skeleton over the model from the front, side and back. Each colour is the area one bone moves; where colours blend, two bones share the surface.</p>

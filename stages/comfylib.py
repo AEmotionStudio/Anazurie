@@ -58,9 +58,10 @@ class Comfy:
     """A private ComfyUI server with its own input, output, temp and user folders under ``work``."""
 
     def __init__(self, stage: Stage, work: Path, log_path: Path, python: str | None = None,
-                 model_paths: Path | None = None) -> None:
+                 model_paths: Path | None = None, extra_args: list[str] | None = None) -> None:
         """``python`` is ComfyUI's own interpreter when the caller runs in another environment;
-        ``model_paths`` replaces the project's model paths file, for a caller that adds folders to it."""
+        ``model_paths`` replaces the project's model paths file, for a caller that adds folders to it;
+        ``extra_args`` are further ComfyUI options."""
         if not (COMFY_DIR / "main.py").is_file():
             raise SystemExit(f"{stage.name}: ComfyUI is not installed; run scripts/setup-texture.sh")
         self.stage = stage
@@ -80,6 +81,7 @@ class Comfy:
                 "--temp-directory", str(self.dirs["temp"]),
                 "--user-directory", str(self.dirs["user"]),
                 "--database-url", "sqlite:///:memory:",
+                *(extra_args or []),
             ],
             cwd=COMFY_DIR, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True,
         )

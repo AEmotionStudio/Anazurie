@@ -29,6 +29,46 @@
   const normals = new THREE.MeshNormalMaterial();
   const wire = new THREE.MeshBasicMaterial({ color: 0x9fd3ff, wireframe: true });
 
+  // A rigged model: its animation clips, which one is playing (-1: the rest pose), and the skeleton drawn over it.
+  let clips = $state<string[]>([]);
+  let playing = $state(-1);
+  let rigged = $state(false);
+  let showBones = $state(false);
+  let mixer: THREE.AnimationMixer | null = null;
+  let actions: THREE.AnimationAction[] = [];
+  let bones: THREE.SkeletonHelper | null = null;
+  const clock = new THREE.Clock();
+  let ticking = 0;
+
+  function tick() {
+    ticking = 0;
+    if (!renderer || !mixer || playing < 0) return;
+    mixer.update(Math.min(clock.getDelta(), 0.1));
+    if (!recording) {
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    ticking = requestAnimationFrame(tick);
+  }
+
+  function play(index: number) {
+    if (!mixer) return;
+    playing = index;
+    mixer.stopAllAction(); // puts the bones back in the rest pose
+    if (index >= 0) {
+      actions[index].reset().play();
+      clock.getDelta();
+      if (!ticking) ticking = requestAnimationFrame(tick);
+    }
+    draw();
+  }
+
+  function toggleBones() {
+    showBones = !showBones;
+    if (bones) bones.visible = showBones;
+    draw();
+  }
+
   function draw() {
     if (frame || !renderer) return;
     frame = requestAnimationFrame(() => {
@@ -105,6 +145,19 @@
 
   function disposeModel() {
     if (!model) return;
+    cancelAnimationFrame(ticking);
+    ticking = 0;
+    mixer?.stopAllAction();
+    mixer = null;
+    actions = [];
+    clips = [];
+    playing = -1;
+    rigged = false;
+    if (bones) {
+      scene.remove(bones);
+      bones.dispose();
+      bones = null;
+    }
     scene.remove(model);
     for (const [mesh, material] of originals) {
       mesh.geometry.dispose();
@@ -164,6 +217,10 @@
           const mesh = object as THREE.Mesh;
           if (!mesh.isMesh) return;
           originals.set(mesh, mesh.material);
+          if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+            rigged = true;
+            mesh.frustumCulled = false; // its box is that of the rest pose; a clip can carry it outside
+          }
           if (!mesh.geometry.attributes.normal) mesh.geometry.computeVertexNormals();
           const g = mesh.geometry;
           count += (g.index ? g.index.count : g.attributes.position.count) / 3;
@@ -183,7 +240,21 @@
 
         scene.add(model);
         applyMode(mode);
+        if (rigged) {
+          bones = new THREE.SkeletonHelper(model);
+          const line = bones.material as THREE.LineBasicMaterial;
+          line.depthTest = false; // seen through the surface
+          line.transparent = true;
+          line.vertexColors = false;
+          line.color.set(0xffd23c);
+          bones.visible = showBones;
+          scene.add(bones);
+          mixer = new THREE.AnimationMixer(model);
+          actions = gltf.animations.map((clip) => mixer!.clipAction(clip));
+          clips = gltf.animations.map((clip, i) => clip.name || `Clip ${i + 1}`);
+        }
         phase = "ready";
+        if (clips.length) play(0);
       },
       (progress) => {
         if (id === loadId && progress.total) detail = `${Math.round((progress.loaded / progress.total) * 100)}%`;
@@ -237,6 +308,7 @@
       loadId++;
       resize.disconnect();
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(ticking);
       disposeModel();
       controls.dispose();
       for (const m of [clay, normals, wire]) m.dispose();
@@ -270,6 +342,17 @@
   {:else if phase === "error"}
     <p class="note">{detail || "The model could not be loaded."}</p>
   {:else}
+    {#if rigged}
+      <div class="rig" role="group" aria-label="Animation">
+        {#if clips.length}
+          <button type="button" class:on={playing === -1} onclick={() => play(-1)}>Rest pose</button>
+          {#each clips as name, i (i)}
+            <button type="button" class:on={playing === i} onclick={() => play(i)}>{name}</button>
+          {/each}
+        {/if}
+        <button type="button" class:on={showBones} onclick={toggleBones} title="Draw the skeleton over the model">Bones</button>
+      </div>
+    {/if}
     <span class="count">
       {recording ? "Recording one full turn…" : `${faces.toLocaleString()} triangles · drag to orbit, scroll to zoom, right-drag to pan`}
     </span>
@@ -302,6 +385,32 @@
     text-align: center;
     color: var(--muted);
     pointer-events: none;
+  }
+  .rig {
+    position: absolute;
+    left: 0.6rem;
+    top: 0.6rem;
+    right: 0.6rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    pointer-events: none;
+  }
+  .rig button {
+    pointer-events: auto;
+    padding: 0.25rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: rgb(30 33 37 / 0.85);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.82rem;
+    cursor: pointer;
+  }
+  .rig button.on {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
   }
   .count {
     position: absolute;

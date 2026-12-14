@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Set up TRELLIS.2, the optional second rough-shape model of the geometry stage.
+# Set up TRELLIS.2, the default rough-shape model of the geometry stage.
 # Safe to re-run; finished steps are skipped.
 #
 # TRELLIS.2 runs on the project's private ComfyUI (scripts/setup-texture.sh)

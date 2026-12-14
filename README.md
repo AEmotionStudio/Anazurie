@@ -2,7 +2,7 @@
 
 Turns a photo into a textured 3D model on your own machine. Drop a photo in the browser page, wait about six minutes, and download a GLB with colour, metallic, roughness and normal maps.
 
-Geometry comes from VecShape (rough shape) and Direct3D-V3 (detail), with TRELLIS.2 as an optional second rough-shape model and Hi3D as an optional second detail model. Texture comes from UltraTex. Everything runs locally; the page is served to this machine only.
+Geometry comes from TRELLIS.2 (rough shape) and Direct3D-V3 (detail), with VecShape as a second rough-shape model and Hi3D as an optional second detail model. Texture comes from UltraTex. Everything runs locally; the page is served to this machine only.
 
 Built and measured on Linux with an RTX 4070 (12 GB), 32 GB RAM and swap. It needs about 10 GB of free graphics memory while a job runs.
 
@@ -26,12 +26,12 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 ### Useful options in the page
 
 - **Preset** fills in the settings for a common goal. Low-poly makes a 20,000-triangle model with a 2K texture; Max detail turns Enhance on and makes a one-million-triangle model with a 4K normal map. Settings can still be changed after picking one.
-- **Check the cut-out and the rough shape before going on** stops the job twice: after a few seconds, to show how the object was cut out of the photo, and after about two minutes, to show the rough shape before the slow detail pass. Set **Rough shapes to try** (Geometry settings) to 2–4 to get several shapes to choose from; the one on screen when you press the button is the one used. Each extra shape adds about a minute and a half.
+- **Check the cut-out and the rough shape before going on** stops the job twice: after a few seconds, to show how the object was cut out of the photo, and after about a minute, to show the rough shape before the slow detail pass. Set **Rough shapes to try** (Geometry settings) to 2–4 to get several shapes to choose from; the one on screen when you press the button is the one used. Each extra shape adds about a minute and a half.
 - **A photo with a transparent background** is used as it is: your own cut-out replaces the automatic one.
 - **Enhance** (off by default) first turns the photo into a normal map, and the detail pass follows that instead of the photo. It gives crisper surface detail and adds about a minute. It can change small features such as eyes; look at **Detail reference** to see what it made.
-- **Rough-shape model** (Geometry settings) switches the rough shape from VecShape to TRELLIS.2. It takes about a minute against two, gives a cleaner shape with no tears, and was the better base on the three photos it was tried on. It may turn the object to face its own way rather than the photo's. It needs the cut-out stage left on (or a photo with a transparent background) and `scripts/setup-trellis.sh` run once.
+- **Rough-shape model** (Geometry settings) switches the rough shape from TRELLIS.2 to VecShape. TRELLIS.2, the default, takes about a minute against two, gives a cleaner shape with no tears, and was the better base on the three photos it was tried on. It may turn the object to face its own way rather than the photo's, and it needs the cut-out stage left on (or a photo with a transparent background). VecShape is the model Direct3D-V3 was published with and works without a cut-out.
 - **Detail model** (Geometry settings) switches the detail pass from Direct3D-V3 to Hi3D v1.0. Both build on the same rough shape, so it is a second opinion when the first result is not what you wanted: tick the rough-shape check, or use **Run again from here** on Geometry. Hi3D needs `scripts/setup-hi3d.sh` run once. At the default 1024 it takes about two minutes; at 1536, about five.
-- **Optional extras** take your own clay render or normal map, or your own rough mesh (GLB, OBJ or PLY). A rough mesh of your own skips VecShape. They also take photos of the back, sides, top and bottom for the texture; without them the unseen sides are made up from the front photo.
+- **Optional extras** take your own clay render or normal map, or your own rough mesh (GLB, OBJ or PLY). A rough mesh of your own skips the rough-shape model. They also take photos of the back, sides, top and bottom for the texture; without them the unseen sides are made up from the front photo.
 - **Other formats** (under the viewer, on a finished job) exports OBJ with separate texture files, FBX with the textures embedded, or STL and 3MF for 3D printing. FBX is written by Blender, so Blender must be installed (on the PATH, or as the Flatpak `org.blender.Blender`; set `STUDIO_BLENDER` to use another copy). FBX carries the colour and normal maps but not metallic and roughness; use GLB or OBJ when those matter. The print files come from the full-detail mesh, 100 mm on the longest side, standing upright.
 - **Soft / Side / Front light**, **Picture** and **Turntable** sit above the viewer. Picture downloads the current view as a PNG with a transparent background; Turntable records one full turn as a WebM video.
 - **Free space** (top of the job list, or per job) deletes the full-detail and rough meshes of finished jobs, which are most of a job's size. The finished model stays. Re-baking or exporting print files in full detail afterwards needs Geometry run again.
@@ -54,7 +54,7 @@ scripts/studio.sh run photo.png --set enhance.enabled=true
 scripts/studio.sh run photo.png --clay-image clay.png --coarse-mesh rough.glb
 scripts/studio.sh run photo.png --preset low-poly
 scripts/studio.sh run photo.png --set geometry.detail_model=hi3d   # Hi3D for the detail pass
-scripts/studio.sh run photo.png --set geometry.rough_model=trellis2 # TRELLIS.2 for the rough shape
+scripts/studio.sh run photo.png --set geometry.rough_model=vecshape # VecShape for the rough shape
 scripts/studio.sh stages                              # every stage and setting
 scripts/studio.sh presets                             # every preset and what it changes
 scripts/studio.sh serve --port 7861
@@ -70,7 +70,7 @@ A job passes through seven stages, one at a time. Each stage is a separate progr
 |---|---|---|---|
 | Cut-out | `stages/cutout` | Removes the photo's background once, for every later stage | 8 s |
 | Enhance (optional) | `stages/enhance` | Photo → normal map or clay render, with Qwen-Image 2.1 | 50–80 s |
-| Geometry | `stages/geometry` | VecShape (or TRELLIS.2) rough mesh, then Direct3D-V3 (or Hi3D) detail | 4.5–5 min |
+| Geometry | `stages/geometry` | TRELLIS.2 (or VecShape) rough mesh, then Direct3D-V3 (or Hi3D) detail | 4–5 min |
 | Mesh preparation | `stages/bridge` | Weld, reduce to 300k faces, drop loose bits, normalise size | 5–10 s |
 | Texture | `stages/texture` | UV unwrap on the GPU, UltraTex painting, PBR maps | 75–90 s |
 | Detail bake | `stages/bake` | Normal map from the full-detail mesh, on the CPU | about 10 s |
@@ -103,6 +103,7 @@ scripts/setup-geometry.sh          # builds CUDA extensions; slow the first time
 stages/geometry/.venv/bin/python scripts/convert-dinov3.py
 scripts/setup-bridge.sh
 scripts/setup-texture.sh --models  # private ComfyUI + UltraTex weights
+scripts/setup-trellis.sh           # TRELLIS.2 weights, 7.6 GB
 scripts/studio.sh
 ```
 
@@ -116,13 +117,7 @@ scripts/setup-hi3d.sh --drop-source   # about ten minutes, mostly downloading
 
 It runs on the private ComfyUI described below, through the `Aero-Ex/ComfyUI-Hi3D` node pack, which is kept in `stages/geometry/vendor/comfy_nodes` at a pinned commit. The script downloads the official weights (7.7 GB), turns them into one INT8 file (4.3 GB, under a minute on the graphics card) and, with `--drop-source`, deletes the download. Two image encoders add 3 GB.
 
-TRELLIS.2 is optional too, and also set up after the texture stage:
-
-```sh
-scripts/setup-trellis.sh   # 7.6 GB of downloads
-```
-
-It runs on the same private ComfyUI with ComfyUI's own nodes, so the script only fetches weights: the INT8 model (5.3 GB), its shape decoder (1.1 GB) and the DINOv3 ViT-L image encoder (1.2 GB). It needs about 10 GB of free graphics memory while it runs.
+TRELLIS.2 runs on the same private ComfyUI with ComfyUI's own nodes, so `scripts/setup-trellis.sh` only fetches weights: the INT8 model (5.3 GB), its shape decoder (1.1 GB) and the DINOv3 ViT-L image encoder (1.2 GB). It needs about 10 GB of free graphics memory while it runs.
 
 Enhance needs four Qwen-Image 2.1 files from `Comfy-Org/Qwen-Image-2.1`: the INT8 diffusion model (Turbo, or base plus the Turbo LoRA), `qwen3vl_8b_int8_convrot`, and the VAE. The stage says which file is missing and where to put it.
 

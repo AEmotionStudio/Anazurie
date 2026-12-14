@@ -39,7 +39,7 @@ enum Cmd {
         /// Optional clay render or normal map of the same view.
         #[arg(long)]
         clay_image: Option<PathBuf>,
-        /// Optional rough mesh of your own (GLB, OBJ or PLY); skips VecShape.
+        /// Optional rough mesh of your own (GLB, OBJ or PLY); skips the rough-shape model.
         #[arg(long)]
         coarse_mesh: Option<PathBuf>,
         /// Photo of the object's right side, for the texture.

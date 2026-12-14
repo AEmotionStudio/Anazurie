@@ -1,4 +1,4 @@
-"""Geometry stage: photo -> rough mesh (VecShape or TRELLIS.2) -> detailed mesh (Direct3D-V3 or Hi3D).
+"""Geometry stage: photo -> rough mesh (TRELLIS.2 or VecShape) -> detailed mesh (Direct3D-V3 or Hi3D).
 
 Upstream's infer.py loads VecShape, Qwen-Image and all Direct3D-V3 stages onto
 the GPU together. That does not suit a 12 GB card, so this entry point runs
@@ -11,7 +11,7 @@ STUDIO_GEOMETRY_STEP set.
 
 Hi3D, the optional second detail model, runs as INT8 weights on the project's
 private ComfyUI (the one the texture stage uses), through a vendored node pack
-(scripts/setup-hi3d.sh). TRELLIS.2, the optional second rough-mesh model, runs
+(scripts/setup-hi3d.sh). TRELLIS.2, the default rough-mesh model, runs
 on the same ComfyUI with its built-in nodes (scripts/setup-trellis.sh).
 """
 
@@ -198,8 +198,8 @@ def trellis_frame(path: Path, size: int = 1024):
         rgba = ImageOps.exif_transpose(opened).convert("RGBA")
     alpha = rgba.getchannel("A")
     if alpha.getextrema()[0] == 255:
-        raise SystemExit("geometry: TRELLIS.2 needs the object cut out. Leave the cut-out stage on, "
-                         "or use a photo with a transparent background.")
+        raise SystemExit("geometry: TRELLIS.2 needs the object cut out. Leave the cut-out stage on, use a photo "
+                         "with a transparent background, or set the rough-shape model to VecShape.")
     left, upper, right, lower = alpha.getbbox()
     side = max(right - left, lower - upper)
     left -= (side - (right - left)) // 2
@@ -621,7 +621,7 @@ def orchestrate(stage: Stage) -> None:
                          "or set the detail model back to Direct3D-V3.")
     if "coarse_trellis" in steps and (missing := trellis_missing()):
         raise SystemExit(f"geometry: TRELLIS.2 is not set up ({missing} not found). Run scripts/setup-trellis.sh, "
-                         "or set the rough-shape model back to VecShape.")
+                         "or set the rough-shape model to VecShape.")
     for step in steps:
         stage.require_free_gpu(step)
         env = {**os.environ, STEP_ENV: step}

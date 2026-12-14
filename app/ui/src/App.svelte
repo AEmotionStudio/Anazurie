@@ -54,12 +54,15 @@
   const choices = [
     { key: "bake.mesh", label: "Final" },
     { key: "texture.mesh", label: "Textured" },
+    { key: "retopo.mesh", label: "Low-poly" },
+    { key: "unwrap.mesh", label: "Low-poly UVs" },
     { key: "bridge.mesh", label: "Prepared" },
     { key: "geometry.mesh", label: "Full detail" },
     { key: "geometry.coarse_mesh", label: "Rough" },
     { key: "geometry.coarse_mesh_2", label: "Rough 2" },
     { key: "geometry.coarse_mesh_3", label: "Rough 3" },
     { key: "geometry.coarse_mesh_4", label: "Rough 4" },
+    { key: "unwrap.layout", label: "UV layout" },
     { key: "enhance.reference", label: "Detail reference" },
     { key: "cutout.cutout", label: "Cut-out" },
   ];
@@ -375,6 +378,12 @@
     </div>
     {#if shown?.key === "bake.mesh"}
       <p class="tip">The textured model with a normal map baked from the full-detail mesh. Switch to Clay to see the surface detail without the colours.</p>
+    {/if}
+    {#if shown?.key === "retopo.mesh"}
+      <p class="tip">The low-poly game mesh, not textured yet. Switch to Wireframe to see how its triangles are laid out.</p>
+    {/if}
+    {#if shown?.key === "unwrap.mesh"}
+      <p class="tip">The low-poly mesh with its UV layout, shown with a checker pattern. Where the squares stay square and the same size, a texture will sit on it without stretching. The colours change across the layout, so a sharp change of colour on the model is a seam.</p>
     {/if}
     {#if shown?.key === "cutout.cutout"}
       <p class="tip">Everything is built from this cut-out. If part of the object is missing or background was kept, use a cleaner photo, or one that already has a transparent background.</p>

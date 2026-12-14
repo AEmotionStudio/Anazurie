@@ -1,7 +1,7 @@
 name = "export"
 title = "Export"
 description = "Writes the finished model in other formats: OBJ with separate texture files, FBX, or STL and 3MF for 3D printing."
-order = 5
+order = 10
 command = [".venv/bin/python", "run.py"]
 
 [[inputs]]

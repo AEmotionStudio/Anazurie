@@ -31,6 +31,8 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 - **Enhance** (off by default) first turns the photo into a normal map, and the detail pass follows that instead of the photo. It gives crisper surface detail and adds about a minute. It can change small features such as eyes; look at **Detail reference** to see what it made.
 - **Rough-shape model** (Geometry settings) switches the rough shape from TRELLIS.2 to VecShape. TRELLIS.2, the default, takes about a minute against two, gives a cleaner shape with no tears, and was the better base on the three photos it was tried on. It may turn the object to face its own way rather than the photo's, and it needs the cut-out stage left on (or a photo with a transparent background). VecShape is the model Direct3D-V3 was published with and works without a cut-out.
 - **Detail model** (Geometry settings) switches the detail pass from Direct3D-V3 to Hi3D v1.0. Both build on the same rough shape, so it is a second opinion when the first result is not what you wanted: tick the rough-shape check, or use **Run again from here** on Geometry. Hi3D needs `scripts/setup-hi3d.sh` run once. At the default 1024 it takes about two minutes; at 1536, about five.
+- **Make a low-poly mesh** (Low-poly mesh settings, or the **Game character** preset) rebuilds the prepared mesh as a light game mesh with LATO.2: about 4,000 vertices and 8,000 triangles by default, 5,000 vertices at most, closed and in one piece where the model is. It appears as **Low-poly** above the viewer; use Wireframe to see the layout. Needs `scripts/setup-retopo.sh` run once, takes about a minute and about 6.5 GB of graphics memory.
+- **Low-poly UVs** follows by itself whenever a low-poly mesh was made: it lays the mesh out flat in a few large islands, all at the same texel density, on the CPU in 10 to 30 seconds (up to a minute and a half on some meshes). **Low-poly UVs** above the viewer shows the mesh with a checker pattern, and **UV layout** the islands. The method can be switched to xatlas under Low-poly UVs. The mesh has no texture yet: baking one onto these UVs, a skeleton and animation are the next steps being built.
 - **Optional extras** take your own clay render or normal map, or your own rough mesh (GLB, OBJ or PLY). A rough mesh of your own skips the rough-shape model. They also take photos of the back, sides, top and bottom for the texture; without them the unseen sides are made up from the front photo.
 - **Other formats** (under the viewer, on a finished job) exports OBJ with separate texture files, FBX with the textures embedded, or STL and 3MF for 3D printing. FBX is written by Blender, so Blender must be installed (on the PATH, or as the Flatpak `org.blender.Blender`; set `STUDIO_BLENDER` to use another copy). FBX carries the colour and normal maps but not metallic and roughness; use GLB or OBJ when those matter. The print files come from the full-detail mesh, 100 mm on the longest side, standing upright.
 - **Soft / Side / Front light**, **Picture** and **Turntable** sit above the viewer. Picture downloads the current view as a PNG with a transparent background; Turntable records one full turn as a WebM video.
@@ -53,6 +55,9 @@ scripts/studio.sh rerun <job> --from texture --set texture.seed=7
 scripts/studio.sh run photo.png --set enhance.enabled=true
 scripts/studio.sh run photo.png --clay-image clay.png --coarse-mesh rough.glb
 scripts/studio.sh run photo.png --preset low-poly
+scripts/studio.sh run photo.png --preset game-character          # also make a LATO.2 low-poly mesh
+scripts/studio.sh rerun <job> --from retopo --set retopo.enabled=true --set retopo.vertex_count=5000
+scripts/studio.sh rerun <job> --from unwrap --set unwrap.max_stretch=2.0   # fewer, larger UV islands
 scripts/studio.sh run photo.png --set geometry.detail_model=hi3d   # Hi3D for the detail pass
 scripts/studio.sh run photo.png --set geometry.rough_model=vecshape # VecShape for the rough shape
 scripts/studio.sh stages                              # every stage and setting
@@ -64,7 +69,7 @@ Results land in `jobs/<job>/`: `bake/final.glb` is the finished model, `texture/
 
 ## How it is put together
 
-A job passes through seven stages, one at a time. Each stage is a separate program in its own folder with its own Python environment, so they cannot break each other.
+A job passes through nine stages, one at a time. Each stage is a separate program in its own folder with its own Python environment, so they cannot break each other.
 
 | Stage | Folder | What it does | Typical time |
 |---|---|---|---|
@@ -74,6 +79,8 @@ A job passes through seven stages, one at a time. Each stage is a separate progr
 | Mesh preparation | `stages/bridge` | Weld, reduce to 300k faces, drop loose bits, normalise size | 5–10 s |
 | Texture | `stages/texture` | UV unwrap on the GPU, UltraTex painting, PBR maps | 75–90 s |
 | Detail bake | `stages/bake` | Normal map from the full-detail mesh, on the CPU | about 10 s |
+| Low-poly mesh (optional) | `stages/retopo` | LATO.2 rebuilds the prepared mesh as a game mesh of up to 5,000 vertices | about 1 min |
+| Low-poly UVs | `stages/unwrap` | UV islands for the low-poly mesh: our own seams and flattening, packed into one square; skipped when there is no low-poly mesh | 10–30 s |
 | Export (optional) | `stages/export` | OBJ zip, FBX, STL, 3MF | about 15 s |
 
 Other folders:
@@ -115,7 +122,15 @@ Hi3D is optional and set up separately, after the texture stage:
 scripts/setup-hi3d.sh --drop-source   # about ten minutes, mostly downloading
 ```
 
-It runs on the private ComfyUI described below, through the `Aero-Ex/ComfyUI-Hi3D` node pack, which is kept in `stages/geometry/vendor/comfy_nodes` at a pinned commit. The script downloads the official weights (7.7 GB), turns them into one INT8 file (4.3 GB, under a minute on the graphics card) and, with `--drop-source`, deletes the download. Two image encoders add 3 GB.
+The low-poly mesh stage is optional too, and has its own environment:
+
+```sh
+scripts/setup-retopo.sh   # about 12 GB: PyTorch 2.8 environment, LATO.2 weights (3.6 GB), DINOv2 (1.1 GB)
+```
+
+Nothing is compiled. LATO.2's code and the `sakalond/ComfyUI-LATO2` runners that start it are kept in `stages/retopo/vendor` at pinned commits; the runners replace LATO.2's compiled extensions with plain Python and rebuild its faces into one closed surface. Weights go to `models/lato2`.
+
+Hi3D runs on the private ComfyUI described below, through the `Aero-Ex/ComfyUI-Hi3D` node pack, which is kept in `stages/geometry/vendor/comfy_nodes` at a pinned commit. The script downloads the official weights (7.7 GB), turns them into one INT8 file (4.3 GB, under a minute on the graphics card) and, with `--drop-source`, deletes the download. Two image encoders add 3 GB.
 
 TRELLIS.2 runs on the same private ComfyUI with ComfyUI's own nodes, so `scripts/setup-trellis.sh` only fetches weights: the INT8 model (5.3 GB), its shape decoder (1.1 GB) and the DINOv3 ViT-L image encoder (1.2 GB). It needs about 10 GB of free graphics memory while it runs.
 
@@ -140,4 +155,4 @@ Each stage's full output is in `jobs/<job>/logs/<stage>.log`.
 
 ## Licences
 
-The models have their own terms; check them before commercial use. In particular DINOv3 is under Meta's DINOv3 License, and Qwen-Image 2.1 Turbo is released for non-commercial use. TRELLIS.2 is under the MIT licence, and its image encoder is DINOv3. Hi3D is under the Hi3D Open License Agreement 1.0: commercial use is allowed, a commercial product built on it must show "Powered by Hi3D 1.0", and above 200,000 monthly users or USD 1,000,000 monthly revenue a separate licence is needed.
+The models have their own terms; check them before commercial use. In particular DINOv3 is under Meta's DINOv3 License, and Qwen-Image 2.1 Turbo is released for non-commercial use. TRELLIS.2 is under the MIT licence, and its image encoder is DINOv3. Hi3D is under the Hi3D Open License Agreement 1.0: commercial use is allowed, a commercial product built on it must show "Powered by Hi3D 1.0", and above 200,000 monthly users or USD 1,000,000 monthly revenue a separate licence is needed. LATO.2's code and weights are under the MIT licence; the ComfyUI-LATO2 runners the low-poly stage starts are under GPL-3.0, and DINOv2 is under Apache-2.0.

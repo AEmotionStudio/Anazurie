@@ -1,0 +1,569 @@
+# Model catalogue: image → animated character pipeline
+
+Researched 2026-12-14. A reference list of models and tools for extending 3DStudio from "photo → textured model" to "photo → rigged, animated, game-ready character".
+
+## 1. How to read this
+
+**Ranking rule.** Every category is ranked by quality first. Licence does not disqualify anything: 3DStudio never ships weights. Users press a download button, accept each model's terms and choose for themselves. Each category gives a **Best pick** (quality only) and a **Best open pick** (an alternate with open code and weights).
+
+**Licence classes**
+
+| Class | Meaning |
+|---|---|
+| Open | Permissive or copyleft code and weights (MIT, Apache, BSD, GPL) |
+| Open+ | Open with conditions: branding, user-count or revenue thresholds, use restrictions |
+| NC | Non-commercial or research-only |
+| Territory | Licence excludes some regions (typically the EU, UK and South Korea) |
+| Unstated | No licence stated, or not released |
+
+**Verification marks.** **V** = licence read at the primary source (LICENSE file, repo, model card) during this research. **S** = second-hand (search summary, third-party README, recall). Unmarked licence cells should be treated as S.
+
+**Caveats that apply to the whole document**
+
+- Nothing here was run on this machine. Every memory, speed and size figure is a claim from a paper, README or community port.
+- The target machine is Linux, RTX 4070 12 GB, 32 GB RAM. "Fits 12 GB" means a source claims it; none was measured on a 4070.
+- This is not legal advice.
+- Anything we train, fine-tune or quantise ourselves and then host inherits its base model's terms. That affects what we can distribute, so it is noted per entry where relevant.
+
+**Standing project rules**
+
+- A model that is too big: make our own int8 (or similar) build.
+- A troublesome dependency: swap it, or write our own.
+- Missing pieces are scaffolding for us to write.
+
+---
+
+## 2. Lessons from the PixelArtistry video
+
+Source: "I Let Claude Build a Game-Ready Character on 8GB VRAM" (PixelArtistry, 2026-12-14), its [stack page](https://pixel-artistry.com/ClaudeGameCharacter) and [write-up](https://pixel-artistry.com/blog/local-character-pipeline/). Despite the title, it was run on an RTX 5080 with 16 GB and not tested on smaller cards; the 4K texture pass used about 15 GB.
+
+| Stage | Tool | Result | What went wrong |
+|---|---|---|---|
+| Concept | Qwen Image 2.1 | 3 variants | — |
+| Turnaround | Qwen Image Edit 2511 + multiple-angles LoRA | Front, side, back, three-quarter | — |
+| Geometry | VecShape → Direct3D-V3 at 1536 | 19.8M triangles | — |
+| Cleanup | Mesh reconstruct → WTiVo watertight → LODTailor trim | 300k triangles, 0 holes, 0 non-manifold edges, 15 min | Trimming the raw mesh directly "left only shreds"; it must be reconstructed and made watertight first |
+| Retopology | LATO.2 Mesh2Mesh | 4,279 vertices / 8,557 triangles, inference 44–71 s | Triangles only; 9 holes and 11 floating islands to repair; no edge loops at joints. Quad Remesher errored; QRemeshify could not reach the target count with the shape intact |
+| Bend test | Blender, bone-heat weights | Volume change LATO.2 −10.2 %, QuadriFlow −12.2 % | Both crease at joints |
+| UVs | Own Blender chart script | 56 islands, 51.2 % coverage, even density | Smart UV Project gave about 1,000 islands at under 30 % coverage |
+| Texture | UltraTex + FLUX.2 klein base 9B (Q4 GGUF), 10 views at 1024 | First try, about 7.5 min | Albedo only in his setup; flat roughness of 0.75 |
+| Bake | LODTailor BakeForger (colour, normal) + Cycles (AO), 2K | 15 s per bake, no visible seams | Four attempts; its AO came out black; loader needed a textured material and a flipped texture |
+| Rig | SkinTokens (Aero-Ex port) | 28 bones, Mixamo names, 105 s | One finger chain per hand; some weights fixed by hand |
+| Animation | HY-Motion vs Kimodo vs hand-written keyframes | HY-Motion looked best | HY-Motion feet slide and need retargeting; Kimodo erratic; walks had to be cut and crossfaded to loop |
+| Detail trick | Head regenerated alone from a close-up, then swapped in | Much sharper face | Head came out slightly tilted |
+| Export | Blender glTF | One GLB, 7 clips, clean Godot import | — |
+
+Takeaways for us: the head-as-its-own-part trick is cheap and effective; UVs and loop closing need our own code; the rig needs finger and weight post-processing; an order of "watertight, then reduce" matters.
+
+---
+
+## 3. Concept and turnaround images
+
+**Best pick:** Qwen-Image 2.1 for concepts, Qwen-Image-Edit-2511 for turnarounds. **Best open pick:** Qwen-Image-Edit-2511 + FLUX.2 klein 4B.
+
+| Model | What it does | Code / weights | Class | Size and memory | Notes |
+|---|---|---|---|---|---|
+| [Qwen-Image 2.1](https://huggingface.co/Qwen/Qwen-Image-2.1) | Text/image → image, native RGBA, up to 10 references | Qwen Research License | NC (V, tag) | 7B | Already used by our enhance stage |
+| [Qwen-Image-Edit-2511](https://huggingface.co/Qwen/Qwen-Image-Edit-2511) | Editing, novel views, character consistency | Apache-2.0 | Open (V) | 20B; needs fp8/GGUF and offload on 12 GB | Best open editor; T-pose/A-pose conversion |
+| [FLUX.2 klein 9B / base 9B](https://huggingface.co/black-forest-labs/FLUX.2-klein-base-9B) | Image generation; UltraTex backbone | FLUX Non-Commercial | NC (V) | 9B, ~29 GB native; Q4 GGUF used in the video | Commercial use needs a paid BFL licence |
+| [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) | Smaller sibling | Apache-2.0 | Open (V) | 4B, ~13 GB native; fp8 fits 12 GB | UltraTex LoRAs are 9B-only today |
+| [Z-Image / Turbo](https://github.com/Tongyi-MAI/Z-Image) | Text → image | Apache-2.0 | Open (V) | 6B | Edit variant not released yet |
+| [fal Multiple-Angles LoRA](https://huggingface.co/fal/Qwen-Image-Edit-2511-Multiple-Angles-LoRA) | Camera orbit views from one image | Apache-2.0 | Open (S) | LoRA | The turnaround method used in the video |
+| [Turnaround-sheet LoRA](https://huggingface.co/tarn59/character_turnaround_sheet_qwen_edit_2511) | Character sheet in one image | not checked | Unstated | LoRA | Author reports characters about 20 % too narrow |
+| [AnyPose LoRA](https://huggingface.co/lilylilith/AnyPose) | Pose transfer from a reference | not checked | Unstated | LoRA | Use with an A-pose reference to canonicalise pose |
+| [MV-Adapter](https://github.com/huanngzh/MV-Adapter) | Image → multi-view (SDXL) | Apache-2.0 code | Open (V) | ~14 GB; SD2.1 variant under 10 GB | Lower fidelity than 2511 edits |
+
+No dedicated T-pose LoRA was found; 2511 + AnyPose is the route.
+
+---
+
+## 4. Image → 3D geometry
+
+**Best pick:** TRELLIS.2 rough shape → Direct3D-V3 detail (our current default), with Pixal3D multi-view worth adding. **Best open pick:** the same.
+
+| Model | Role | Code / weights | Class | Size and memory (claimed) | Notes |
+|---|---|---|---|---|---|
+| [TRELLIS.2-4B](https://github.com/microsoft/TRELLIS.2) | Rough shape, native PBR | MIT / MIT | Open (V) | 4B; 24 GB official; GGUF Q4–Q8 claimed 6–8 GB | In 3DStudio. Deps include nvdiffrast, CuMesh, flash-attn, DINOv3 |
+| [Direct3D-V3 / 1.1](https://github.com/DreamTechAI/Direct3D-V3) | Detail refiner, up to 1536 | MIT / MIT | Open (V) | 3.04 GB per stage bf16; int8 1.58 GB; ~5–6 GB peak claimed | In 3DStudio. Best open detail. [int8 build](https://huggingface.co/MostAadTech/Direct3D-V3-int8) |
+| [Hi3D v1.0](https://github.com/hi3d-official/Hi3Dv1.0) | Detail refiner (ex-Sparc3D) | Hi3D Open License 1.0 | Open+ (V) | ~3.7 GB per transformer; fp8 ~2 GB | In 3DStudio. Needs "Powered by Hi3D 1.0" branding; 200k MAU / USD 1M monthly revenue threshold |
+| [VecShape](https://github.com/DreamTechAI/VecShape) | Rough shape | MIT, with two files under Tencent FlashVDM licence | Territory in part (V, NOTICE) | not stated | In 3DStudio. `decoder.py` region attention and `mesh.py` grid evaluation carry the Tencent terms; rewriting those two would make it fully open |
+| [Pixal3D](https://github.com/TencentARC/Pixal3D) | Pixel-aligned shape, multi-view mode | MIT code; weights unstated | Open / Unstated (V code) | low-memory mode at 1024 | **Add:** best likeness to the input; feed it the turnaround views to fix invented backs |
+| [Hunyuan3D 2.1](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1) | Shape + PBR paint | Tencent community licence | Territory (V) | 10 GB shape, 29 GB with paint | Excludes EU, UK, South Korea; 1M MAU |
+| [UltraShape 1.0](https://huggingface.co/infinith/UltraShape) | Refiner | Apache tag; fine-tune of Hunyuan3D 2.1 | Territory likely | 7.4 GB | Superseded by Direct3D-V3 and Hi3D |
+| [TripoSG](https://github.com/VAST-AI-Research/TripoSG) | Light generator | MIT code; weights unstated | Open (V code) | 1.5B; 8 GB+ | Mid quality, light fallback |
+| [Step1X-3D](https://github.com/stepfun-ai/Step1X-3D) | Generator | Apache-2.0 | Open (V) | 27–29 GB | Too heavy, weaker |
+| [Direct3D-S2](https://github.com/DreamTechAI/Direct3D-S2) | Older refiner | MIT | Open (V) | 10 GB at 512 | Superseded by V3 |
+| [AniGen](https://github.com/VAST-AI-Research/AniGen) | Image → already-rigged mesh | MIT / MIT | Open (V weights) | ~23 GB; 18 GB+ | Does not fit 12 GB without our own quantised build; produces fingers |
+| Hunyuan3D 2.5 / 3.x, Sparc3D | — | not released | Unstated | — | Hosted only / empty repo |
+
+Not checked: TripoSF, CraftsMan3D, LATTICE.
+
+---
+
+## 5. Character-specific generation and parts
+
+**Best pick:** A-pose canonicalisation in 2D, then the separate-part technique (head, hands, weapon generated alone and merged). **Best open pick:** the same, with PartCrafter/HoloPart.
+
+| Model | What it does | Code / weights | Class | Notes |
+|---|---|---|---|---|
+| 2511 + AnyPose (section 3) | Put the concept into A-pose before 3D | Apache / unchecked | Open | Cleaner limbs, easier rigging |
+| Separate-head technique (video) | Crop and upscale a part, generate it alone, swap in | — | — | Head went from ~220 px to 1408 px of input; our own stage logic |
+| [PixelArtistry Split-Character](https://github.com/pixelartistry/PixelArtistry-Split-Character) | Workflow for the above | not checked | Unstated | Reference for the method |
+| [StdGEN](https://github.com/hyz317/StdGEN) | A-pose canonicaliser; separate body, clothes, hair layers | Apache code; research-only weights | NC (V) | Anime-trained, full body only. The only released layered model |
+| [Hunyuan3D-Part](https://github.com/Tencent-Hunyuan/Hunyuan3D-Part) (P3-SAM, X-Part) | Part segmentation and part generation | Tencent; licence name unconfirmed | Territory likely | Strongest segmenter by Tencent's claim |
+| [PartField](https://github.com/nv-tlabs/PartField) | Part hierarchy from a feature field | NVIDIA non-commercial | NC (V) | Also a dependency of PartUV |
+| [PartCrafter](https://github.com/wgsxm/PartCrafter) | Image → multi-part meshes | MIT code; weights unstated | Open (V code) | 8 GB+ |
+| [HoloPart](https://github.com/VAST-AI-Research/HoloPart) | Completes hidden surfaces of parts | MIT code; weights unstated | Open (V code) | Useful after cutting a head or weapon off |
+| [OmniPart](https://github.com/HKU-MMLab/OmniPart) | Part generation from a 2D mask | MIT code | Open (V code) | Acknowledges PartField |
+| [PartPacker](https://huggingface.co/nvidia/PartPacker) | Part-level generation | NVIDIA non-commercial | NC (V) | — |
+| [CharacterGen](https://github.com/zjp-shadow/CharacterGen) | A-pose anime characters | Apache code | Open (V code) | Dated |
+
+Not checked: SAMPart3D, BANG, AutoPartGen, Make-A-Character, DrawingSpinUp. StdGEN++ and SeparateGen have no public code.
+
+---
+
+## 6. Texturing and materials
+
+**Decision (2026-12-14): UltraTex is the texturing model for this pipeline.** It looks better than TRELLIS.2's own PBR, which is listed below for reference only and is not a fallback we plan around. The open alternate, if ever wanted, is UltraTex itself with LoRAs retrained on klein 4B (own project).
+
+For the low-poly character, UltraTex paints the 300k mesh as today and the result is baked down to the game mesh (section 10), as the video did.
+
+| Model | What it does | Code / weights | Class | Memory and speed (claimed) | Notes |
+|---|---|---|---|---|---|
+| [UltraTex](https://github.com/yiboz2001/UltraTex) | Multi-view texture painting; albedo and metallic-roughness LoRAs | MIT code; weights unstated; backbone NC | NC via backbone (V) | fp8 on a 16 GB card: ~2.3 min at 1024, ~9.6 min at 2048. Video: 4K pass ~15 GB, 21 min | In 3DStudio. Best open-source quality. A klein 4B config and training scripts exist (S) |
+| [ComfyUI-UltraTex](https://github.com/visualbruno/ComfyUI-UltraTex), [Mstafa-awad nodes](https://github.com/Mstafa-awad/UltraTex-ComfyUI-nodes) | Node packs | — | — | — | Unseen texels filled by harmonic fill, no generative inpainting |
+| Hunyuan3D-Paint 2.1 / [MaterialMVP](https://github.com/ZebinHe/MaterialMVP) | PBR texture painting | no LICENSE in repo; Tencent weights | Territory likely | 29 GB with shape | Strong PBR alternative |
+| TRELLIS.2 native PBR | Material from the shape run | MIT | Open (V) | included | Lower resolution |
+| [MV-Adapter texturing](https://github.com/huanngzh/MV-Adapter) | SDXL projection texturing | Apache-2.0 | Open (V) | SD2.1 variant under 10 GB | No PBR |
+| [Marigold IID Appearance](https://huggingface.co/prs-eth/marigold-iid-appearance-v1-1) | Albedo, roughness, metallic per view | OpenRAIL++-M | Open+ (V, tag) | 0.9B | Delighting and material maps for albedo-only results |
+| [StableGen](https://github.com/sakalond/StableGen) | Blender projection texturing with masked edits | GPL-3.0 | Open (V) | — | Good for repairing unseen regions |
+| RGB↔X | Intrinsic decomposition | Adobe Research License | NC (S) | — | — |
+| Lotus v1 normal | Image → normal map | reported Apache | Open (S) | — | Possible open replacement for Qwen 2.1 in our enhance stage |
+
+Not checked: NaTex (release unconfirmed), Material Anything, TEXGen, UniTEX, RomanTex, Paint3D, StableMaterial. A second, unrelated "UltraTex" paper tied to Meshy has no released code.
+
+**Cut-out note.** RMBG-2.0 is CC BY-NC (V); BiRefNet is MIT (S).
+
+---
+
+## 7. Mesh cleanup
+
+**Best pick / best open pick:** our bridge stage plus CuMesh; the watertight chain from the video as reference.
+
+| Tool | What it does | Licence | Class |
+|---|---|---|---|
+| [CuMesh](https://github.com/JeffreyXiang/CuMesh) | GPU remesh, decimation, hole fill, xatlas UV | MIT | Open (V) |
+| [Mesh-Quad-Reconstruct](https://github.com/Mstafa-awad/ComfyUI-Mesh-Quad-Reconstruct) | Rebuild raw mesh as one surface | MIT | Open (S) |
+| [WTiVo](https://github.com/Mstafa-awad/WTiVo-WatertightVoxel-ComfyuiNode) | Voxel watertighting | GPL-3.0+ | Open (S) |
+| [LODTailor Mesh Trimmer](https://github.com/Mstafa-awad/LODTailor-The-Mesh-Trimmer-ComfyuiNode) | Reduction to a target count | GPL-3.0+ | Open (S) |
+| fTetWild | Robust tetrahedral cleanup | MPL-2.0 | Open (S) |
+| PyMeshFix | Hole and self-intersection repair | GPL-3.0 | Open (S) |
+| trimesh, Open3D, pyfqmr, fast-simplification, meshoptimizer | Utilities and decimators | MIT | Open |
+| PyMeshLab | MeshLab filters | GPL-3.0 | Open (V) |
+
+Rule from the video: reconstruct and make watertight **before** reducing.
+
+---
+
+## 8. Retopology
+
+**Best pick: LATO.2.** It is the only option with evidence behind it on a real AI-generated character. In the video's side-by-side it kept the head, hands and armour silhouette at ~8.5k triangles where QuadriFlow lost them, and in the 90° bend test it lost less volume (−10.2 % against QuadriFlow's −12.2 %). Quad Remesher errored and QRemeshify could not reach the target count. AutoRemesher was "okay-ish" and was not bend-tested.
+
+**Alternates to test against it on our own characters:** AutoRemesher 1.2 and QuadWild-BiMDF (quads), QuadriFlow (fallback). The usual argument for quads is cleaner deformation and easier hand editing, but nothing measured here shows them beating LATO.2, so they are candidates, not the default. All of these are open.
+
+No tool, neural or classical, places edge loops at joints automatically ("neither has real edge loops at the joints" — video notes). That is a piece for us to build (see "own work" below).
+
+### Neural
+
+| Model | Output | Code / weights | Class | Size and memory (claimed) | Notes |
+|---|---|---|---|---|---|
+| [LATO.2](https://github.com/LoHhhha/LATO.2) ([weights](https://huggingface.co/0x4c48/LATO.2), [paper](https://arxiv.org/abs/2607.10623)) | Triangles; 200–5,000 vertices (~10k triangles); no UVs. Mesh2Mesh mode re-topologises an existing mesh | MIT / MIT | Open (V) | 3.58 GB weights. **Measured here (RTX 4070, 2026-12-14): 44–67 s, 5.9–6.4 GB of graphics memory added, 3.4 GB RAM**, at 2,000–5,000 vertices | Top of its paper's table against LATO, MeshRipple, DeepMesh, BPT, FastMesh, MeshAnything V2 (authors' own test). Folded edges on thin parts; holes and islands to repair. **Built as the `retopo` stage**, through the ComfyUI-LATO2 runners with the v1.0+rl weights; no nvdiffrast needed (CPU renderer). Results in `docs/build-plan.md` |
+| [ComfyUI-LATO2](https://github.com/sakalond/ComfyUI-LATO2) | Adds hole fill and orientation | GPL-3.0 | Open (S) | ~7 GB peak | Replaces nvdiffrast with a stand-in |
+| [DeepMesh](https://github.com/zhaorw02/DeepMesh) | Triangles; only the 0.5B model released | Apache / MIT | Open (V) | tested on A100/A6000 | 12 GB fit unknown |
+| [TreeMeshGPT](https://github.com/sail-sg/TreeMeshGPT) | Triangles; 5.5k or 11k faces | MIT | Open (V) | not stated | Many small triangles |
+| [MeshAnything V2](https://github.com/buaacyw/MeshAnythingV2) | Triangles; ~1.6k faces | S-Lab 1.0 | NC (V) | — | Low face cap |
+| [FastMesh](https://github.com/jhkim0759/FastMesh) | Triangles; 1k and 4k vertex variants | S-Lab 1.0 | NC (V) | — | — |
+| [BPT](https://github.com/Tencent-Hunyuan/bpt) | Triangles; ~8k faces | Tencent Hunyuan community | Territory (V) | — | — |
+| [MeshRipple](https://github.com/MayMhappy/MeshRipple) | 10k or 20k faces | no licence file | Unstated (V) | — | — |
+| [QuadLoom](https://github.com/AidenZhao/QuadLoom) | ≥97 % quads, plans loops at eyes, mouth, joints | MIT | Open (S) | minutes to hours | An agent driving Blender, not a local model. Reference for loop planning |
+| QuadGPT, Hunyuan3D-PolyGen, Meshtron, QuadLink, Q-MAGIC | Quads | not released | Unstated | — | Watch list |
+
+### Classical
+
+| Tool | Output | Licence | Class | Notes |
+|---|---|---|---|---|
+| [QuadWild-BiMDF](https://github.com/cgg-bern/quadwild-bimdf) | Feature-line-aligned quads; best edge flow | GPL-3.0 | Open (V) | Linux binaries; Gurobi optional; slow above ~100k triangles; needs tuning |
+| [AutoRemesher 1.2](https://github.com/huxingyi/autoremesher) | Quad-dominant; `--target-quads` | MIT | Open (V) | Headless CLI, Linux AppImage, active (Dec 2026). "Okay-ish" in the video |
+| [QuadriFlow](https://github.com/hjwdzh/QuadriFlow) | Pure quads | BSD-style | Open (V) | Also Blender's built-in remesh. Robust, weak feature alignment; lost shape and head detail at 8k in the video |
+| [QRemeshify](https://github.com/ksami/QRemeshify) | QuadWild as a Blender add-on, with symmetry | GPL-3.0 | Open (V) | Could not hit the target count in the video |
+| [Instant Meshes](https://github.com/wjakob/instant-meshes) | Quad-dominant, many singularities | BSD-3 | Open (S) | Last commit 2022 |
+
+**Own work.**
+- A repair pass after LATO.2: close holes, drop floating islands, fix non-manifold edges and folded faces (the video needed this).
+- A bend test of our own, like the video's (bend shoulder, elbow, knee 90°, measure volume change), so retopology methods are compared by numbers on each character.
+- Joint loops: take joint positions from a proxy rig and add edge rings at shoulders, elbows, knees, wrists and neck, either by cutting them into the LATO.2 result or by passing them as feature edges to a quad mesher. Untested idea.
+
+---
+
+## 9. UV unwrapping
+
+**Best pick:** our own chart script with a minimum-stretch unwrap, inside 3DStudio. **Built as the `unwrap` stage (2026-12-14):** seams from facing direction, islands joined while they still flatten within a stretch limit, LSCM then as-rigid-as-possible flattening, and our own packer. On the lion and frog at 4,000 vertices it gave 66 and 178 islands against xatlas's 209 and 260, with every island at the same texel density and none mirrored; figures in `docs/build-plan.md`. Seams along the symmetry plane and limb rings are not built yet; limb rings need the skeleton. xatlas (already in the bridge stage) stays as the never-fails fallback and as a setting. Its packing of ready-made islands was tried and dropped: it scaled the two axes differently and mirrored islands. Blender is not needed here.
+
+| Tool | Licence | Class | Notes |
+|---|---|---|---|
+| [xatlas](https://github.com/jpcy/xatlas) | MIT | Open (V) | Robust; many small islands; no sense of artist seams |
+| Blender unwrap (angle-based, minimum-stretch) + pack | GPL | Open | Best when seams are supplied. Seams from the symmetry plane, limb rings and inner limbs give few large islands |
+| [SeamFlow](https://meshy-dev.github.io/seamflow/) (Meshy) | none stated | Unstated (V) | Neural seam prediction; inference code and weights exist |
+| [PartUV](https://github.com/EricWang12/PartUV) | Apache code; needs PartField | NC via dependency (V) | Part-aware charts; best packing needs paid UVPackmaster |
+| [UVAtlas](https://github.com/microsoft/UVAtlas) | MIT | Open (V) | Solid charting, Windows-centric |
+| [OptCuts](https://github.com/liminchen/OptCuts) | MIT | Open (V) | Joint seam and distortion optimisation; slow |
+| ComfyUI UnwrapMesh | GPL-3.0 | Open (S) | GPU charting; our texture stage uses it |
+
+ArtUV, SeamGPT and Hunyuan UV are not released. The video's 56-island chart script (faces grouped by facing direction, seams on chart borders, minimum-stretch unwrap) is the pattern to copy.
+
+---
+
+## 10. Baking high → low
+
+**Best pick: our own baker inside 3DStudio, no Blender.** Decision 2026-12-14: baking should not leave 3DStudio.
+
+`stages/bake/run.py` already has most of the parts: a UV rasteriser (`rasterise`), tangent maths (`tangents`), smooth normals and a GLB writer, all numpy/scipy on the CPU. Today it finds the nearest high-poly vertex with a KD-tree. For high → low baking it needs:
+
+- **Ray casting instead of nearest vertex.** For each texel of the low-poly UV map, cast a ray along the interpolated normal, inward and outward, to the high-poly mesh; take the nearest hit within a cage distance measured from the two meshes. Options for the ray caster: Open3D `RaycastingScene` (MIT, Embree, CPU), trimesh with embreex, or our own BVH in torch on the GPU.
+- **More maps from the same hits.** Normal (high-poly normal into the low-poly tangent frame); base colour, metallic and roughness by sampling the high-poly's UltraTex textures at the hit point; AO by casting a hemisphere of rays from each hit; optionally curvature and thickness.
+- **Edge padding** (dilation) past island borders, which the stage already does with `scipy.ndimage`.
+
+None of this needs a differentiable rasteriser, so nvdiffrast is not involved. The ray-caster choice and speed at 2K–4K are untested.
+
+| Tool | Maps | Licence | Class | Notes |
+|---|---|---|---|---|
+| Own ray-cast baker (extend `stages/bake`) | Normal, colour, metallic, roughness, AO | ours | — | See above |
+| Blender Cycles bake (headless) | Normal, colour, AO, roughness, emission; metallic via emission | GPL | Open | Reference only. Cages, GPU |
+| ComfyUI built-in bakers | Normal, AO, texture from views/voxels | GPL-3.0 | Open (S) | Pure torch rasteriser and BVH, no nvdiffrast |
+| [LODTailor Bake Forger](https://github.com/Mstafa-awad/LODTailor-Bake-Forger) v1.2 | Colour, normal, roughness, metallic, emission, AO | GPL-3.0+ | Open (S) | A wrapper around background Blender; AO was black in the video |
+| 3DStudio `stages/bake/run.py` (today) | Tangent-space normal | ours | — | CPU, KD-tree nearest vertex |
+
+### Where else Blender appears, and what replaces it
+
+| Step | Blender-free route | Status |
+|---|---|---|
+| UV unwrap | Own chart script + xatlas | xatlas already in bridge |
+| Bake | Own ray-cast baker | To build |
+| Rig | SkinTokens Blender-free ports (pure Python GLB I/O) | Exists (claimed) |
+| Weight clean-up, bend test | numpy on the GLB skin data | To build |
+| Retargeting, foot lock, looping | Own Python on joint transforms | To build |
+| GLB export with skin and clips | Extend our GLB writer (`stages/glblib.py`) | To build |
+| FBX export | **Only step with no easy replacement.** `stages/export/blender_fbx.py` uses Blender today. Candidates to check: Assimp's FBX exporter, or keep Blender as an optional extra for FBX only | To investigate |
+
+GLB covers Godot, Unreal and Unity imports, so the main pipeline can be Blender-free with FBX as an optional extra.
+
+---
+
+## 11. Rasteriser and dependency notes
+
+| Dependency | Licence | Class | Note |
+|---|---|---|---|
+| [nvdiffrast](https://github.com/NVlabs/nvdiffrast) 0.4.0 | NVIDIA Source Code (1-Way Commercial) | NC (V) | Still non-commercial; the "relicensed to Apache" rumour is false upstream. Used by TRELLIS.2 and many others |
+| [DRTK](https://github.com/facebookresearch/DRTK) (Meta) | MIT | Open (V) | Closest open drop-in for rasterise/interpolate |
+| PyTorch3D, Mitsuba 3 / Dr.Jit | BSD-3 | Open (S) | Heavier |
+| [Kaolin](https://github.com/NVIDIAGameWorks/kaolin) | Apache-2.0 | Open (V) | — |
+| Own torch UV rasteriser + BVH | ours | — | Proven feasible by ComfyUI's bakers |
+| PartField, diso | NVIDIA NC, CC BY-NC | NC (V) | — |
+| CuMesh, spconv, FlexiCubes, xatlas, libigl | MIT / Apache / MPL | Open (V, libigl S) | — |
+| PyMeshLab, QuadWild, ComfyUI, Blender/bpy, CGAL | GPL | Open | Copyleft; fine for an open-source product |
+| flash-attn | BSD | Open (S) | Painful builds; several ports remove it |
+| fbxsdkpy | Autodesk FBX SDK | Unstated | Needed by some motion ports; Blender's FBX exporter avoids it |
+| SMPL / SMPL-H / SMPL-X, MANO | research-only body models | NC (S) | Behind many motion and capture models |
+
+3DStudio's own stages currently use none of nvdiffrast, pytorch3d, pymeshlab or cumesh directly (vendored model code not searched).
+
+---
+
+## 12. Rigging and skinning
+
+**Best pick / best open pick:** SkinTokens (TokenRig). **Fallback:** UniRig.
+
+| Model | What it does | Code / weights | Class | Size, memory, speed (claimed) | Output | Notes |
+|---|---|---|---|---|---|---|
+| [SkinTokens / TokenRig](https://github.com/VAST-AI-Research/SkinTokens) ([paper](https://arxiv.org/abs/2602.04805)) | One autoregressive model emits skeleton and skin weights | MIT / MIT | Open (V) | 1.62 GB; official 14 GB+, ports claim 4–6 GB; ~15 s | GLB; can skin an existing skeleton | Humanoids and creatures. Fails on thin or looped geometry; seed-dependent |
+| [Aero-Ex/ComfyUI-SkinTokens](https://github.com/Aero-Ex/ComfyUI-SkinTokens) | Port used in the video | MIT | Open (S) | bf16 1.09 GB, **int8 0.70 GB** | Naming presets: Mixamo, UE5 (adds root), VRoid | Claims no Blender or flash-attn |
+| [ComfyUI-SkinTokens-NoBlender](https://github.com/stevelittlefish/ComfyUI-SkinTokens-NoBlender) | Pure Python I/O port | MIT | Open (S) | — | GLB, top-4 influences | Cleanest dependencies |
+| [skin-tokens.cpp](https://github.com/localai-org/skin-tokens.cpp) + [GGUF](https://huggingface.co/LocalAI-io/SkinTokens-GGUF) | C++ runtime, CPU or Vulkan | Apache / MIT | Open (S) | F16 ~1.25 GB | Has SOMA → Mixamo-52 retarget | No Q8/Q4 yet |
+| [UniRig](https://github.com/VAST-AI-Research/UniRig) | Skeleton model + separate skin model | MIT / MIT | Open (V) | 8 GB+; ~5 s | FBX/GLB, reads VRM | Skeleton can be repaired before skinning. Deps: spconv, flash-attn |
+| [Puppeteer](https://github.com/Seed3D/Puppeteer) | Rig + skin (+ animation) | Apache / Apache | Open (V weights) | ~34 s | FBX via Blender | pytorch3d, flash-attn |
+| [Make-It-Animatable](https://github.com/jasongzy/Make-It-Animatable) | Humanoid rig in under 1 s, any pose | MIT / Apache | Open (V) | not stated | Mixamo-compatible, optional fingers | Humanoid only; trained on Mixamo data |
+| [RigAnything](https://github.com/Isabella98Liu/RigAnything) | Template-free rigging | Adobe Research License | NC (V) | — | GLB | — |
+| [MagicArticulate](https://github.com/Seed3D/MagicArticulate) | Skeleton only | Apache | Open (V weights) | 4.6 GB | — | Superseded by Puppeteer |
+| [Anymate](https://github.com/yfde/Anymate) | Rig + skin baseline | HF card Apache | Open (V card) | — | — | Weaker |
+| [RigNet](https://github.com/zhan-xu/RigNet) | 2020 baseline | GPL-3.0 | Open | — | — | Obsolete |
+
+**Benchmark (SkinTokens paper, authors' numbers; lower is better)**
+
+| Method | Skeleton error (ModelsResource / Articulation-XL 2.0) | Skin error | Motion error |
+|---|---|---|---|
+| RigNet | 3.901 / 7.376 | 0.0573 / 0.0431 | 0.0789 / 0.0915 |
+| Puppeteer | 3.841 / 3.033 | 0.0321 / 0.0278 | 0.0279 / 0.0314 |
+| UniRig | 3.390 / 3.115 | 0.0381 / 0.0297 | 0.0312 / 0.0419 |
+| TokenRig | **2.893 / 2.485** | **0.0169 / 0.0174** | **0.0166 / 0.0214** |
+
+TokenRig's training set includes ModelsResource and VRoid, so the comparison is not fully controlled.
+
+**Post-processing a top pipeline should add (own work)**
+
+- Rig a welded, reduced proxy, then move weights to the final mesh with [Robust Skin Weights Transfer](https://github.com/rin-23/RobustSkinWeightsTransferCode) (MIT).
+- Normalise, prune below ~0.01, cap at 4 influences (8 for hero assets), smooth, mirror on symmetric meshes, bind armour plates and props rigidly to one bone.
+- Run several seeds and score them; drive a range-of-motion clip and flag stretched triangles or stray weight islands; re-seed or fall back to UniRig.
+- Standardise: Mixamo or UE5 names, root bone, bone roll, rest pose.
+- Classical weight solvers as last resort: Blender bone heat, [Surface Heat Diffuse Skinning](https://github.com/meshonline/Surface-Heat-Diffuse-Skinning) (MIT, S).
+
+**Fingers and face — open gap.** SkinTokens' VRoid/Mixamo layouts can emit fingers but the video got one chain per hand. [QtMeshEditor](https://github.com/fernandotonon/QtMeshEditor) has a headless `facerig` that fits an ARKit-52 template (MIT, quality unverified); [CaptureForge](https://github.com/H0wZy/captureforge) places a 26-bone face rig from MediaPipe landmarks (GPL-3.0). No open tool separates teeth and eyes automatically; solve that at generation time with the separate-part technique.
+
+---
+
+## 13. Animation
+
+### Text → motion
+
+**Best pick:** HY-Motion 1.0 (looked best in the video). **Best open pick:** Kimodo-SOMA-RP.
+
+| Model | Code / weights | Class | Size and memory (claimed) | Output | Notes |
+|---|---|---|---|---|---|
+| [HY-Motion 1.0 / Lite](https://github.com/Tencent-Hunyuan/HY-Motion-1.0) | Tencent HY-Motion Community Licence | Territory (V) | 1.0B / 0.46B; official 26 / 24 GB | SMPL-H, FBX | Excludes EU, UK, South Korea; 1M MAU. Feet slide; no loops; humanoid only |
+| HY-Motion ports: [jtydhr88](https://github.com/jtydhr88/ComfyUI-HY-Motion1), [Aero-Ex](https://github.com/Aero-Ex/ComfyUI-HyMotion) | inherit Tencent terms | Territory | DiT ~8 GB (Lite ~4 GB); Qwen3-8B GGUF Q4 ~5 GB or on CPU | FBX, GLB; Mixamo/UE5/UniRig retarget | Fits 12 GB by claim. Needs fbxsdkpy |
+| [Kimodo-SOMA-RP v1.2](https://github.com/nv-tlabs/kimodo) | Apache / NVIDIA Open Model | Open+ (V) | 282M; ~17 GB all-GPU, under 3 GB with the text encoder on CPU; NF4 encoder ~5.4 GB | SOMA 77-joint, BVH; 30 fps; 10 s max | Keyframe, end-effector and path constraints; built-in foot-skate pass. Looked erratic in the video. Text encoder is Llama-3-8B (gated) |
+| [ARDY](https://research.nvidia.com/labs/sil/projects/ardy/) | Apache / NVIDIA Open Model | Open+ (S) | ~33 ms latency | SOMA, streaming, unbounded length | Long clips |
+| [MotionBricks](https://github.com/NVlabs/motionbricks) | Apache / NVIDIA Open Model | Open+ (V) | ONNX/TensorRT | SOMA chunks | In-betweening; useful for closing loops |
+| [MoMask](https://github.com/EricGuo5513/momask-codes) | MIT code; HumanML3D-derived weights | NC in effect | small, CPU-capable | BVH 22-joint | Stale since 2024 |
+| MoMask++, MotionGPT3, MDM, T2M-GPT, MotionStreamer, MotionLCM, DART and similar | mostly MIT code; AMASS/HumanML3D weights | NC in effect (S) | — | SMPL | Not checked individually |
+
+### Video → motion, hands, face
+
+**Best pick / best open pick:** GEM-X (same skeleton as Kimodo).
+
+| Model | Code / weights | Class | Notes |
+|---|---|---|---|
+| [GEM-X](https://github.com/NVlabs/gem-x) | Apache / NVIDIA Open Model | Open+ (V) | World-space SOMA body + hands with contact/IK pass; ~8 GB by third-party claim |
+| [SAM 3D Body](https://github.com/facebookresearch/sam-3d-body) | SAM License | Open+ (V) | Per-frame; needs our own smoothing |
+| [GVHMR](https://github.com/zju3dv/GVHMR) | PRL v1.0 | NC for animation (V) | Relicensed in 2026; excludes entertainment animation commercially |
+| [GENMO](https://github.com/NVlabs/GENMO) | NVIDIA non-commercial | NC (V) | — |
+| HaMeR, WiLoR | MIT code / CC BY-NC-ND; need MANO | NC (S) | Hand capture |
+| MediaPipe Face Landmarker | Apache-2.0 | Open (S) | 52 ARKit blendshapes, CPU |
+| NVIDIA Audio2Face-3D | MIT SDK / NVIDIA Open Model | Open+ (S) | Audio → ARKit blendshapes |
+| [video2mocap](https://github.com/freddysae0/video2mocap) | Apache-2.0 | Open (V) | GEM-X + MediaPipe + foot-lock; very early; a reference design |
+
+### Retargeting onto our rig
+
+**Best pick:** our own retargeter in Python, no Blender (generated skeleton → SkinTokens rig by bone-name map, proportion-scaled root, foot IK from contact flags).
+
+| Tool | Licence | Class | Notes |
+|---|---|---|---|
+| [toyxyz-blender-retargeter](https://github.com/toyxyz/toyxyz-blender-retargeter) | GPL-3.0+ | Open (V) | Handles proportions, stride and foot placement; auto bone matching; humanoid only |
+| [ComfyUI-Kimodo-Bridge](https://github.com/GuardSkill/ComfyUI-Kimodo-Bridge) | Apache-2.0 | Open (V) | SOMA → Mixamo-named FBX; needs fbxsdkpy |
+| [kimodo-mcp](https://github.com/wifimetas/kimodo-mcp) | Apache-2.0 | Open (V) | Kimodo → BVH → headless Blender, with foot-skate, jitter and loopability checks |
+| [Rokoko Studio Live](https://github.com/Rokoko/rokoko-studio-live-blender) | LGPL/MIT (inconsistent) | Open | Large foot error reported |
+| [UniMate](https://github.com/Friedrich-M/UniMate), AnyTop | MIT code / NC weights | NC (V / S) | Generate motion directly on any rig, creatures included |
+| GMR, soma-retargeter | MIT / Apache | Open | Robots only |
+
+Not researched: KeeMap, SAME, R2ET, MeshRet, Motion2Motion.
+
+### Cleanup, creatures, secondary motion (mostly own work)
+
+- **Foot lock:** Kimodo's and GEM-X's contact channels drive foot IK.
+- **Looping:** no model makes seamless loops. Generate long, pick the best-matching cycle, close it with a blend or MotionBricks.
+- **Root motion:** small custom step; no turnkey library.
+- **Creatures:** UniMate / AnyTop (NC weights) are the only learned options; otherwise CC0 clips per archetype plus procedural motion.
+- **Secondary motion:** our own spring-bone simulation baked into the clips, or VRM spring bones (MIT) at runtime; Wiggle Bones (Blender, GPL-3.0) as reference.
+
+### Clip libraries
+
+| Library | Licence | Class |
+|---|---|---|
+| [Quaternius Universal Animation Library 1 & 2](https://quaternius.com/packs/universalanimationlibrary.html) | CC0 | Open (S) |
+| [Mesh2Motion](https://github.com/scottpetrovic/mesh2motion-app) | MIT code, CC0 assets | Open (V) |
+| 100STYLE | CC BY 4.0 | Open (S) |
+| CMU mocap | free for all uses, no resale of the data | Open+ (S) |
+| LAFAN1 (Ubisoft), Bandai Namco | CC BY-NC(-ND) | NC (V) |
+| Mixamo | usable in a game; no redistribution or ML use | Open+ (S) |
+
+---
+
+## 14. Quantisation
+
+| Model | Existing small builds | Candidate for our own |
+|---|---|---|
+| Direct3D-V3 | int8, ~3× smaller, "near-identical" (self-reported) | — |
+| SkinTokens | int8 0.70 GB; GGUF F16/F32 | Q8/Q4 GGUF |
+| TRELLIS.2 | GGUF Q4–Q8, fp8 | — |
+| Hi3D | fp8, int8/nvfp4 in ComfyUI formats | GGUF |
+| FLUX.2 klein, Qwen-Image-Edit-2511 | fp8 and GGUF | — |
+| Kimodo text encoder (Llama-3-8B) | NF4 ~5.4 GB | int8 |
+| HY-Motion text model (Qwen3-8B) | GGUF Q4_K_M 5.0 GB | HY-Motion DiT int8 |
+| LATO.2 (3.58 GB) | none found | int8 |
+| AniGen (~23 GB) | none found | int8, to reach 12 GB |
+| SAM 3D Body backbone | none found | fp16/int8 |
+
+No controlled quality-loss measurements were found for any of these.
+
+---
+
+## 15. Recommended stack and build order
+
+| Stage | Best pick | Best open pick | Own work needed |
+|---|---|---|---|
+| Concept / turnaround | Qwen-Image 2.1 + Edit-2511 | Edit-2511 + klein 4B | A-pose step; turnaround views into geometry |
+| Geometry | TRELLIS.2 → Direct3D-V3 (current) | same | Add Pixal3D multi-view; separate-head/part stage |
+| Texture | UltraTex on klein 9B (current; decided) | UltraTex on klein 4B, if we retrain the LoRAs | Delight / material pass (Marigold IID) |
+| Retopology | LATO.2 (best in the video's shape and bend tests) | same; AutoRemesher, QuadWild-BiMDF, QuadriFlow as alternates to test | Repair pass; our own bend test; joint loops |
+| UVs | Own chart script + xatlas, no Blender | same | Seam generator / chart script |
+| Low-poly bake | Own ray-cast baker in `stages/bake`, no Blender | same | Ray caster; colour, metallic, roughness, AO maps; cage measurement |
+| Rig | SkinTokens (int8) | same; UniRig fallback | Weight clean-up, validation, fingers, face |
+| Animation | HY-Motion | Kimodo; GEM-X for video | Retargeter, foot lock, loop closer, root motion |
+| Export | Own GLB writer with skin and clips | same | Engine presets; FBX without Blender to investigate |
+
+**Build order:** retopology → UVs → low-poly bake → rig → animation and retargeting → engine export. The pipeline stays inside 3DStudio with no Blender step, FBX export aside.
+
+---
+
+## 16. Fit with 3DStudio's stage system
+
+- A stage is a folder with `stage.toml` and `run.py`, found by `load_all` in `app/server/src/manifest.rs` and sorted by `order`. `export` (order 5) must be renumbered to make room.
+- Stage contract and helpers are in `stages/stagelib.py` (`previous_result`, `finish`, `require_free_gpu`).
+- Alternative models within a stage are a string setting with `choices`, as in `stages/geometry/stage.toml` and `plan_steps` in `stages/geometry/run.py`.
+- Optional stages use a `bool enabled` setting and finish with `{"skipped": True}`.
+- Blender is used only by `stages/export/blender_fbx.py` (via `blender_command()` in `stages/export/run.py`). New stages should not depend on it; see section 10.
+- UI: settings forms are built from the manifests, but the viewer's model list is fixed in `app/ui/src/App.svelte`, and `app/ui/src/lib/Viewer.svelte` has no `AnimationMixer`, so animations will not play until it is added.
+- To add later: a per-model download button with licence acceptance, showing the licence class from this catalogue.
+
+---
+
+## 17. Open questions and unverified items
+
+- LATO.2: output is triangles; as run here it needs no nvdiffrast. Still open: what its 8–12 separate pieces on the frog are, and its ~1 % folded edges.
+- Weights licences left unstated: UltraTex, Pixal3D, HoloPart, OmniPart, PartCrafter, TripoSG.
+- Whether VecShape's weights derive from Hunyuan3D 2.1 weights.
+- Hunyuan3D-Part's licence name and territory clause.
+- Whether rig-model training data (VRoid Hub, ModelsResource, Mixamo) encumbers their weights.
+- Llama 3 terms for Kimodo's text encoder; ARDY's licence (read via search only).
+- GEM-X's reported use of SAM 3D Body weights in its image-feature stage.
+- AutoRemesher's Qt and TBB obligations; QuadWild-BiMDF's behaviour on 300k-triangle input.
+- Every 12 GB memory figure and every speed figure.
+- No independent late-2026 benchmark exists for geometry or texture models; those rankings are judgement from papers and community reports.
+
+---
+
+## 18. Sources
+
+**Video and creator pages**
+- https://youtu.be/ez31tgaVFfA
+- https://pixel-artistry.com/ClaudeGameCharacter
+- https://pixel-artistry.com/blog/local-character-pipeline/
+- https://soldopen.org/
+
+**Images, geometry, parts, texture**
+- https://huggingface.co/Qwen/Qwen-Image-2.1
+- https://huggingface.co/Qwen/Qwen-Image-Edit-2511
+- https://huggingface.co/black-forest-labs/FLUX.2-klein-base-9B
+- https://huggingface.co/black-forest-labs/FLUX.2-klein-4B
+- https://github.com/Tongyi-MAI/Z-Image
+- https://github.com/microsoft/TRELLIS.2
+- https://github.com/DreamTechAI/Direct3D-V3
+- https://huggingface.co/MostAadTech/Direct3D-V3-int8
+- https://github.com/hi3d-official/Hi3Dv1.0/blob/main/LICENSE
+- https://github.com/DreamTechAI/VecShape/blob/main/NOTICE
+- https://github.com/TencentARC/Pixal3D
+- https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1/blob/main/LICENSE
+- https://github.com/VAST-AI-Research/TripoSG
+- https://github.com/stepfun-ai/Step1X-3D
+- https://github.com/hyz317/StdGEN
+- https://github.com/Tencent-Hunyuan/Hunyuan3D-Part
+- https://github.com/nv-tlabs/PartField/blob/main/LICENSE
+- https://github.com/wgsxm/PartCrafter
+- https://github.com/VAST-AI-Research/HoloPart
+- https://github.com/HKU-MMLab/OmniPart
+- https://github.com/yiboz2001/UltraTex
+- https://github.com/visualbruno/ComfyUI-UltraTex
+- https://github.com/ZebinHe/MaterialMVP
+- https://github.com/huanngzh/MV-Adapter
+- https://huggingface.co/prs-eth/marigold-iid-appearance-v1-1
+- https://github.com/sakalond/StableGen
+- https://huggingface.co/briaai/RMBG-2.0
+- https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md
+- https://github.com/JeffreyXiang/CuMesh
+
+**Retopology, UVs, baking, dependencies**
+- https://github.com/LoHhhha/LATO.2
+- https://huggingface.co/0x4c48/LATO.2
+- https://arxiv.org/abs/2607.10623
+- https://github.com/sakalond/ComfyUI-LATO2
+- https://github.com/pixelartistry/LATO.2-Windows
+- https://github.com/zhaorw02/DeepMesh
+- https://github.com/sail-sg/TreeMeshGPT
+- https://github.com/buaacyw/MeshAnythingV2
+- https://github.com/jhkim0759/FastMesh
+- https://github.com/Tencent-Hunyuan/bpt
+- https://github.com/MayMhappy/MeshRipple
+- https://github.com/AidenZhao/QuadLoom
+- https://github.com/huxingyi/autoremesher
+- https://github.com/cgg-bern/quadwild-bimdf
+- https://github.com/nicopietroni/quadwild
+- https://github.com/ksami/QRemeshify
+- https://github.com/hjwdzh/QuadriFlow
+- https://github.com/wjakob/instant-meshes
+- https://github.com/jpcy/xatlas
+- https://github.com/microsoft/UVAtlas
+- https://github.com/liminchen/OptCuts
+- https://github.com/EricWang12/PartUV
+- https://meshy-dev.github.io/seamflow/
+- https://github.com/Mstafa-awad/LODTailor-Bake-Forger
+- https://docs.comfy.org/built-in-nodes/BakeNormalMapFromMesh
+- https://raw.githubusercontent.com/NVlabs/nvdiffrast/main/LICENSE.txt
+- https://github.com/facebookresearch/DRTK
+- https://github.com/NVIDIAGameWorks/kaolin
+
+**Rigging**
+- https://github.com/VAST-AI-Research/SkinTokens
+- https://huggingface.co/VAST-AI/SkinTokens
+- https://arxiv.org/abs/2602.04805
+- https://github.com/Aero-Ex/ComfyUI-SkinTokens
+- https://github.com/stevelittlefish/ComfyUI-SkinTokens-NoBlender
+- https://github.com/Rizzlord/ComfyUI-SkinToken
+- https://github.com/localai-org/skin-tokens.cpp
+- https://github.com/VAST-AI-Research/UniRig
+- https://github.com/Seed3D/Puppeteer
+- https://github.com/Seed3D/MagicArticulate
+- https://github.com/jasongzy/Make-It-Animatable
+- https://github.com/Isabella98Liu/RigAnything
+- https://github.com/yfde/Anymate
+- https://github.com/VAST-AI-Research/AniGen
+- https://github.com/zhan-xu/RigNet
+- https://github.com/rin-23/RobustSkinWeightsTransferCode
+- https://github.com/meshonline/Surface-Heat-Diffuse-Skinning
+- https://github.com/fernandotonon/QtMeshEditor
+- https://github.com/H0wZy/captureforge
+
+**Animation**
+- https://github.com/Tencent-Hunyuan/HY-Motion-1.0
+- https://huggingface.co/tencent/HY-Motion-1.0/blob/main/LICENSE.txt
+- https://github.com/Tencent-Hunyuan/HY-Motion-1.0/issues/49
+- https://github.com/jtydhr88/ComfyUI-HY-Motion1
+- https://github.com/Aero-Ex/ComfyUI-HyMotion
+- https://github.com/nv-tlabs/kimodo
+- https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2
+- https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/
+- https://research.nvidia.com/labs/sil/projects/ardy/
+- https://github.com/NVlabs/motionbricks
+- https://github.com/NVlabs/gem-x
+- https://github.com/NVlabs/GENMO
+- https://github.com/facebookresearch/sam-3d-body
+- https://raw.githubusercontent.com/zju3dv/GVHMR/main/LICENSE
+- https://github.com/freddysae0/video2mocap
+- https://github.com/EricGuo5513/momask-codes
+- https://github.com/Friedrich-M/UniMate
+- https://github.com/toyxyz/toyxyz-blender-retargeter
+- https://github.com/GuardSkill/ComfyUI-Kimodo-Bridge
+- https://github.com/wifimetas/kimodo-mcp
+- https://github.com/Rokoko/rokoko-studio-live-blender
+- https://quaternius.com/packs/universalanimationlibrary.html
+- https://github.com/scottpetrovic/mesh2motion-app
+- https://github.com/ubisoft/ubisoft-laforge-animation-dataset
+- https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset

@@ -1,0 +1,100 @@
+name = "retopo"
+title = "Low-poly mesh"
+description = "Rebuilds the prepared mesh as a light game mesh of a few thousand vertices with LATO.2, laid out the way an artist would model it."
+order = 5
+command = [".venv/bin/python", "run.py"]
+
+[[inputs]]
+key = "mesh"
+from = "bridge"
+output = "mesh"
+
+[[outputs]]
+key = "mesh"
+file = "lowpoly.glb"
+description = "Low-poly mesh (no texture yet)"
+
+[[outputs]]
+key = "raw_mesh"
+file = "lato_raw.glb"
+description = "The mesh as LATO.2 returned it, before loose parts were removed"
+
+[[outputs]]
+key = "view"
+file = "conditioning.png"
+description = "The picture of the model that LATO.2 was shown"
+
+[[settings]]
+key = "enabled"
+type = "bool"
+default = false
+label = "Make a low-poly mesh"
+help = "Needs scripts/setup-retopo.sh run once, and about 8 GB of free graphics memory. Off: this stage is skipped."
+
+[[settings]]
+key = "vertex_count"
+type = "int"
+default = 4000
+min = 200
+max = 5000
+label = "Vertices"
+help = "How many vertices the low-poly mesh gets; triangles come out at about twice this. 5000 is the most LATO.2 makes."
+
+[[settings]]
+key = "seed"
+type = "int"
+default = 42
+min = 0
+max = 2147483647
+label = "Seed"
+help = "A different seed gives a different layout of the same shape. The same seed can still differ between graphics cards."
+
+[[settings]]
+key = "vflow_steps"
+type = "int"
+default = 24
+min = 4
+max = 100
+label = "Vertex steps"
+help = "Sampling steps for placing the vertices."
+
+[[settings]]
+key = "tflow_steps"
+type = "int"
+default = 50
+min = 4
+max = 200
+label = "Topology steps"
+help = "Sampling steps for connecting the vertices into faces."
+
+[[settings]]
+key = "cfg"
+type = "float"
+default = 3.0
+min = 0.0
+max = 10.0
+label = "Guidance"
+help = "How strongly the vertices follow the picture of the model."
+
+[[settings]]
+key = "remove_inner_walls"
+type = "bool"
+default = true
+label = "Remove inner walls first"
+help = "Generated meshes often carry a second, hidden copy of their surface inside. Left in, it would be meshed too. Adds up to a few minutes on the CPU."
+
+[[settings]]
+key = "rebuild_surface"
+type = "bool"
+default = true
+label = "Rebuild the surface"
+help = "Rebuilds LATO.2's faces as one surface with holes filled and every face pointing outward. Off keeps its faces as they come: overlapping in places, with holes."
+
+[[settings]]
+key = "min_part_fraction"
+type = "float"
+default = 0.001
+min = 0.0
+max = 0.5
+label = "Drop loose parts smaller than"
+help = "Disconnected pieces with fewer than this share of all faces are removed. 0 keeps everything."

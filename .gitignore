@@ -11,6 +11,7 @@ dist/
 /jobs/
 /stages/geometry/vendor/
 /stages/geometry/wheels/
+/stages/retopo/vendor/
 /stages/texture/ComfyUI/
 
 # Local secrets and editor files

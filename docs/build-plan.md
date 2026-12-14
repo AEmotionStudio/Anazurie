@@ -422,3 +422,101 @@ Neither model lines the object up with the photo's view: VecShape's lion faces s
 **Not checked.** The setting in the browser page. TRELLIS.2 with Hi3D through the stage (run by hand earlier). The set-up script's downloads on a fresh machine: here the files were already present. Lighter remesh smoothing. After the reduction to 1M triangles the rough mesh is no longer strictly watertight; Direct3D-V3 and Hi3D both took it.
 
 **Made the default (2026-12-13).** `rough_model` now defaults to `trellis2`, with VecShape as the other choice, and `scripts/setup-trellis.sh` is in the main set-up list. A whole job with no settings changed (`jobs/6b1f78af-d98702`, the axe) used TRELLIS.2 and finished: geometry 198 s. Two things follow from the default: a machine that has not run the set-up script stops at Geometry with a message naming it, and a job with the cut-out stage off and no transparency in the photo stops too, where VecShape would have run.
+
+## Character pipeline, phase 1: low-poly mesh with LATO.2 (2026-12-14)
+
+First stage of the image → animated character work. The research behind the choices, and the phases to come (UVs, bake to the low-poly mesh, rig, animation, export), are in `docs/model-catalogue.md`.
+
+**What was added.** A `retopo` stage after bake, off by default. It gives the bridge stage's prepared mesh (about 300k triangles) to LATO.2 and writes `retopo/lowpoly.glb`, in the same place and size as the prepared mesh. LATO.2 is started through the runner of `sakalond/ComfyUI-LATO2` (GPL-3.0), as its own process: that runner removes hidden inner walls, replaces LATO.2's compiled extensions with plain Python, draws the picture LATO.2 is shown with a CPU renderer, and rebuilds LATO.2's faces into one closed surface. Our part is the stage contract, removal of loose parts, and measurements written to `result.json`. `scripts/setup-retopo.sh` builds the environment (PyTorch 2.8, CUDA 12.8, nothing compiled; 6.9 GB), fetches the two code checkouts at pinned commits and the weights (4.5 GB with DINOv2). Preset `game-character` turns the stage on; the page lists the mesh as "Low-poly". Export moved from order 5 to 10 to leave room for the next stages.
+
+**Weights.** The runner's installer pins LATO.2's first weights. The later "v1.0+rl" weights (`c6d7893`) load and run with the same code, and were better on the frog at 4,000 vertices, same seed:
+
+| Weights | Vertices / triangles | Folded edges | Separate parts | Holes the rebuild had to fill | Mean distance to the prepared mesh |
+|---|---|---|---|---|---|
+| first (`a91090e`) | 3,607 / 7,296 | 388 | 43 | 211 | 0.0042 |
+| v1.0+rl (`c6d7893`) | 4,139 / 8,254 | 113 | 9 | 148 | 0.0029 |
+
+The stage uses v1.0+rl. One mesh, one seed. (Distances in this table are from the first version of the measurement, 100k reference points; the table below uses a million.)
+
+**Measured through the stage** (RTX 4070, 1 GB already in use on the card):
+
+| Model | Asked for | Vertices / triangles | Folded edges | Parts | Mean / 99th-percentile distance | Time | Graphics memory added | RAM |
+|---|---|---|---|---|---|---|---|---|
+| Lion | 2,000 | 2,203 / 4,404 | 44 | 1 | 0.0019 / 0.0075 | 44 s | 5.9 GB | 3.4 GB |
+| Lion | 4,000 | 3,781 / 7,578 | 65 | 1 | 0.0019 / 0.0074 | 53 s | 6.3 GB | 3.4 GB |
+| Lion | 5,000 | 4,452 / 8,898 | 107 | 7 | 0.0019 / 0.0076 | 58 s | 6.4 GB | 3.4 GB |
+| Frog | 2,000 | 2,274 / 4,516 | 68 | 8 | 0.0020 / 0.0078 | 51 s | 5.9 GB | 3.3 GB |
+| Frog | 4,000 | 4,135 / 8,248 | 113 | 8 | 0.0020 / 0.0078 | 62 s | 6.3 GB | 3.3 GB |
+| Frog | 5,000 | 4,744 / 9,450 | 119 | 12 | 0.0020 / 0.0076 | 67 s | 6.4 GB | 3.4 GB |
+
+All six are watertight with no open and no non-manifold edges. Distances are a share of the model's longest side, measured from the low-poly mesh to the prepared one.
+
+![Lion and frog at 4,000 vertices: front, three-quarter, side, back](img/retopo-lato2.png)
+
+- The layout is even and follows the shape; sword, shield, cape and boots on the frog, and the lion's mane, are all there.
+- The vertex count is a request, not a promise: 2,000 gave about 2,200 and 5,000 gave 4,450 to 4,750.
+- "Folded edges" are pairs of neighbouring triangles facing nearly opposite ways, about 1 % of edges here. They sit on thin parts. Not yet looked at one by one.
+- The frog comes out as 8 to 12 separate closed pieces rather than one. Which pieces (buttons, sword, shield?) has not been checked; it matters for rigging.
+- The distance barely moves between 2,000 and 5,000 vertices, so it does not tell these apart. It is measured to the nearest of a million sampled points, not to the surface.
+
+**Checked.** The stage through the server on the frog job (`rerun --from retopo --set retopo.enabled=true`): 63 s. The stage off: reports skipped. Export after the renumber: OBJ zip written. `stages` and `presets` list the new entries. The set-up script run a second time changes nothing. Server tests (14) and the UI type-check pass.
+
+**Not checked.** The page in a browser (the "Low-poly" view, its tip, the settings form). A whole new job with the `game-character` preset from a photo. The set-up script on another machine. Other seeds. Meshes over 300k triangles. Bending: no skeleton yet, so the video's bend test waits for the rig stage. LATO.2 against QuadriFlow, AutoRemesher or QuadWild on our own models.
+
+## Character pipeline, phase 2: UVs for the low-poly mesh (2026-12-14)
+
+**What was added.** An `unwrap` stage after `retopo` (order 6). It runs whenever a low-poly mesh was made and reports skipped otherwise. It writes `unwrap/unwrapped.glb`, the low-poly mesh with UVs and a checker texture, and `unwrap/uv_layout.png`. CPU only, in the bridge stage's environment, nothing new to install. The page lists "Low-poly UVs" and "UV layout".
+
+**Method "charts"** (the default, all our own code in `stages/unwrap/run.py`):
+
+1. Patches of faces that point within 40 degrees of the same way.
+2. Neighbouring patches are joined, longest shared border first, while the joined island still flattens with no folded face, no overlap and stretch within the limit (1.5 for 95 % of its area). Two patches may be joined along one stretch of their border only, which is how a limb unrolls into one island. No island may cover more than a quarter of the surface.
+3. Each island is flattened: least-squares conformal start, then 20 as-rigid-as-possible steps.
+4. Our own packer places the islands tallest first on a grid, each at the lowest free place, upright or turned a quarter, never mirrored, all at one scale.
+
+Method "xatlas" gives the whole job to xatlas. It is also what the stage falls back to if the charts method raises an error.
+
+**Measured** (same six low-poly meshes as phase 1; stretch 1 is none; seam length is in multiples of the model's longest side):
+
+| Model | Triangles | Islands | Seam length | Stretch, mean / 95 % of area | Square used | Time | RAM |
+|---|---|---|---|---|---|---|---|
+| Lion 2,000 | 4,404 | 55 | 13.5 | 1.13 / 1.38 | 60 % | 12 s | 0.24 GB |
+| Lion 4,000 | 7,578 | 66 | 14.0 | 1.09 / 1.31 | 55 % | 23 s | 0.26 GB |
+| Lion 5,000 | 8,898 | 157 | 18.8 | 1.08 / 1.22 | 55 % | 95 s | 0.26 GB |
+| Frog 2,000 | 4,516 | 92 | 20.7 | 1.12 / 1.37 | 65 % | 11 s | 0.26 GB |
+| Frog 4,000 | 8,248 | 178 | 35.1 | 1.09 / 1.28 | 60 % | 27 s | 0.26 GB |
+| Frog 5,000 | 9,450 | 117 | 24.5 | 1.12 / 1.35 | 60 % | 22 s | 0.29 GB |
+
+All six: no folded faces, no texel covered twice at 1024, nothing outside the square, no mirrored island, and the same texel density on every island.
+
+**Against xatlas** on the two 4,000-vertex meshes:
+
+| | Lion, charts | Lion, xatlas | Frog, charts | Frog, xatlas |
+|---|---|---|---|---|
+| Islands | 66 | 209 | 178 | 260 |
+| Mirrored islands | 0 | 84 | 0 | 134 |
+| Seam length | 14.0 | 25.7 | 35.1 | 43.6 |
+| Stretch, mean / 95 % | 1.09 / 1.31 | 1.05 / 1.12 | 1.09 / 1.28 | 1.05 / 1.15 |
+| Texel density, lowest to highest island | 1 to 1 | 0 to 4.4 | 1 to 1 | 1 to 2.1 |
+| Square used | 55 % | 51 % | 60 % | 47 % |
+| Folded faces / texels covered twice | 0 / 0 | 7 / 137 | 0 / 0 | 0 / 25 |
+| Time | 23 s | 1 s | 27 s | 1 s |
+
+Ours has fewer islands, shorter seams, even density and a fuller square. xatlas has less stretch and is much faster.
+
+![UV layouts of the lion and the frog, and both models with the checker texture](img/unwrap-charts.png)
+
+- The checker squares are square and the same size across islands on both models.
+- Many of the islands are small: single triangles and slivers along the thin parts. The frog has more of them than the lion.
+- A few single faces are stretched far more than the rest (the worst is 132 on the frog at 4,000). They are under 1 % of the area.
+- The time varies a lot with the mesh: the lion at 5,000 took 95 s where the others took 11 to 27 s. Joining stops after 5 minutes whatever happens.
+
+**Found on the way: the low-poly meshes are not wound consistently.** Each has some edges whose two faces are wound against each other (lion 28 / 77 / 179 and frog 99 / 137 / 193 at 2,000 / 4,000 / 5,000 vertices), where the surface doubles back on thin parts. The runner orients such faces outward on purpose. Phase 1 reported the meshes as closed, which is true, but did not count these. The unwrap stage treats those edges as seams that are never joined, so no island is mirrored inside. The retopo stage now reports the count as `edges_wound_against`. A few of these faces show their back in a render with back faces hidden.
+
+**xatlas for packing only was tried and dropped.** Given ready-made islands it returned a 1535 x 2079 layout that the binding scales to a square one axis at a time, and it mirrored islands.
+
+**Checked.** The stage through the server on the frog job (`rerun --from unwrap`): 27 s, same result as the direct run, export still runs after it. A job whose retopo stage was skipped, and one with no retopo folder: both report skipped. `stages` lists the stage and its settings. Server tests (14) and the UI type-check pass. The checker render above was made with a small renderer written for the check, not in the page.
+
+**Not checked.** The page in a browser. Baking a texture onto these UVs, which is the real test and is phase 3. Normal maps across the seams. Other models, other stretch limits and angles beyond the two "largest island" values tried (0.25 and 0.15). Meshes that are not LATO.2's. The new `edges_wound_against` number through a retopo run in the server (the function was run on two saved meshes and gave 137 and 77).
+
+**Not built.** Seams placed along the symmetry plane or around limbs, which the catalogue lists: limb rings need the skeleton from the rig stage. Straightening of seams. Joining the many tiny islands into neighbours at a higher local stretch.

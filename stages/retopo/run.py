@@ -1,0 +1,253 @@
+"""Retopology stage: rebuild the prepared mesh as a low-poly game mesh with LATO.2.
+
+LATO.2 runs through the ComfyUI-LATO2 runner (vendor/ComfyUI-LATO2, GPL-3.0),
+started here as its own process. The runner removes hidden inner walls, runs
+LATO.2 in its normalised frame, rebuilds the faces as one surface and moves the
+result back onto the input, so the low-poly mesh sits exactly where the
+prepared mesh does.
+
+What this file adds: the stage contract, removal of loose parts, and measurements
+of the result (open and non-manifold edges, folds, parts, distance to the
+prepared mesh) so that a bad mesh shows up in result.json rather than passing
+silently.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import trimesh
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from stagelib import Stage  # noqa: E402
+
+STAGE_DIR = Path(__file__).resolve().parent
+ROOT = STAGE_DIR.parent.parent
+PORT = STAGE_DIR / "vendor" / "ComfyUI-LATO2"
+LATO = STAGE_DIR / "vendor" / "LATO.2"
+RUNNER = PORT / "runners" / "lato2_runner.py"
+WEIGHTS = ("vflow.pt", "vvae.pt", "offset_head.pt", "tflow.pt", "tvae.pt", "voxel_encoder.pt")
+PROGRESS_PREFIX = "[lato2 progress]"
+SAMPLES = 100_000  # surface points measured from, per mesh
+REFERENCE_SAMPLES = 1_000_000  # surface points measured to; their spacing (about 0.001) is the floor of the result
+
+
+def models_dir() -> Path:
+    return Path(os.environ.get("STUDIO_LATO2_MODELS", ROOT / "models" / "lato2"))
+
+
+def check_setup(models: Path) -> None:
+    missing = [str(p) for p in (RUNNER, LATO / "scripts" / "e2e_inference.py") if not p.is_file()]
+    missing += [str(models / name) for name in WEIGHTS if not (models / name).is_file()]
+    if missing:
+        raise SystemExit("retopo: not set up (missing " + ", ".join(missing) + "). Run scripts/setup-retopo.sh once.")
+
+
+def load_mesh(path: Path) -> trimesh.Trimesh:
+    loaded = trimesh.load(path, process=False)
+    if isinstance(loaded, trimesh.Scene):
+        loaded = loaded.to_geometry()
+    if not isinstance(loaded, trimesh.Trimesh) or len(loaded.faces) == 0:
+        raise SystemExit(f"retopo: no triangles found in {path}")
+    return trimesh.Trimesh(vertices=np.asarray(loaded.vertices), faces=np.asarray(loaded.faces), process=False)
+
+
+def drop_small_parts(mesh: trimesh.Trimesh, min_fraction: float) -> tuple[trimesh.Trimesh, int]:
+    """Remove disconnected pieces with fewer than min_fraction of all faces (the bridge stage's rule)."""
+    if min_fraction <= 0 or len(mesh.faces) == 0:
+        return mesh, 0
+    labels = trimesh.graph.connected_component_labels(mesh.face_adjacency, node_count=len(mesh.faces))
+    counts = np.bincount(labels)
+    if len(counts) <= 1:
+        return mesh, 0
+    keep_label = counts >= max(1, int(np.ceil(min_fraction * len(mesh.faces))))
+    keep_label[np.argmax(counts)] = True  # never drop the main body
+    removed = int((~keep_label).sum())
+    if removed == 0:
+        return mesh, 0
+    kept = trimesh.Trimesh(vertices=np.asarray(mesh.vertices), faces=np.asarray(mesh.faces)[keep_label[labels]], process=False)
+    kept.remove_unreferenced_vertices()
+    return kept, removed
+
+
+def topology(mesh: trimesh.Trimesh) -> dict:
+    """Counts that say whether the mesh is one clean surface."""
+    faces = np.asarray(mesh.faces)
+    edges = np.sort(faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
+    _, per_edge = np.unique(edges, axis=0, return_counts=True)
+    # A fold: two faces sharing an edge that point nearly opposite ways.
+    normals = mesh.face_normals
+    pairs = mesh.face_adjacency
+    folded = int((np.einsum("ij,ij->i", normals[pairs[:, 0]], normals[pairs[:, 1]]) < -0.5).sum()) if len(pairs) else 0
+    parts = int(trimesh.graph.connected_component_labels(pairs, node_count=len(faces)).max() + 1) if len(faces) else 0
+    # Two faces that run along a shared edge in the same direction are wound against each other: the surface
+    # doubles back or changes sides there. LATO.2's rebuilt surface has some on thin parts.
+    directed = faces[:, [0, 1, 2]].reshape(-1) * (int(faces.max()) + 1) + faces[:, [1, 2, 0]].reshape(-1) if len(faces) else np.zeros(0, dtype=np.int64)
+    against = int((np.unique(directed, return_counts=True)[1] > 1).sum())
+    return {
+        "vertices": int(len(mesh.vertices)),
+        "faces": int(len(faces)),
+        "edges": int(len(per_edge)),
+        "open_edges": int((per_edge == 1).sum()),
+        "non_manifold_edges": int((per_edge > 2).sum()),
+        "folded_edges": folded,
+        "edges_wound_against": against,
+        "parts": parts,
+        "watertight": bool(mesh.is_watertight),
+    }
+
+
+def surface_distance(low: trimesh.Trimesh, high: trimesh.Trimesh) -> dict:
+    """How far the two surfaces are apart: from points sampled on each to the nearest of many points on the other.
+
+    In the mesh's own units; the prepared mesh's longest side is 1 by default, so these read as a share of its size.
+    Distances are to the nearest sampled point, not to the surface itself, so they cannot go below the spacing of
+    the reference points (about 0.001 of the size at a million points).
+    """
+    from scipy.spatial import cKDTree
+
+    rng = np.random.default_rng(0)
+    to_high = cKDTree(trimesh.sample.sample_surface(high, REFERENCE_SAMPLES, seed=rng)[0]).query(
+        trimesh.sample.sample_surface(low, SAMPLES, seed=rng)[0])[0]
+    to_low = cKDTree(trimesh.sample.sample_surface(low, REFERENCE_SAMPLES, seed=rng)[0]).query(
+        trimesh.sample.sample_surface(high, SAMPLES, seed=rng)[0])[0]
+
+    def summary(d: np.ndarray) -> dict:
+        return {"mean": round(float(d.mean()), 5), "p99": round(float(np.percentile(d, 99)), 5), "max": round(float(d.max()), 5)}
+
+    return {"low_to_prepared": summary(to_high), "prepared_to_low": summary(to_low)}
+
+
+def run_lato(stage: Stage, source: Path, raw_out: Path, view_out: Path, models: Path) -> list[str]:
+    p = stage.params
+    command = [
+        sys.executable, "-u", str(RUNNER),
+        "--repo", str(LATO), "--ckpt", str(models), "--dino_hub_dir", str(models / "dinov2"),
+        "--input", str(source), "--output", str(raw_out), "--condition_image", str(view_out),
+        "--vert_num", str(int(p["vertex_count"])), "--seed", str(int(p["seed"])),
+        "--vflow_steps", str(int(p["vflow_steps"])), "--tflow_steps", str(int(p["tflow_steps"])),
+        "--cfg", str(float(p["cfg"])),
+        # The CPU renderer: no nvdiffrast, and not Open3D's, which gives black pictures without a display.
+        "--renderer", "numpy",
+        "--solidify" if p["remove_inner_walls"] else "--no-solidify",
+        "--surface" if p["rebuild_surface"] else "--no-surface",
+    ]
+    env = os.environ.copy()
+    env.setdefault("PYTHONUNBUFFERED", "1")
+    env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+    process = subprocess.Popen(
+        command, cwd=str(PORT / "runners"), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1
+    )
+    lines: list[str] = []
+    assert process.stdout is not None
+    try:
+        for line in process.stdout:
+            line = line.rstrip("\n")
+            lines.append(line)
+            if line.startswith(PROGRESS_PREFIX):
+                number, _, text = line[len(PROGRESS_PREFIX):].strip().partition(" ")
+                try:
+                    # The runner counts 0-100; this stage keeps the last tenth for its own checks.
+                    stage.progress("lato2", round(float(number) / 100.0 * 0.9, 3), text or None)
+                except ValueError:
+                    pass
+            else:
+                stage.log(line)
+    except BaseException:
+        process.kill()  # do not leave the runner on the graphics card
+        raise
+    if process.wait() != 0:
+        raise SystemExit(f"retopo: LATO.2 failed with exit code {process.returncode}; see the log above")
+    if not raw_out.is_file():
+        raise SystemExit("retopo: LATO.2 finished without writing a mesh; see the log above")
+    return lines
+
+
+def main() -> None:
+    stage = Stage(STAGE_DIR)
+    p = stage.params
+    if not p["enabled"]:
+        stage.log("not enabled; no low-poly mesh is made")
+        stage.finish({}, {"skipped": True})
+        return
+
+    models = models_dir()
+    check_setup(models)
+    source = stage.job_path(stage.previous_result("bridge")["outputs"]["mesh"])
+    if not source.is_file():
+        raise SystemExit(f"retopo: prepared mesh not found: {source}")
+    stage.require_free_gpu("lato2", 8000)
+
+    timings: dict[str, float] = {}
+    raw_out = stage.out_dir / "lato_raw.glb"
+    view_out = stage.out_dir / "conditioning.png"
+    out_path = stage.out_dir / "lowpoly.glb"
+    for stale in (raw_out, view_out, out_path):
+        stale.unlink(missing_ok=True)
+
+    stage.progress("lato2", 0.0, f"Rebuilding {source.name} with about {int(p['vertex_count']):,} vertices")
+    t = time.monotonic()
+    run_lato(stage, source, raw_out, view_out, models)
+    timings["lato2"] = time.monotonic() - t
+
+    stage.progress("clean", 0.92, "Removing loose parts")
+    t = time.monotonic()
+    raw = load_mesh(raw_out)
+    raw_counts = topology(raw)
+    mesh = trimesh.Trimesh(vertices=np.asarray(raw.vertices), faces=np.asarray(raw.faces), process=False)
+    mesh.merge_vertices()
+    mesh.update_faces(mesh.nondegenerate_faces())
+    mesh.update_faces(mesh.unique_faces())
+    mesh, parts_removed = drop_small_parts(mesh, float(p["min_part_fraction"]))
+    mesh.remove_unreferenced_vertices()
+    if len(mesh.faces) == 0:
+        raise SystemExit("retopo: nothing was left of the mesh after cleaning")
+    timings["clean"] = time.monotonic() - t
+
+    stage.progress("measure", 0.95, "Measuring the result")
+    t = time.monotonic()
+    prepared = load_mesh(source)
+    counts = topology(mesh)
+    distance = surface_distance(mesh, prepared)
+    timings["measure"] = time.monotonic() - t
+
+    stage.progress("write", 0.98, "Writing low-poly mesh")
+    material = trimesh.visual.material.PBRMaterial(
+        name="studio", baseColorFactor=[200, 200, 200, 255], metallicFactor=0.0, roughnessFactor=0.8
+    )
+    low = trimesh.Trimesh(
+        vertices=np.asarray(mesh.vertices), faces=np.asarray(mesh.faces),
+        visual=trimesh.visual.TextureVisuals(material=material), process=False,
+    )
+    low.vertex_normals  # computed now so the GLB carries smooth normals
+    low.export(out_path)
+
+    outputs = {"mesh": stage.relative(out_path), "raw_mesh": stage.relative(raw_out)}
+    if view_out.is_file():
+        outputs["view"] = stage.relative(view_out)
+    stage.log(
+        f"{len(prepared.faces):,} -> {counts['faces']:,} faces, {counts['vertices']:,} vertices; "
+        f"open edges {counts['open_edges']}, non-manifold {counts['non_manifold_edges']}, folds {counts['folded_edges']}, "
+        f"parts {counts['parts']}; mean distance {distance['low_to_prepared']['mean']}"
+    )
+    stage.finish(
+        outputs=outputs,
+        metrics={
+            "faces_in": int(len(prepared.faces)),
+            **counts,
+            "parts_removed": parts_removed,
+            "as_returned": raw_counts,
+            "distance": distance,
+            "bytes": out_path.stat().st_size,
+            "timings": {k: round(v, 1) for k, v in timings.items()},
+        },
+    )
+
+
+if __name__ == "__main__":
+    main()

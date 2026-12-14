@@ -1,0 +1,71 @@
+name = "unwrap"
+title = "Low-poly UVs"
+description = "Lays the low-poly mesh out flat for texturing: a few large islands cut where the surface turns, packed into one square."
+order = 6
+command = [".venv/bin/python", "run.py"]
+
+[[inputs]]
+key = "mesh"
+from = "retopo"
+output = "mesh"
+
+[[outputs]]
+key = "mesh"
+file = "unwrapped.glb"
+description = "Low-poly mesh with UVs, shown with a checker pattern"
+
+[[outputs]]
+key = "layout"
+file = "uv_layout.png"
+description = "Picture of the UV layout, one colour per island"
+
+[[settings]]
+key = "enabled"
+type = "bool"
+default = true
+label = "Unwrap the low-poly mesh"
+help = "Runs on the CPU in a few seconds. Skipped by itself when no low-poly mesh was made."
+
+[[settings]]
+key = "method"
+type = "string"
+default = "charts"
+choices = ["charts", "xatlas"]
+label = "Method"
+help = "charts: 3DStudio's own islands, few and large, each flattened with as little stretch as possible. xatlas: the standard unwrapper, which never fails but cuts the mesh into many small islands."
+
+[[settings]]
+key = "max_stretch"
+type = "float"
+default = 1.5
+min = 1.05
+max = 4.0
+label = "Stretch limit"
+help = "Islands are joined for as long as the joined island still flattens with less stretch than this (1 is none). Higher gives fewer, larger islands with more distortion."
+
+[[settings]]
+key = "max_island_share"
+type = "float"
+default = 0.25
+min = 0.02
+max = 1.0
+label = "Largest island"
+help = "No island covers more than this share of the surface. One huge island sets the scale for everything else and leaves the square half empty; 1 allows it."
+
+[[settings]]
+key = "chart_angle"
+type = "float"
+default = 40.0
+min = 10.0
+max = 85.0
+label = "Starting island angle"
+help = "Islands start as patches whose faces all point within this many degrees of the same way, and are joined from there."
+
+[[settings]]
+key = "padding"
+type = "int"
+default = 4
+min = 0
+max = 32
+label = "Gap between islands"
+help = "In texels of a 1024 texture; a 2048 texture gets twice as many. Keeps colours from bleeding between islands."

@@ -1,6 +1,6 @@
 name = "geometry"
 title = "Geometry"
-description = "Builds a rough mesh from the photo with VecShape, then adds detail with Direct3D-V3 or Hi3D."
+description = "Builds a rough mesh from the photo with VecShape or TRELLIS.2, then adds detail with Direct3D-V3 or Hi3D."
 order = 1
 command = [".venv/bin/python", "run.py"]
 
@@ -11,7 +11,7 @@ from = "input"
 [[outputs]]
 key = "coarse_mesh"
 file = "coarse.glb"
-description = "Rough mesh from VecShape (or the one supplied)"
+description = "Rough mesh from VecShape or TRELLIS.2 (or the one supplied)"
 bulky = true
 
 [[outputs]]
@@ -36,7 +36,15 @@ help = "Optional grey clay render or normal map of the same view. Used in place 
 key = "coarse_mesh"
 type = "path"
 label = "Your own rough mesh"
-help = "Optional OBJ, GLB or PLY aligned with the photo. Skips VecShape."
+help = "Optional OBJ, GLB or PLY aligned with the photo. Skips the rough-shape model."
+
+[[settings]]
+key = "rough_model"
+type = "string"
+default = "vecshape"
+choices = ["vecshape", "trellis2"]
+label = "Rough-shape model"
+help = "Which model makes the rough shape from the photo. TRELLIS.2 takes under a minute against two for VecShape and gives a cleaner shape with no tears; in testing it was the better base on three photos. It may turn the object to face its own way rather than the photo's. It runs as INT8 weights on the same private ComfyUI as the texture stage, needs the object cut out, about 10 GB of graphics memory, and scripts/setup-trellis.sh run once."
 
 [[settings]]
 key = "detail_model"

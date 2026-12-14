@@ -1,4 +1,4 @@
-"""Geometry stage: photo -> rough mesh (VecShape) -> detailed mesh (Direct3D-V3 or Hi3D).
+"""Geometry stage: photo -> rough mesh (VecShape or TRELLIS.2) -> detailed mesh (Direct3D-V3 or Hi3D).
 
 Upstream's infer.py loads VecShape, Qwen-Image and all Direct3D-V3 stages onto
 the GPU together. That does not suit a 12 GB card, so this entry point runs
@@ -11,7 +11,8 @@ STUDIO_GEOMETRY_STEP set.
 
 Hi3D, the optional second detail model, runs as INT8 weights on the project's
 private ComfyUI (the one the texture stage uses), through a vendored node pack
-(scripts/setup-hi3d.sh).
+(scripts/setup-hi3d.sh). TRELLIS.2, the optional second rough-mesh model, runs
+on the same ComfyUI with its built-in nodes (scripts/setup-trellis.sh).
 """
 
 from __future__ import annotations
@@ -35,6 +36,12 @@ HI3D_ENCODERS = {"dino": "dinov2-large.safetensors", "clip": "clip-vit-large-pat
 # Detail resolution of each pass, with its measured seconds of sampling and of
 # mesh building on a 12 GB card; only their proportions are used, for progress.
 HI3D_PASSES = {512: (13.0, 4.0), 1024: (55.0, 11.0), 1536: (155.0, 20.0)}
+TRELLIS_FILES = {
+    "the TRELLIS.2 INT8 weights": ("diffusion_models", "trellis_2_int8_convrot.safetensors"),
+    "the TRELLIS.2 shape decoder": ("vae", "trellis_2_shape_vae_bf16.safetensors"),
+    "the DINOv3 image encoder": ("clip_vision", "dino_v3_vit_l.safetensors"),
+}
+TRELLIS_FACES = 1_000_000  # the rough mesh is reduced to this; VecShape's are about this size
 STEP_ENV = "STUDIO_GEOMETRY_STEP"
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 
@@ -98,7 +105,7 @@ def write_step_report(stage: Stage, step: str, started: float, **fields) -> None
 
 
 def pick_coarse(stage: Stage) -> Path:
-    """The rough mesh the detail pass builds on: the user's own, or the chosen VecShape one."""
+    """The rough mesh the detail pass builds on: the user's own, or the chosen generated one."""
     coarse = optional_path(stage, "coarse_mesh") or coarse_file(stage, int(stage.params["pick"]))
     if not coarse.is_file():
         raise SystemExit(f"geometry: rough shape {coarse.name} does not exist; run the rough-shape step first")
@@ -170,6 +177,139 @@ def step_coarse(stage: Stage) -> None:
         mesh.export(coarse_file(stage, number))
         faces.append(int(len(mesh.faces)))
     write_step_report(stage, "coarse", started, faces=faces[0], candidates=count, seeds=[seed + i for i in range(count)])
+
+
+def trellis_missing() -> str | None:
+    """What is not there yet for TRELLIS.2, or None when everything is."""
+    needed = {
+        "the private ComfyUI (scripts/setup-texture.sh)": COMFY_PYTHON,
+        "its model paths file (scripts/setup-texture.sh)": COMFY_MODEL_PATHS,
+        **{what: COMFY_MODELS / folder / name for what, (folder, name) in TRELLIS_FILES.items()},
+    }
+    missing = [what for what, path in needed.items() if not path.is_file()]
+    return ", ".join(missing) if missing else None
+
+
+def trellis_frame(path: Path, size: int = 1024):
+    """The cut-out framed the way TRELLIS.2 was trained: a tight square on the subject, on black."""
+    from PIL import Image, ImageOps
+
+    with Image.open(path) as opened:
+        rgba = ImageOps.exif_transpose(opened).convert("RGBA")
+    alpha = rgba.getchannel("A")
+    if alpha.getextrema()[0] == 255:
+        raise SystemExit("geometry: TRELLIS.2 needs the object cut out. Leave the cut-out stage on, "
+                         "or use a photo with a transparent background.")
+    left, upper, right, lower = alpha.getbbox()
+    side = max(right - left, lower - upper)
+    left -= (side - (right - left)) // 2
+    upper -= (side - (lower - upper)) // 2
+    rgba = rgba.crop((left, upper, left + side, upper + side))
+    black = Image.new("RGB", rgba.size, (0, 0, 0))
+    black.paste(rgba, (0, 0), rgba)
+    return black.resize((size, size), Image.LANCZOS)
+
+
+def trellis_workflow(seed: int) -> tuple[dict, dict, dict]:
+    """The shape half of ComfyUI's own TRELLIS.2 template, with its remesh step: one closed mesh."""
+    graph: dict[str, dict] = {}
+
+    def node(key: str, kind: str, **inputs) -> list:
+        graph[key] = {"class_type": kind, "inputs": inputs}
+        return [key, 0]
+
+    def sample(key: str, model: list, source: str, latent: list, steps: int, scheduler: str) -> list:
+        return node(key, "KSampler", model=model, seed=seed, steps=steps, cfg=7.5, sampler_name="euler", scheduler=scheduler,
+                    positive=[source, 0], negative=[source, 1], latent_image=latent, denoise=1.0)
+
+    unet = node("unet", "UNETLoader", unet_name=TRELLIS_FILES["the TRELLIS.2 INT8 weights"][1], weight_dtype="default")
+    vae = node("vae", "VAELoader", vae_name=TRELLIS_FILES["the TRELLIS.2 shape decoder"][1])
+    dino = node("dino", "CLIPVisionLoader", clip_name=TRELLIS_FILES["the DINOv3 image encoder"][1])
+    node("cond", "Trellis2Conditioning", clip_vision_model=dino, image=node("image", "LoadImage", image="reference.png"))
+    # Guidance is switched off for the last part of each run and rescaled, as the original pipeline does.
+    first = node("first_cfg", "CFGOverride", model=unet, cfg=1.0, start_percent=0.667, end_percent=1.0)
+    first = node("first_rescale", "RescaleCFG", model=first, multiplier=0.7)
+    first = node("first_shift", "ModelSamplingSD3", model=first, shift=5.0)
+    later = node("later_cfg", "CFGOverride", model=unet, cfg=1.0, start_percent=0.769, end_percent=1.0)
+    later = node("later_rescale", "RescaleCFG", model=later, multiplier=0.5)
+    structure = sample("structure", first, "cond", node("empty", "EmptyTrellis2LatentStructure", batch_size=1), 12, "normal")
+    voxel = node("voxel", "VaeDecodeStructureTrellis2", samples=structure, vae=vae, resolution="32")
+    node("shape_stage", "Trellis2ShapeStage", positive=["cond", 0], negative=["cond", 1], voxel=voxel)
+    shape = sample("shape", later, "shape_stage", ["shape_stage", 2], 20, "normal")
+    node("up_stage", "Trellis2UpsampleStage", positive=["shape_stage", 0], negative=["shape_stage", 1],
+         shape_latent=shape, vae=vae, target_resolution=1024)
+    fine = sample("fine", later, "up_stage", ["up_stage", 2], 12, "simple")
+    mesh = node("mesh", "VaeDecodeShapeTrellis", samples=fine, vae=vae)
+    # TRELLIS.2 hands back a thin double-walled shell; this makes one watertight surface of it.
+    closed = node("remesh", "RemeshMesh", **{
+        "mesh": mesh, "resolution": 768, "sign_mode": "solid", "sign_mode.fill": 20.0, "sign_mode.qef": False,
+        "band": 1.0, "project_back": 0.0, "fix_poles": False, "smooth_iters": 20, "drop_small_components": 0.01,
+        "precluster_max_verts": 20_000_000})
+    node("save", "SaveGLB", mesh=closed, filename_prefix="trellis")
+    labels = {"structure": "Laying out the shape", "shape": "Shaping", "fine": "Refining the shape",
+              "mesh": "Building the mesh", "remesh": "Closing the mesh"}
+    weights = {"structure": 6.0, "shape": 8.0, "fine": 12.0, "mesh": 6.0, "remesh": 8.0}
+    return graph, labels, weights
+
+
+def step_coarse_trellis(stage: Stage) -> None:
+    """TRELLIS.2 (INT8, on the private ComfyUI): cut-out -> rough mesh."""
+    started = time.monotonic()
+    import shutil
+
+    import numpy as np
+    import pyfqmr
+    import trimesh
+    from comfylib import Comfy, newest
+
+    source = cutout_image(stage) or find_image(stage)
+    stage.log(f"TRELLIS.2 from {stage.relative(source)}")
+    framed = trellis_frame(source)
+    for old in stage.out_dir.glob("coarse*.glb"):
+        old.unlink()
+    count = max(1, int(stage.params["candidates"]))
+    seed = int(stage.params["seed"])
+
+    work = stage.out_dir / "_comfy"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    model_paths = work / "model_paths.yaml"
+    model_paths.write_text(COMFY_MODEL_PATHS.read_text() + f"trellis:\n  base_path: {COMFY_MODELS}\n  clip_vision: clip_vision\n")
+
+    faces, extracted = [], []
+    stage.progress("coarse", 0.02, "Starting TRELLIS.2")
+    progress = ComfyProgress(stage, "coarse", 0.04, 0.34 / count)
+    comfy = Comfy(progress, work, stage.out_dir / "comfy.log", python=str(COMFY_PYTHON), model_paths=model_paths)
+    try:
+        framed.save(comfy.dirs["input"] / "reference.png")
+        comfy.wait_ready()
+        for number in range(1, count + 1):
+            progress.low = 0.04 + 0.34 * (number - 1) / count
+            progress.prefix = "" if count == 1 else f"Rough shape {number} of {count}: "
+            graph, labels, weights = trellis_workflow(seed + number - 1)
+            comfy.run(graph, labels, weights, timeout_minutes=20, expected_seconds=60.0)
+            made = newest(comfy.dirs["output"], "trellis", ".glb")
+            if made is None:
+                raise SystemExit("geometry: TRELLIS.2 finished without writing a mesh; see geometry/comfy.log")
+            mesh = trimesh.load(made, force="mesh", process=False)
+            made.unlink()
+            extracted.append(int(len(mesh.faces)))
+            if len(mesh.faces) > TRELLIS_FACES:
+                simplifier = pyfqmr.Simplify()
+                simplifier.setMesh(np.asarray(mesh.vertices), np.asarray(mesh.faces))
+                simplifier.simplify_mesh(target_count=TRELLIS_FACES, aggressiveness=5, preserve_border=True, verbose=False)
+                vertices, triangles, _ = simplifier.getMesh()
+                mesh = trimesh.Trimesh(vertices=vertices, faces=triangles, process=False)
+            else:
+                mesh = trimesh.Trimesh(vertices=mesh.vertices, faces=mesh.faces, process=False)
+            mesh.export(coarse_file(stage, number))
+            faces.append(int(len(mesh.faces)))
+    finally:
+        comfy.stop()
+    shutil.rmtree(work, ignore_errors=True)
+    report = {"seconds": round(time.monotonic() - started, 1), "faces": faces[0], "faces_extracted": extracted[0],
+              "candidates": count, "seeds": [seed + i for i in range(count)], "model": "trellis2-int8"}
+    (stage.out_dir / "coarse.json").write_text(json.dumps(report, indent=2))
 
 
 def step_enhance(stage: Stage) -> None:
@@ -344,14 +484,16 @@ def hi3d_workflow(passes: list[int], steps: int, seed: int) -> tuple[dict, dict,
     return graph, labels, weights
 
 
-class RefineProgress:
-    """Passes ComfyUI's progress on as the second part of this stage's own."""
+class ComfyProgress:
+    """Passes ComfyUI's progress on as one part of this stage's own."""
 
-    def __init__(self, stage: Stage) -> None:
+    def __init__(self, stage: Stage, step: str, low: float, span: float) -> None:
         self.stage, self.name, self.log = stage, stage.name, stage.log
+        self.step, self.low, self.span, self.prefix = step, low, span, ""
 
     def progress(self, step: str, fraction: float | None = None, message: str | None = None) -> None:
-        self.stage.progress("refine", round(0.42 + 0.48 * (fraction or 0.0), 3), message)
+        self.stage.progress(self.step, round(self.low + self.span * (fraction or 0.0), 3),
+                            f"{self.prefix}{message}" if message and self.prefix else message)
 
 
 def step_refine_hi3d(stage: Stage) -> None:
@@ -396,7 +538,7 @@ def step_refine_hi3d(stage: Stage) -> None:
             gpu_peak[0] = max(gpu_peak[0], gpu_used() or 0)
 
     stage.progress("refine", 0.40, f"Starting Hi3D for passes {tuple(passes)}")
-    comfy = Comfy(RefineProgress(stage), work, stage.out_dir / "comfy.log", python=str(COMFY_PYTHON), model_paths=model_paths)
+    comfy = Comfy(ComfyProgress(stage, "refine", 0.42, 0.48), work, stage.out_dir / "comfy.log", python=str(COMFY_PYTHON), model_paths=model_paths)
     threading.Thread(target=watch_gpu, daemon=True).start()
     try:
         hi3d_frame(foreground or reference).save(comfy.dirs["input"] / "reference.png")
@@ -447,7 +589,7 @@ def step_refine_hi3d(stage: Stage) -> None:
     (stage.out_dir / "refine.json").write_text(json.dumps(report, indent=2))
 
 
-STEPS = {"coarse": step_coarse, "enhance": step_enhance, "refine": step_refine, "refine_hi3d": step_refine_hi3d}
+STEPS = {"coarse": step_coarse, "coarse_trellis": step_coarse_trellis, "enhance": step_enhance, "refine": step_refine, "refine_hi3d": step_refine_hi3d}
 
 
 # -- orchestration -------------------------------------------------------------
@@ -459,7 +601,7 @@ def plan_steps(stage: Stage) -> list[str]:
     own_coarse = bool(p.get("coarse_mesh"))
     steps: list[str] = []
     if want in ("all", "coarse") and not own_coarse:
-        steps.append("coarse")
+        steps.append("coarse_trellis" if p["rough_model"] == "trellis2" else "coarse")
     if want in ("all", "refine"):
         if p["enhance"] and not p.get("clay_image"):
             steps.append("enhance")
@@ -477,6 +619,9 @@ def orchestrate(stage: Stage) -> None:
     if "refine_hi3d" in steps and (missing := hi3d_missing()):
         raise SystemExit(f"geometry: Hi3D is not set up ({missing} not found). Run scripts/setup-hi3d.sh, "
                          "or set the detail model back to Direct3D-V3.")
+    if "coarse_trellis" in steps and (missing := trellis_missing()):
+        raise SystemExit(f"geometry: TRELLIS.2 is not set up ({missing} not found). Run scripts/setup-trellis.sh, "
+                         "or set the rough-shape model back to VecShape.")
     for step in steps:
         stage.require_free_gpu(step)
         env = {**os.environ, STEP_ENV: step}
@@ -503,7 +648,7 @@ def orchestrate(stage: Stage) -> None:
         outputs["mesh"] = stage.relative(stage.out_dir / "mesh.glb")
     if (stage.out_dir / "reference.png").is_file() and "enhance" in steps:
         outputs["reference"] = stage.relative(stage.out_dir / "reference.png")
-    for step in ("refine" if step == "refine_hi3d" else step for step in steps):
+    for step in ({"refine_hi3d": "refine", "coarse_trellis": "coarse"}.get(step, step) for step in steps):
         report = stage.out_dir / f"{step}.json"
         if report.is_file():
             metrics[step] = json.loads(report.read_text())

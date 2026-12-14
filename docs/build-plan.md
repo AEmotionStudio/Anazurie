@@ -344,3 +344,79 @@ Through the stage, same inputs: 142 s at 1024 on its own (18 s of that is ComfyU
 **1536 through the stage** (checked afterwards, same inputs): 317 s, 9.1 GB added on the card, 9.5 GB of RAM; 11.0M triangles extracted and reduced to 4.0M in about 15 s. In a close-up it is a little crisper than 1024 at the same 4M triangles (eyelid creases, belt), and the reduction keeps most of what the 11M mesh has. A modest gain for about three more minutes.
 
 **Not checked.** A clay or normal-map reference. An OBJ or PLY rough mesh. The setting in the browser page. A fresh machine: the set-up script was run here with everything already downloaded, so its download and conversion steps ran as separate commands, not from the script.
+
+## Hi3D on a Hunyuan3D-2mini base: trial (2026-12-13)
+
+Asked: can Hi3D work without a base mesh, and would that be better? It cannot. Upstream's docs say "Coarse generation is external to the library"; the base mesh decides which voxels exist and the photo only steers the detail on them. Upstream's image-only demo makes the base with Tencent's Hunyuan3D-2mini (turbo) first, so that was tried as the base in place of VecShape.
+
+The private ComfyUI runs Hunyuan3D-2mini with its own nodes; nothing was installed. Checkpoint: `tencent/Hunyuan3D-2mini`, `hunyuan3d-dit-v2-mini-turbo/model.fp16.safetensors` (3.6 GB, one file with the shape model, decoder and image encoder). Settings: 3072 tokens, Euler, 30 steps, CFG 1, octree 256, "surface net" meshing; about 35 s. ComfyUI's "lcm" sampler gave broken meshes at 5 and at 30 steps. Upstream uses its own consistency scheduler, which ComfyUI does not have, so this is not exactly upstream's sampling.
+
+Same photo and seed, Hi3D INT8 at 1024 on each base (`jobs/hi3d-base-vecshape`, `jobs/hi3d-base-hunyuan`):
+
+![VecShape base, Hi3D on it, Hunyuan3D-2mini base, Hi3D on it](img/hi3d-base-vecshape-vs-hunyuan.png)
+
+- The Hunyuan base is smoother and cleaner than VecShape's, which has tears and holes, and it is made in about 35 s against 126 s.
+- It is less like the photo: the shield is turned edge-on so its emblem is lost, the cape is several times too large, and the sword sits at another angle. VecShape has all three right.
+- Hi3D keeps whatever the base gives it. On the Hunyuan base the result has the same wrong shield and cape, and the eyes came out half closed and uneven; on the VecShape base the tears are healed and the result matches the photo.
+
+On this one photo the VecShape base gives the better result. Not tried: the larger Hunyuan3D-2 and 2.1 models (upstream's own example bases were made with 2.1), other photos, other seeds. Nothing is wired into the stage; a Hunyuan base can already be used by hand as "Your own rough mesh".
+
+The fresh VecShape base came out identical (1,122,228 triangles) to the rough mesh used in every earlier Hi3D test here, so those were VecShape-based runs.
+
+## Hi3D on Hunyuan3D-2.1 and TRELLIS.2 bases: trial (2026-12-13)
+
+Follow-up to the 2mini trial: the larger Hunyuan3D-2.1 as the base, and TRELLIS.2 both as a base and as a model in its own right. Both run on the private ComfyUI with its own nodes; nothing was installed. Same photo, seed 2026, Hi3D INT8 at 1024 on each base.
+
+- **Hunyuan3D-2.1.** `Comfy-Org/hunyuan3D_2.1_repackaged`, `hunyuan_3d_v2.1.safetensors` (7.4 GB). ComfyUI's own "Image to Model (Hunyuan3d 2.1)" graph: 4096 tokens, Euler, 30 steps, CFG 5, octree 256, "surface net". 60 s, 8.1 GB added on the card, 385k triangles.
+- **TRELLIS.2.** `Comfy-Org/TRELLIS.2`: `trellis_2_int8_convrot.safetensors` (5.3 GB), shape VAE (1.1 GB), DINOv3 ViT-L (1.2 GB). The TRELLIS.2 path of ComfyUI's "pixal3d / trellis2 image to model" template, shape only: structure 12 steps, shape at 512 20 steps, upsample to 1024 12 steps. The photo framed its way (tight square, on black). 40 s, 9.1 GB added on the card, 7.7M triangles. Reduced to 1M before Hi3D.
+
+| Base | Base made in | Hi3D on it | Triangles extracted |
+|---|---|---|---|
+| VecShape | 126 s | 105 s | 4.64M |
+| Hunyuan3D-2mini | 35 s | 131 s | 6.29M |
+| Hunyuan3D-2.1 | 60 s | 136 s | 6.03M |
+| TRELLIS.2 at 1024 | 40 s | 138 s | 7.24M |
+
+![Top: VecShape, Hunyuan3D-2mini, Hunyuan3D-2.1 and TRELLIS.2 meshes. Bottom: Hi3D on each](img/hi3d-bases-four.png)
+
+- **Hunyuan3D-2.1** has the same faults as 2mini on this photo: body turned square to the camera, shield edge-on with no emblem, cape far too large, and the sword shortened. Hi3D keeps all of it. No better than 2mini as a base here.
+- **TRELLIS.2** is the closest of the four to the photo: the pose, the three-quarter turn, the shield face, the sword length and the cape size are all right, and it has the lotus on the shield and fine detail without Hi3D. Its raw mesh is not a closed surface, though. It is a thin double-walled shell (not watertight; from behind the renderer sees through it), and ComfyUI's template runs a remesh step after it for that reason, which was not run here.
+- **Hi3D on the TRELLIS.2 mesh** gives a closed, clean surface with the right pose, and sharper eyelids, studs and belt than TRELLIS.2 alone. Two faults: a torn patch at the front of the trousers, and the shield emblem turns into Hi3D's own vague pattern.
+- **Hi3D on VecShape** still stands up: right pose, no torn patch, emblem present. Its base takes three times as long to make and the head is a little flatter.
+
+On this one photo the order is TRELLIS.2 base, then VecShape, then the two Hunyuan models. TRELLIS.2 alone at 40 s is a serious candidate for the whole rough-plus-detail job, if its mesh is closed up afterwards. Not tried: TRELLIS.2 with the template's remesh step, TRELLIS.2 at 1536, its texture stage, other photos, other seeds. One seed each, so the torn patch may be chance. Nothing is wired into the stage. Jobs: `jobs/hi3d-base-hunyuan21`, `jobs/hi3d-base-trellis2`; base meshes and renders in `jobs/hi3d-test/bases`.
+
+Licences: TRELLIS.2 is MIT. Hunyuan3D-2.1 is under the Tencent Hunyuan community licence, which does not cover use in the EU, the UK or South Korea.
+
+## TRELLIS.2 with its remesh step, and as the base for Direct3D-V3: trial (2026-12-13)
+
+Same photo and seed as above.
+
+- **Remesh.** The template's `RemeshMesh` values (768, "solid", fill 20, 20 smoothing passes) added to the TRELLIS.2 graph: 48 s for the whole graph against 40 s without, 10.8 GB added on the card at the peak. The 7.7M-triangle open shell becomes one watertight mesh of 3.45M triangles. It is closed and clean from every side, but the smoothing softens it: the shield's lotus is faint, and there are stray bumps on the back of the head and cape.
+- **Direct3D-V3 at 1024 on that mesh** (reduced to 1M triangles, `jobs/d3d-base-trellis2`): 222 s. On the VecShape base (`jobs/d3d-base-vecshape`): 177 s.
+
+![TRELLIS.2 with remesh, Direct3D-V3 on TRELLIS.2, Direct3D-V3 on VecShape, Hi3D on TRELLIS.2](img/trellis2-base-direct3d.png)
+
+- Direct3D-V3 on the TRELLIS.2 base is the best result so far on this photo. It keeps TRELLIS.2's pose and proportions, sharpens eyes, studs, belt and scarf, cuts the lotus into the shield, and clears most of the bumps from the back of the cape. No torn patch, unlike Hi3D on the same base.
+- Its fault is Direct3D-V3's usual one: flat facets on the trousers. The VecShape-based run has the same facets, and more of them on the cape.
+- Against Direct3D-V3 on VecShape, the difference is mostly in the base: rounder head, fuller cape with a clean back, and the base takes 48 s to make against 126 s. Detail level is about the same.
+
+So TRELLIS.2 plus remesh is a faster and, on this photo, better rough mesh than VecShape for either detail model, and Direct3D-V3 suits it better than Hi3D did. One photo, one seed. Not tried: lighter remesh smoothing, TRELLIS.2 at 1536, other photos. Nothing is wired into the stage.
+
+## TRELLIS.2 as a rough-shape model (2026-12-13)
+
+Two more photos, then wired in. Each ran the whole pipeline (Direct3D-V3 at 1024, texture, bake) on a TRELLIS.2 rough mesh, remeshed and reduced to 1M triangles, against the earlier VecShape jobs for the same photos.
+
+![Axe and lion, front and back: VecShape-based job on the left, TRELLIS.2-based on the right](img/trellis2-rough-axe-lion.png)
+
+- **Axe** (`jobs/6b1f71a3-b31a57`): both are good. TRELLIS.2 has deeper relief on the wolf head and carves runes on both faces. It put the photo's side at the back, turned half a circle from the photo; the detail pass and the texture followed without trouble. Rough mesh 32 s, geometry 112 s in all.
+- **Lion** (`jobs/6b1f7279-1c9c62`): clearly better. The mane is a full mass with strands where VecShape's was a smooth cap with loose fragments, the face is right, and the texture keeps the mane's colours. Its raw mesh was 30M triangles, so the rough mesh took 80 s; geometry 265 s.
+- **Frog**: as above.
+
+Neither model lines the object up with the photo's view: VecShape's lion faces sideways, TRELLIS.2's faces forward. Later stages do not depend on it.
+
+**What was added.** `rough_model` in the Geometry settings (`vecshape` default, `trellis2`). The step `coarse_trellis` in `stages/geometry/run.py` starts the private ComfyUI as the Hi3D step does, frames the cut-out TRELLIS.2's way (tight square, on black), runs the shape half of ComfyUI's template (structure, shape at 512, upsample to 1024) with the template's remesh step, and reduces the result to 1M triangles with pyfqmr. Several candidate shapes run in one ComfyUI session, one seed each. It needs a cut-out: without one, and with no transparency in the photo, the stage stops and says so. `scripts/setup-trellis.sh` fetches the three weight files (7.6 GB) at a pinned revision.
+
+**Checked through the stage.** Two candidates, rough shape only: 136 s, both written, live progress per shape. A whole frog job through the server with `--set geometry.rough_model=trellis2` (`jobs/6b1f7543-fb3b91`): rough shape 59 s (18 s of it ComfyUI starting, about 10 s loading and reducing the mesh), geometry 288 s, bridge 8 s, texture 73 s, bake 8 s; front and back renders of `bake/final.glb` are right. A missing weight file and a photo with no cut-out each stop the stage at once with a plain message. The VecShape path gives the same 1,122,228 triangles as before. Server tests pass.
+
+**Not checked.** The setting in the browser page. TRELLIS.2 with Hi3D through the stage (run by hand earlier). The set-up script's downloads on a fresh machine: here the files were already present. Lighter remesh smoothing. After the reduction to 1M triangles the rough mesh is no longer strictly watertight; Direct3D-V3 and Hi3D both took it.

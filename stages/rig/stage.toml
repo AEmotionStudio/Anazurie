@@ -1,0 +1,83 @@
+name = "rig"
+title = "Rig"
+description = "Gives the game model a skeleton and skin weights with SkinTokens, so it can be posed and animated. Several tries are made and the one that bends best is kept."
+order = 8
+command = [".venv/bin/python", "run.py"]
+
+[[inputs]]
+key = "mesh"
+from = "lowbake"
+output = "mesh"
+
+[[outputs]]
+key = "mesh"
+file = "rigged.glb"
+description = "The model with a skeleton and skin weights"
+
+[[outputs]]
+key = "skeleton"
+file = "skeleton.png"
+description = "The skeleton over the model, front, side and back. Each colour is the area one bone moves."
+
+[[outputs]]
+key = "pose_test"
+file = "pose_test.png"
+description = "The model bent into a test pose. Faces that tore are red."
+
+[[settings]]
+key = "enabled"
+type = "bool"
+default = false
+label = "Rig the model"
+help = "Needs scripts/setup-rig.sh run once. Rigs the game model, so the low-poly mesh has to be on as well; skipped by itself when there is none."
+
+[[settings]]
+key = "tries"
+type = "int"
+default = 4
+min = 1
+max = 12
+label = "Tries"
+help = "SkinTokens gives a different skeleton for each seed. This many are made, a few seconds each, and the one that bends best is kept."
+
+[[settings]]
+key = "seed"
+type = "int"
+default = 0
+min = 0
+max = 2147483647
+label = "Seed"
+help = "The first seed tried; the others follow it."
+
+[[settings]]
+key = "smoothing"
+type = "int"
+default = 2
+min = 0
+max = 6
+label = "Weight smoothing"
+help = "How many times each vertex's weights are averaged with its neighbours'. More makes joints bend more softly and tear less; too much makes stiff things such as a sword bend."
+
+[[settings]]
+key = "bone_names"
+type = "string"
+default = "mixamo"
+choices = ["mixamo", "ue5", "vroid", "articulated"]
+label = "Bone names"
+help = "mixamo: Mixamo's names and rest pose, so Mixamo animations fit. ue5: Unreal Engine's names, with a root bone. vroid: VRM names. articulated: bone_0, bone_1 and so on."
+
+[[settings]]
+key = "skeleton_style"
+type = "string"
+default = "articulation"
+choices = ["articulation", "vroid", "rignet"]
+label = "Skeleton style"
+help = "The kind of rig SkinTokens imitates. articulation: detailed, can have fingers. vroid: anime avatar, can add hair and skirt bones. rignet: a simpler game rig."
+
+[[settings]]
+key = "weights"
+type = "string"
+default = "full"
+choices = ["full", "int8"]
+label = "Model weights"
+help = "full: 1.0 GB. int8: 0.7 GB, fetched with scripts/setup-rig.sh --int8."

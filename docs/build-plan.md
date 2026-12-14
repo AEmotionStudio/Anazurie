@@ -570,3 +570,76 @@ So most of these edges stay, and the unwrap stage keeps treating them as fixed s
 **Not checked.** The game model in the page or in any real renderer: the comparison pictures are drawn by the stage's own point renderer, which reads the normal map with the same frame it was written in, so a renderer that builds its frame differently could shade seams differently. Game engines. Models other than these two. Low-poly meshes at 2,000 and 5,000 vertices. Larger search distances. Whether the occlusion's depth pictures miss thin gaps.
 
 **Not built.** Ray casting (above). Curvature and thickness maps. Taking detail straight from the raw mesh when the detail bake was skipped. Export of the game model in other formats: the export stage still writes the detailed model, and is phase 6.
+
+## Character pipeline, phase 4: skeleton and skin weights (2026-12-14)
+
+A new `rig` stage (order 8, after `lowbake`) gives the game model a skeleton and skin weights. It is off by default and on in the **Game character** preset.
+
+![Skeleton and pose test, frog and lion](img/rig-skeleton.png)
+
+Rows: the frog's skeleton (each colour is the area one bone moves), the frog in the test pose, then the same for the lion. Red faces tore in the test pose.
+
+**Model.** SkinTokens (VAST-AI, MIT), through the Aero-Ex/ComfyUI-SkinTokens node pack (MIT) on the private ComfyUI, the same way Hi3D runs. `scripts/setup-rig.sh` fetches the pack at a pinned commit into `stages/rig/vendor/comfy_nodes` and the converted weights (1.0 GB; 0.66 GB INT8 with `--int8`). Nothing is compiled and no environment is added: the stage uses the texture stage's. The pack's code was read at the pinned commit; it imports only numpy, scipy, PyTorch and ComfyUI.
+
+**Why several tries.** The skeleton depends on the seed. On the frog, four seeds gave 25, 27, 35 and 36 bones: the same body skeleton, with or without extra chains for the cloak and a few finger bones on one hand. A try takes 2 to 4 seconds, so the stage makes four (setting `tries`) and measures each:
+
+| Measure | What it is | Weight in the score |
+|---|---|---|
+| Bend tear | Every joint is bent 45 degrees, two ways. Of the edges that bend deforms, the share by length that ends up under 0.4 or over 2 times as long; mean over joints | 4 |
+| Disagreement | Mean distance from its joints to the nearest joints of the other tries, as a share of the model's size | 8 |
+| Bone distance | Mean distance from each vertex to the bones that move it, weighted, as a share of the model's size | 2 |
+| Joints inside | Share of weighted joints that are inside the surface (six axis lines per joint, majority of odd crossings) | 0.5 on the share outside |
+| Upright two-legged | With named bones: hips, spine, head, both arms and legs present, head above hips, feet below | 0.5 if not |
+
+The lowest score wins. These measures and weights were chosen on two models and are not checked against anyone's judgement of which rig is better; they are a first version. Left-right symmetry of the skeleton was tried as a measure and dropped: finding the mirror plane from the mesh picked the wrong axis on the frog, whose sword, shield and cloak are not symmetric.
+
+**Tidying the chosen rig** (own code):
+
+- Vertices that share a position get the same weights. The game model's vertices are split along UV seams, and SkinTokens weighted the two sides of a seam differently by up to 0.33 (frog) and 0.16 (lion), which would open the seam when the joint bends. After tidying the difference is 0.
+- Two passes of smoothing over the mesh (setting `smoothing`). Measured bend tear by passes, frog: 0.023, 0.013, 0.010, 0.010, 0.008 for 0 to 4; lion: 0.019, 0.014, 0.011, 0.011, 0.010.
+- Loose parts with under 8 % of the vertices follow one bone (six small parts on the frog).
+- Influences under 0.02 dropped, four bones per vertex at most.
+
+**Measured (RTX 4070, four tries, full-precision weights)**
+
+| | Frog | Lion |
+|---|---|---|
+| Bones (with weight) | 27 (23) | 39 (34) |
+| Recognised as upright two-legged | yes | no |
+| Seed kept of 0 to 3 | 0 | 1 |
+| Bend tear before and after tidying | 0.023 → 0.010 | 0.019 → 0.011 |
+| Worst joint after | Neck, 0.07 | Hips, 0.06 |
+| Torn faces in the test pose | 48 | 122 |
+| Bones per vertex | 2.45 | 2.71 |
+| Time | 23.5 s | 25.7 s |
+
+Of the time, 22 to 25 s is ComfyUI starting, loading the weights and the four tries; judging, tidying and the pictures take just over a second. Graphics memory rose by about 2.2 GB at the peak (frog, through the server).
+
+**INT8 weights.** They run, in the same time. On these two models the chosen rigs scored slightly worse (bend tear after tidying 0.013 and 0.014 against 0.010 and 0.011), on different seeds, which is within what one seed to the next changes. Full precision is the default because 1.0 GB against 0.66 GB is not worth choosing on.
+
+**The detailed model is not rigged.** Tried on the lion's 177,000-vertex model: seeds gave 42 to 92 bones, and the stage took 116 s. The stage therefore rigs only the game model and is skipped when there is none.
+
+**Checked**
+
+- Both models directly, and the frog job through the server (`rerun --from rig`): 23.7 s.
+- The rigged file in three.js 0.187 (the page's library) under Node: 27 bones found, rest pose equal to the file to 2e-8, and after turning the left forearm 45 degrees the 1,225 moved vertices land where the stage's own posing puts them, to 2e-8.
+- Rest pose: every joint matrix times its inverse bind matrix is the identity to 1e-8. Weights sum to 1. Positions, UVs, normals, tangents and the three textures are those of the game model.
+- Skipped when off and when there is no game model.
+
+**Not checked**
+
+- The rigged model in the page's viewer, in a game engine or in Blender (Blender is not installed here).
+- Any character other than these two. Whether the score picks the rig a person would pick.
+- The `ue5`, `vroid` and `articulated` names and the `vroid` and `rignet` skeleton styles: only `mixamo` with `articulation` was run.
+- Whether Mixamo animations play correctly on the result. The node pack says its `mixamo` option follows Mixamo's rest pose; that is its claim.
+
+**Known shortcomings**
+
+- The frog got no finger bones on the left hand and only a thumb on the right: SkinTokens does not see fingers on a 4,000-vertex mitten hand.
+- The shield is weighted across the upper arm and forearm, so it bends at the elbow; the cloak follows the spine, and its corner tears in the test pose. Stiff props are only made rigid when they are loose parts, and LATO.2 welds the sword and shield into the body.
+- The lion's bones carry Mixamo names (its forelegs are "Arm"), which mean nothing on a four-legged animal. The stage reports `humanoid: false`; the animation phase must not treat it as a person.
+- The test pose for anything not two-legged bends every joint 25 degrees in alternating directions. It shows tearing but is not a pose an animal takes.
+
+**Not built**
+
+- A skeleton view in the page (the pictures stand in for it), seams along limb rings from the skeleton, mirrored weights, a fallback to UniRig, fingers and face.

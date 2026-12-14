@@ -52,6 +52,7 @@
 
   // What the selected job can show, best first: its models, then the images behind them.
   const choices = [
+    { key: "rig.mesh", label: "Rigged model" },
     { key: "lowbake.mesh", label: "Game model" },
     { key: "bake.mesh", label: "Final" },
     { key: "texture.mesh", label: "Textured" },
@@ -63,6 +64,8 @@
     { key: "geometry.coarse_mesh_2", label: "Rough 2" },
     { key: "geometry.coarse_mesh_3", label: "Rough 3" },
     { key: "geometry.coarse_mesh_4", label: "Rough 4" },
+    { key: "rig.skeleton", label: "Skeleton" },
+    { key: "rig.pose_test", label: "Pose test" },
     { key: "lowbake.comparison", label: "Detailed vs game model" },
     { key: "unwrap.layout", label: "UV layout" },
     { key: "enhance.reference", label: "Detail reference" },
@@ -380,6 +383,15 @@
     </div>
     {#if shown?.key === "bake.mesh"}
       <p class="tip">The textured model with a normal map baked from the full-detail mesh. Switch to Clay to see the surface detail without the colours.</p>
+    {/if}
+    {#if shown?.key === "rig.mesh"}
+      <p class="tip">The game model with its skeleton and skin weights inside the file. It looks the same as the game model here; the Skeleton and Pose test pictures show the rig.</p>
+    {/if}
+    {#if shown?.key === "rig.skeleton"}
+      <p class="tip">The skeleton over the model from the front, side and back. Each colour is the area one bone moves; where colours blend, two bones share the surface.</p>
+    {/if}
+    {#if shown?.key === "rig.pose_test"}
+      <p class="tip">The model bent into a test pose to show how the rig holds up. Red faces were stretched to more than twice their size or squashed. A few at the edge of a cloak are normal; red across a limb means that joint will look wrong when animated, and another seed may do better.</p>
     {/if}
     {#if shown?.key === "lowbake.mesh"}
       <p class="tip">The low-poly mesh carrying the colour, surface detail, metallic, roughness and occlusion of the detailed model. Switch to Wireframe to see how few triangles it has.</p>

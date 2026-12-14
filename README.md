@@ -33,7 +33,8 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 - **Detail model** (Geometry settings) switches the detail pass from Direct3D-V3 to Hi3D v1.0. Both build on the same rough shape, so it is a second opinion when the first result is not what you wanted: tick the rough-shape check, or use **Run again from here** on Geometry. Hi3D needs `scripts/setup-hi3d.sh` run once. At the default 1024 it takes about two minutes; at 1536, about five.
 - **Make a low-poly mesh** (Low-poly mesh settings, or the **Game character** preset) rebuilds the prepared mesh as a light game mesh with LATO.2: about 4,000 vertices and 8,000 triangles by default, 5,000 vertices at most, closed and in one piece where the model is. It appears as **Low-poly** above the viewer; use Wireframe to see the layout. Needs `scripts/setup-retopo.sh` run once, takes about a minute and about 6.5 GB of graphics memory.
 - **Low-poly UVs** follows by itself whenever a low-poly mesh was made: it lays the mesh out flat in a few large islands, all at the same texel density, on the CPU in 10 to 30 seconds (up to a minute and a half on some meshes). **Low-poly UVs** above the viewer shows the mesh with a checker pattern, and **UV layout** the islands. The method can be switched to xatlas under Low-poly UVs.
-- **Low-poly textures** follows the UVs: the low-poly mesh gets the detailed model's colour, surface detail (as a normal map), metallic and roughness, plus an ambient occlusion map, all at 2048 by default. It takes about a minute on the CPU and needs no graphics memory. **Game model** above the viewer shows the result, and **Detailed vs game model** shows the two side by side under the same light. A skeleton and animation are the next steps being built; the export stage still writes the detailed model.
+- **Low-poly textures** follows the UVs: the low-poly mesh gets the detailed model's colour, surface detail (as a normal map), metallic and roughness, plus an ambient occlusion map, all at 2048 by default. It takes about a minute on the CPU and needs no graphics memory. **Game model** above the viewer shows the result, and **Detailed vs game model** shows the two side by side under the same light. The export stage still writes the detailed model.
+- **Rig the model** (Rig settings, or the **Game character** preset) gives the game model a skeleton and skin weights with SkinTokens. It makes four tries with different seeds, a few seconds each, measures how each one bends and keeps the best, then tidies its weights. A two-legged character gets Mixamo bone names by default; other shapes, such as a four-legged animal, get a skeleton too, but the names then mean little. **Skeleton** and **Pose test** above the viewer show the result; the pose test marks in red the faces that tore when the model was bent. Needs `scripts/setup-rig.sh` run once, takes about 25 seconds and about 2.2 GB of graphics memory. Animation is the next step being built.
 - **Optional extras** take your own clay render or normal map, or your own rough mesh (GLB, OBJ or PLY). A rough mesh of your own skips the rough-shape model. They also take photos of the back, sides, top and bottom for the texture; without them the unseen sides are made up from the front photo.
 - **Other formats** (under the viewer, on a finished job) exports OBJ with separate texture files, FBX with the textures embedded, or STL and 3MF for 3D printing. FBX is written by Blender, so Blender must be installed (on the PATH, or as the Flatpak `org.blender.Blender`; set `STUDIO_BLENDER` to use another copy). FBX carries the colour and normal maps but not metallic and roughness; use GLB or OBJ when those matter. The print files come from the full-detail mesh, 100 mm on the longest side, standing upright.
 - **Soft / Side / Front light**, **Picture** and **Turntable** sit above the viewer. Picture downloads the current view as a PNG with a transparent background; Turntable records one full turn as a WebM video.
@@ -60,6 +61,7 @@ scripts/studio.sh run photo.png --preset game-character          # also make a L
 scripts/studio.sh rerun <job> --from retopo --set retopo.enabled=true --set retopo.vertex_count=5000
 scripts/studio.sh rerun <job> --from unwrap --set unwrap.max_stretch=2.0   # fewer, larger UV islands
 scripts/studio.sh rerun <job> --from lowbake --set lowbake.size=4096       # larger maps for the game model
+scripts/studio.sh rerun <job> --from rig --set rig.enabled=true --set rig.tries=8   # rig the game model, trying eight seeds
 scripts/studio.sh run photo.png --set geometry.detail_model=hi3d   # Hi3D for the detail pass
 scripts/studio.sh run photo.png --set geometry.rough_model=vecshape # VecShape for the rough shape
 scripts/studio.sh stages                              # every stage and setting
@@ -71,7 +73,7 @@ Results land in `jobs/<job>/`: `bake/final.glb` is the finished model, `texture/
 
 ## How it is put together
 
-A job passes through ten stages, one at a time. Each stage is a separate program in its own folder with its own Python environment, so they cannot break each other.
+A job passes through eleven stages, one at a time. Each stage is a separate program in its own folder with its own Python environment, so they cannot break each other.
 
 | Stage | Folder | What it does | Typical time |
 |---|---|---|---|
@@ -84,6 +86,7 @@ A job passes through ten stages, one at a time. Each stage is a separate program
 | Low-poly mesh (optional) | `stages/retopo` | LATO.2 rebuilds the prepared mesh as a game mesh of up to 5,000 vertices | about 1 min |
 | Low-poly UVs | `stages/unwrap` | UV islands for the low-poly mesh: our own seams and flattening, packed into one square; skipped when there is no low-poly mesh | 10–30 s |
 | Low-poly textures | `stages/lowbake` | Colour, normal, and occlusion-roughness-metallic maps for the low-poly mesh, taken from the textured model; skipped when there is no low-poly mesh | about 1 min |
+| Rig | `stages/rig` | A skeleton and skin weights for the game model, from SkinTokens; the best of several tries. Off unless asked for | about 25 s |
 | Export (optional) | `stages/export` | OBJ zip, FBX, STL, 3MF | about 15 s |
 
 Other folders:
@@ -129,6 +132,7 @@ The low-poly mesh stage is optional too, and has its own environment:
 
 ```sh
 scripts/setup-retopo.sh   # about 12 GB: PyTorch 2.8 environment, LATO.2 weights (3.6 GB), DINOv2 (1.1 GB)
+scripts/setup-rig.sh      # 1 GB: SkinTokens weights and its node pack, run on the texture stage's ComfyUI
 ```
 
 Nothing is compiled. LATO.2's code and the `sakalond/ComfyUI-LATO2` runners that start it are kept in `stages/retopo/vendor` at pinned commits; the runners replace LATO.2's compiled extensions with plain Python and rebuild its faces into one closed surface. Weights go to `models/lato2`.

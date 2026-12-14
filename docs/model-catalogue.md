@@ -299,6 +299,8 @@ GLB covers Godot, Unreal and Unity imports, so the main pipeline can be Blender-
 | [Anymate](https://github.com/yfde/Anymate) | Rig + skin baseline | HF card Apache | Open (V card) | — | — | Weaker |
 | [RigNet](https://github.com/zhan-xu/RigNet) | 2020 baseline | GPL-3.0 | Open | — | — | Obsolete |
 
+**Built as the `rig` stage (2026-12-14):** SkinTokens through the Aero-Ex node pack on the private ComfyUI, full-precision weights by default. Four seeds are tried and scored by a bend test, agreement between tries, distance from surface to bones and joints inside the body; the best is kept and its weights are made equal across UV seams, smoothed, pruned and capped at four bones. **Measured here (RTX 4070):** about 25 s for four tries, 2 to 4 s a try, about 2.2 GB of graphics memory; 27 bones on the frog, 39 on the lion. Checked in three.js against the stage's own posing. The INT8 weights run and scored slightly worse on two models. Rigging the 177,000-vertex detailed model gave 42 to 92 bones depending on the seed, so only the game model is rigged. Figures and shortcomings in `docs/build-plan.md`.
+
 **Benchmark (SkinTokens paper, authors' numbers; lower is better)**
 
 | Method | Skeleton error (ModelsResource / Articulation-XL 2.0) | Skin error | Motion error |

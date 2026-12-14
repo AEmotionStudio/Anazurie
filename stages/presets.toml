@@ -31,7 +31,10 @@ size = 4096
 [[preset]]
 name = "game-character"
 title = "Game character"
-description = "Adds a low-poly game mesh of about 4,000 vertices, rebuilt by LATO.2, laid out with UVs and given the detailed model's colour, normal, roughness, metallic and occlusion maps. Needs scripts/setup-retopo.sh run once. About two and a half minutes slower."
+description = "Adds a low-poly game mesh of about 4,000 vertices, rebuilt by LATO.2, laid out with UVs and given the detailed model's colour, normal, roughness, metallic and occlusion maps, then rigged with a skeleton and skin weights by SkinTokens. Needs scripts/setup-retopo.sh and scripts/setup-rig.sh run once. About three minutes slower."
 
 [preset.settings.retopo]
+enabled = true
+
+[preset.settings.rig]
 enabled = true

@@ -1,11 +1,19 @@
 """Export stage: the finished model in other formats.
 
-* obj  - the textured model as OBJ + MTL + texture files, zipped.
-* fbx  - the textured model with its textures embedded, written by Blender
-  (found on the PATH, as the Flatpak org.blender.Blender, or named in
-  STUDIO_BLENDER).
+* obj  - the model as OBJ + MTL + texture files, zipped.
+* fbx  - the model as binary FBX with colour and normal pictures embedded and,
+  when the model has them, its skeleton, skin weights and animation clips.
+  Written by our own writer (stages/fbxlib.py); nothing else is needed.
+* glb  - the model as GLB at its real size, standing on the floor.
+* godot, unity, unreal - a zip for that engine: the model in the format and
+  size the engine expects, its pictures arranged the engine's way, and a note
+  on importing it.
 * stl, 3mf - the shape only, from the full-detail mesh, sized in millimetres
   and standing upright (Z up) for 3D printing.
+
+Which model is exported is the ``model`` setting: the most finished one there
+is (animated, then rigged, then the game model, then the detailed model), the
+game model or the detailed model.
 
 Runs in the bridge stage's environment (`.venv` is a link to it).
 """
@@ -15,10 +23,6 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
-import os
-import shlex
-import shutil
-import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -27,15 +31,28 @@ import numpy as np
 
 STAGE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(STAGE_DIR.parent))
-from glblib import accessor, image_bytes, read_glb  # noqa: E402
+sys.path.insert(0, str(STAGE_DIR))
+from character import UNREAL_NAMES, Character, resized_glb  # noqa: E402
+from fbxlib import write_fbx  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
-FORMATS = ("obj", "fbx", "stl", "3mf")
+PRINT = ("stl", "3mf")
+ENGINES = ("godot", "unity", "unreal")
+FORMATS = ("obj", "fbx", "glb", *PRINT, *ENGINES)
+FILES = {"obj": "model_obj.zip", "fbx": "model.fbx", "glb": "model.glb", "stl": "model.stl", "3mf": "model.3mf",
+         "godot": "character_godot.zip", "unity": "character_unity.zip", "unreal": "character_unreal.zip"}
+# The stages whose model can be exported, most finished first, and what each adds.
+SOURCES = (("animate", "animated"), ("rig", "rigged"), ("lowbake", "game"), ("bake", "detailed"), ("texture", "detailed"))
 
 
 def outputs_of(stage: Stage, name: str) -> dict:
     path = stage.job_dir / name / "result.json"
     return json.loads(path.read_text()).get("outputs", {}) if path.is_file() else {}
+
+
+def metrics_of(stage: Stage, name: str) -> dict:
+    path = stage.job_dir / name / "result.json"
+    return json.loads(path.read_text()).get("metrics", {}) if path.is_file() else {}
 
 
 def existing(stage: Stage, relative: str | None) -> Path | None:
@@ -49,44 +66,62 @@ def lines(fmt: str, values: np.ndarray) -> bytes:
     return out.getvalue()
 
 
-def export_obj(stage: Stage, target: Path) -> dict:
-    model = existing(stage, outputs_of(stage, "bake").get("mesh")) or existing(stage, outputs_of(stage, "texture").get("mesh"))
-    if model is None:
-        raise SystemExit("export: there is no textured model to export yet")
-    doc, blob = read_glb(model)
-    prim = doc["meshes"][0]["primitives"][0]
-    attributes = prim["attributes"]
-    positions = accessor(doc, blob, attributes["POSITION"])
-    faces = accessor(doc, blob, prim["indices"]).reshape(-1, 3).astype(np.int64) + 1
-    uv = accessor(doc, blob, attributes["TEXCOORD_0"]) if "TEXCOORD_0" in attributes else None
-    normals = accessor(doc, blob, attributes["NORMAL"]) if "NORMAL" in attributes else None
-
-    material = doc["materials"][prim["material"]] if "material" in prim else {}
-    pbr = material.get("pbrMetallicRoughness", {})
-    pictures: dict[str, bytes] = {}
-    if "baseColorTexture" in pbr:
-        pictures["albedo.png"] = image_bytes(doc, blob, pbr["baseColorTexture"]["index"])
-    if "normalTexture" in material:
-        pictures["normal.png"] = image_bytes(doc, blob, material["normalTexture"]["index"])
-    texture_files = outputs_of(stage, "texture")
-    for key in ("roughness", "metallic"):
-        found = existing(stage, texture_files.get(key))
+def chosen_model(stage: Stage) -> tuple[Path, str]:
+    """The model to export and what it is: animated, rigged, game or detailed."""
+    which = str(stage.params["model"])
+    for name, kind in SOURCES:
+        if (which == "detailed") != (kind == "detailed") and which != "auto":
+            continue
+        found = existing(stage, outputs_of(stage, name).get("mesh"))
         if found is not None:
-            pictures[f"{key}.png"] = found.read_bytes()
+            return found, kind
+    if which == "game":
+        raise SystemExit("export: this job has no game model; turn on the low-poly mesh and run it, or export the detailed model")
+    raise SystemExit("export: there is no textured model to export yet")
+
+
+def extension(data: bytes) -> str:
+    return ".jpg" if data[:2] == b"\xff\xd8" else ".png"
+
+
+def channels(character: Character) -> dict[str, "Image.Image"]:  # noqa: F821
+    """Occlusion (when the model has it), roughness and metallic as separate grey pictures."""
+    from PIL import Image
+
+    if "orm" not in character.pictures:
+        return {}
+    red, green, blue = Image.open(io.BytesIO(character.pictures["orm"])).convert("RGB").split()
+    return {**({"occlusion": red} if character.has_occlusion else {}), "roughness": green, "metallic": blue}
+
+
+def png(image) -> bytes:
+    out = io.BytesIO()
+    image.save(out, "PNG", compress_level=6)
+    return out.getvalue()
+
+
+def export_obj(character: Character, target: Path) -> dict:
+    faces = character.faces + 1
+    uv, normals = character.uv, character.normals
+    pictures = {f"{key}{extension(character.pictures[key])}": character.pictures[key] for key in ("albedo", "normal") if key in character.pictures}
+    pictures.update({f"{key}.png": png(image) for key, image in channels(character).items()})
+    names = {Path(name).stem: name for name in pictures}
 
     mtl = ["newmtl studio", "Ka 1 1 1", "Kd 1 1 1", "Ks 0 0 0", "illum 2"]
-    if "albedo.png" in pictures:
-        mtl.append("map_Kd albedo.png")
-    if "roughness.png" in pictures:
+    if "albedo" in names:
+        mtl.append(f"map_Kd {names['albedo']}")
+    if "roughness" in names:
         mtl.append("map_Pr roughness.png")
-    if "metallic.png" in pictures:
+    if "metallic" in names:
         mtl.append("map_Pm metallic.png")
-    if "normal.png" in pictures:
-        mtl += ["map_Bump -bm 1.0 normal.png", "norm normal.png"]
+    if "occlusion" in names:
+        mtl.append("map_Ka occlusion.png")
+    if "normal" in names:
+        mtl += [f"map_Bump -bm 1.0 {names['normal']}", f"norm {names['normal']}"]
 
     obj = io.BytesIO()
     obj.write(b"# 3DStudio export. Y up, front +Z. Textures: see model.mtl\nmtllib model.mtl\no model\n")
-    obj.write(lines("v %.6f %.6f %.6f", positions))
+    obj.write(lines("v %.6f %.6f %.6f", character.positions))
     if uv is not None:
         obj.write(lines("vt %.6f %.6f", np.column_stack([uv[:, 0], 1.0 - uv[:, 1]])))  # OBJ counts V from the bottom
     if normals is not None:
@@ -97,44 +132,154 @@ def export_obj(stage: Stage, target: Path) -> dict:
     obj.write(lines("f " + " ".join([corner] * 3), np.repeat(faces, repeat, axis=1)))
 
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as archive:
-        archive.writestr("model.obj", obj.getvalue())
-        archive.writestr("model.mtl", "\n".join(mtl) + "\n")
+        archive.writestr(zipfile.ZipInfo("model.obj"), obj.getvalue(), zipfile.ZIP_DEFLATED)
+        archive.writestr(zipfile.ZipInfo("model.mtl"), "\n".join(mtl) + "\n", zipfile.ZIP_DEFLATED)
         for name, data in pictures.items():
             archive.writestr(zipfile.ZipInfo(name), data, zipfile.ZIP_STORED)  # PNG is already compressed
-    return {"faces": int(len(faces)), "textures": sorted(pictures), "from": stage.relative(model)}
+    return {"faces": int(len(faces)), "textures": sorted(pictures)}
 
 
-def blender_command() -> list[str] | None:
-    """How to start Blender here, or None when it is not installed."""
-    given = os.environ.get("STUDIO_BLENDER")
-    if given:
-        return shlex.split(given)
-    if shutil.which("blender"):
-        return ["blender"]
-    if shutil.which("flatpak"):
-        found = subprocess.run(["flatpak", "info", "org.blender.Blender"], capture_output=True, timeout=30)
-        if found.returncode == 0:
-            return ["flatpak", "run", "org.blender.Blender"]
-    return None
+def sizing(character: Character, height_m: float) -> tuple[float, np.ndarray]:
+    """What turns the model's own units into metres at the height asked for, standing on the floor: the factor and
+    the move to make first."""
+    low, tall = float(character.positions[:, 1].min()), float(np.ptp(character.positions[:, 1]))
+    return height_m / max(tall, 1e-9), np.array([0.0, -low, 0.0])
 
 
-def export_fbx(stage: Stage, target: Path) -> dict:
-    model = existing(stage, outputs_of(stage, "bake").get("mesh")) or existing(stage, outputs_of(stage, "texture").get("mesh"))
-    if model is None:
-        raise SystemExit("export: there is no textured model to export yet")
-    blender = blender_command()
-    if blender is None:
-        raise SystemExit("export: FBX needs Blender, which was not found. Install it, or set STUDIO_BLENDER to the command that starts it.")
-    done = subprocess.run(
-        [*blender, "--background", "--factory-startup", "--python", str(STAGE_DIR / "blender_fbx.py"), "--", str(model), str(target)],
-        capture_output=True, text=True, timeout=900,
-    )
-    marker = next((line for line in done.stdout.splitlines() if line.startswith("FBX-OK")), None)
-    if done.returncode != 0 or marker is None or not target.is_file():
-        tail = "\n".join((done.stdout + done.stderr).strip().splitlines()[-15:])
-        print(tail, file=sys.stderr)
-        raise SystemExit("export: Blender did not write the FBX (details in this stage's log)")
-    return {"from": stage.relative(model), "blender": " ".join(blender), "faces": int(marker.split("faces=")[1])}
+def fbx_file(character: Character, target: Path, pictures: dict) -> dict:
+    """Write the character, which must already be in centimetres. ``pictures``: FBX slot -> (file name, bytes or None)."""
+    bones = None
+    if character.bones:
+        bones = {"names": character.bones, "parents": character.parents, "local": character.local, "bind": character.bind,
+                 "weights": character.weights}
+    write_fbx(target, positions=character.positions, faces=character.faces, normals=character.normals, tangents=character.tangents,
+              uv=character.uv, name=character.name, colour=character.colour, pictures=pictures, bones=bones, clips=character.clips)
+    return {"faces": int(len(character.faces)), "bones": len(character.bones), "clips": [clip["name"] for clip in character.clips]}
+
+
+def export_fbx(model: Path, target: Path, height_m: float) -> dict:
+    character = Character(model)
+    factor, shift = sizing(character, height_m)
+    character.resize(factor * 100.0, shift)
+    slots = {"DiffuseColor": "albedo", "NormalMap": "normal"}
+    pictures = {slot: (key + extension(character.pictures[key]), character.pictures[key]) for slot, key in slots.items() if key in character.pictures}
+    return fbx_file(character, target, pictures)
+
+
+def looping(stage: Stage, kind: str) -> list[str]:
+    if kind != "animated":
+        return []
+    return [name for name, clip in metrics_of(stage, "animate").get("clips", {}).items() if clip.get("looped")]
+
+
+def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, height_m: float) -> dict:
+    """A zip for one engine: the model the way that engine reads it best, its pictures, and a note on importing."""
+    from PIL import Image, ImageChops
+
+    character = Character(model)
+    factor, shift = sizing(character, height_m)
+    loops = looping(stage, kind)
+    files: dict[str, bytes] = {}
+    info: dict[str, object] = {}
+    work = stage.out_dir / f"_{engine}"
+    title = {"animated": "Animated character", "rigged": "Rigged character", "game": "Game model", "detailed": "Detailed model"}[kind]
+    steps: list[str] = []
+
+    def holds() -> str:
+        text = "the mesh"
+        if character.bones:
+            text += f", a skeleton of {len(character.bones)} bones and its skin weights"
+        if character.clips:
+            text += f", and {len(character.clips)} animation clips ({', '.join(clip['name'] for clip in character.clips)})"
+        return text
+
+    if engine == "godot":
+        renamed = {name: f"{name}-loop" for name in loops}
+        resized_glb(model, work, factor, shift, clip_names=renamed)
+        files["character.glb"] = work.read_bytes()
+        work.unlink()
+        info["loop_names"] = sorted(renamed.values())
+        head = [f"{title} for Godot 4", "",
+                f"character.glb holds {holds()}, with its pictures inside. It is {height_m:g} m tall, in metres, Y up, standing on the floor."]
+        steps.append("Copy character.glb into your project folder. Godot imports it by itself.")
+        if loops:
+            steps.append(f"The clips that repeat ({', '.join(loops)}) are named with -loop at the end, which makes Godot's importer set them to loop.")
+        if character.bones:
+            steps.append("To use animations made for other characters: double-click the file, pick the Skeleton3D node, and under "
+                         "Retarget set Bone Map to a new BoneMap with the profile SkeletonProfileHumanoid.")
+    else:
+        character.resize(factor * 100.0, shift)
+        parts = channels(character)
+        pictures: dict[str, tuple[str, None]] = {}
+        if "albedo" in character.pictures:
+            albedo = "albedo" + extension(character.pictures["albedo"])
+            files[albedo] = character.pictures["albedo"]
+            pictures["DiffuseColor"] = (albedo, None)
+        normal = Image.open(io.BytesIO(character.pictures["normal"])).convert("RGB") if "normal" in character.pictures else None
+        if engine == "unity":
+            head = [f"{title} for Unity", "",
+                    f"character.fbx holds {holds()}. It is {height_m:g} m tall (the file is in centimetres, which Unity converts), Y up, "
+                    "standing on the floor. The pictures lie beside it."]
+            steps.append("Copy every file of this folder into one folder under Assets, all at once, so Unity finds the pictures.")
+            if normal is not None:
+                files["normal.png"] = character.pictures["normal"] if extension(character.pictures["normal"]) == ".png" else png(normal)
+                pictures["NormalMap"] = ("normal.png", None)
+                steps.append("Unity makes a material with the colour and normal pictures. If it asks to mark normal.png as a normal map, accept.")
+            if parts:
+                # Unity's standard materials read metallic from red and smoothness (the opposite of roughness) from alpha.
+                metal, smooth = parts["metallic"], ImageChops.invert(parts["roughness"])
+                files["metallic_smoothness.png"] = png(Image.merge("RGBA", (metal, metal, metal, smooth)))
+                step = "In the material, set Metallic Map to metallic_smoothness.png (metallic in red, smoothness in alpha)"
+                if "occlusion" in parts:
+                    files["occlusion.png"] = png(parts["occlusion"])
+                    step += " and Occlusion to occlusion.png"
+                steps.append(step + ". Select each of those pictures and untick sRGB (Color Texture).")
+            if character.bones:
+                steps.append("Select character.fbx. On the Rig tab set Animation Type to Humanoid and press Apply, so animations made "
+                             "for other humanoid characters fit. Unity matches the bones by their names.")
+            if loops:
+                steps.append(f"On the Animation tab tick Loop Time for the clips that repeat: {', '.join(loops)}.")
+        else:
+            if character.bones:
+                info["bones_renamed"] = character.rename(UNREAL_NAMES)
+                character.add_root()
+            head = [f"{title} for Unreal Engine 5", "",
+                    f"character.fbx holds {holds()}. It is {height_m:g} m tall, in centimetres, Y up (Unreal turns it upright on import), "
+                    "standing on the floor. The pictures lie beside it."]
+            step = "Drag every file of this folder into the Content Browser."
+            if character.bones:
+                step += " For character.fbx tick Skeletal Mesh" + (" and Import Animations." if character.clips else ".")
+            steps.append(step)
+            wiring = ["albedo to Base Color"] if "albedo" in character.pictures else []
+            if normal is not None:
+                # Unreal reads the green channel of a normal map the other way up.
+                red, green, blue = normal.split()
+                files["normal_directx.png"] = png(Image.merge("RGB", (red, ImageChops.invert(green), blue)))
+                pictures["NormalMap"] = ("normal_directx.png", None)
+                wiring.append("normal_directx to Normal (its green channel is already flipped for Unreal)")
+            if parts:
+                occlusion = parts.get("occlusion") or Image.new("L", parts["roughness"].size, 255)
+                files["orm.png"] = png(Image.merge("RGB", (occlusion, parts["roughness"], parts["metallic"])))
+                wiring.append("from orm, red to Ambient Occlusion, green to Roughness and blue to Metallic")
+                steps.append("Open orm and turn sRGB off.")
+            if wiring:
+                steps.append("In the material, connect " + "; ".join(wiring) + ".")
+            if character.bones:
+                steps.append("The bones the Unreal mannequin also has carry its names, under a bone called root, so the engine's retargeting "
+                             "tools can match them. The bones do not point the way the mannequin's do, so its animations need retargeting, not copying.")
+            if loops:
+                steps.append(f"Turn on Loop where you use the clips that repeat: {', '.join(loops)}.")
+        info.update(fbx_file(character, work, pictures))
+        files["character.fbx"] = work.read_bytes()
+        work.unlink()
+
+    note = "\n".join([*head, "", *[f"{k}. {step}" for k, step in enumerate(steps, 1)]]) + "\n"
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as archive:
+        for name, data in files.items():
+            stored = zipfile.ZIP_STORED if name.endswith((".png", ".jpg")) else zipfile.ZIP_DEFLATED
+            archive.writestr(zipfile.ZipInfo(name), data, stored)
+        archive.writestr(zipfile.ZipInfo("README.txt"), note, zipfile.ZIP_DEFLATED)
+    return {**info, "files": sorted([*files, "README.txt"])}
 
 
 def print_mesh(stage: Stage):
@@ -202,7 +347,7 @@ def main() -> None:
     unknown = sorted(set(wanted) - set(FORMATS))
     if unknown:
         raise SystemExit(f"export: unknown format {', '.join(unknown)}; choose from {', '.join(FORMATS)}")
-    for old in ("model_obj.zip", "model.fbx", "model.stl", "model.3mf"):
+    for old in FILES.values():
         (stage.out_dir / old).unlink(missing_ok=True)
     if not wanted:
         stage.log("no extra formats asked for")
@@ -211,31 +356,50 @@ def main() -> None:
 
     outputs: dict[str, str] = {}
     metrics: dict[str, object] = {}
+    height = float(stage.params["height_m"])
+    if set(wanted) - set(PRINT):
+        model, kind = chosen_model(stage)
+        metrics["model"] = {"from": stage.relative(model), "kind": kind}
+        stage.log(f"exporting the {kind} model, {stage.relative(model)}")
+    done = 0
+
+    def start(fmt: str, message: str) -> Path:
+        stage.progress(fmt, 0.05 + 0.9 * done / len(wanted), message)
+        outputs[fmt] = stage.relative(stage.out_dir / FILES[fmt])
+        return stage.out_dir / FILES[fmt]
+
     if "obj" in wanted:
-        stage.progress("obj", 0.05, "Writing OBJ and textures")
-        path = stage.out_dir / "model_obj.zip"
-        metrics["obj"] = export_obj(stage, path)
-        outputs["obj"] = stage.relative(path)
+        metrics["obj"] = export_obj(Character(model), start("obj", "Writing OBJ and textures"))
+        done += 1
     if "fbx" in wanted:
-        stage.progress("fbx", 0.25, "Writing FBX with Blender")
-        path = stage.out_dir / "model.fbx"
-        metrics["fbx"] = export_fbx(stage, path)
-        outputs["fbx"] = stage.relative(path)
-    if "stl" in wanted or "3mf" in wanted:
-        stage.progress("print", 0.4, "Preparing the mesh for printing")
+        metrics["fbx"] = export_fbx(model, start("fbx", "Writing FBX"), height)
+        done += 1
+    if "glb" in wanted:
+        target = start("glb", "Writing GLB")
+        character = Character(model)
+        resized_glb(model, target, *sizing(character, height))
+        metrics["glb"] = {"faces": int(len(character.faces)), "bones": len(character.bones), "clips": [c["name"] for c in character.clips]}
+        done += 1
+    for engine in ENGINES:
+        if engine in wanted:
+            metrics[engine] = package(stage, engine, model, kind, start(engine, f"Packing for {engine.capitalize()}"), height)
+            done += 1
+    if set(wanted) & set(PRINT):
+        stage.progress("print", 0.05 + 0.9 * done / len(wanted), "Preparing the mesh for printing")
         mesh, info = print_mesh(stage)
         if not info["watertight"]:
             stage.log("the mesh has open edges; most slicers repair this on import")
         metrics["print"] = info
-        for fmt in ("stl", "3mf"):
+        for fmt in PRINT:
             if fmt in wanted:
-                stage.progress("print", 0.8, f"Writing {fmt.upper()}")
-                path = stage.out_dir / f"model.{fmt}"
+                path = start(fmt, f"Writing {fmt.upper()}")
                 if fmt == "stl":
                     mesh.export(path, file_type="stl")
                 else:
                     write_3mf(path, np.asarray(mesh.vertices), np.asarray(mesh.faces))
-                outputs[fmt] = stage.relative(path)
+                done += 1
+    if set(wanted) - set(PRINT):
+        metrics["height_m"] = height
     for key, rel in outputs.items():
         metrics.setdefault("bytes", {})[key] = stage.job_path(rel).stat().st_size
     stage.finish(outputs, metrics)

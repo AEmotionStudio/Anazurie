@@ -721,3 +721,68 @@ Time: 139 s for the three default clips through the server, 186 s for four. Per 
 **Not built**
 
 - A second motion model (Kimodo), motion from video, creature motion, cloth and spring bones, root-motion clips with a separate root bone, blending between clips, FBX export (phase 6).
+
+---
+
+## Character pipeline, phase 6: export (2026-12-14)
+
+The export stage now writes the game character, not only the detailed model, and no longer needs Blender.
+
+**What was built**
+
+| Piece | Where | What it does |
+|---|---|---|
+| FBX writer | `stages/fbxlib.py` | Binary FBX 7.4 with numpy and zlib only: mesh (normals, tangents, UVs), material, pictures embedded or beside the file, skeleton, skin clusters, bind pose, one animation stack per clip. Y up, centimetres. Rotations are written as XYZ angles, kept continuous from frame to frame |
+| Model reader | `stages/export/character.py` | Reads any of the pipeline's GLBs (detailed, game, rigged, animated) into one form; resizes it, renames bones, adds a root bone; rewrites a GLB at a new size without a scaled node |
+| Stage | `stages/export/run.py` | Formats `obj, fbx, glb, godot, unity, unreal, stl, 3mf`. New settings: `model` (auto, game, detailed) and `height_m` (default 1.7) |
+| Page | `app/ui/src/App.svelte` | Tick boxes for the new formats, a **Model** choice and a **Height** field in the export row |
+
+`stages/export/blender_fbx.py` is removed.
+
+**The engine packages** (each a zip with a README.txt of import steps)
+
+| | Model file | Pictures | Engine-specific |
+|---|---|---|---|
+| Godot | `character.glb`, metres | inside the GLB | Clips that repeat are named `Name-loop`, which Godot's importer turns into looping animations |
+| Unity | `character.fbx`, centimetres | `albedo`, `normal`, `metallic_smoothness` (metallic in red, smoothness in alpha), `occlusion` | — |
+| Unreal | `character.fbx`, centimetres | `albedo`, `normal_directx` (green flipped), `orm` | Bones renamed to the mannequin's names (24 of the frog's 27), under an added `root` bone |
+
+**Measured (frog job, animated model, 8,248 triangles, 27 bones, 3 clips)**
+
+| | Result |
+|---|---|
+| Time, six formats (obj, fbx, glb, godot, unity, unreal), through the server | 2.7 s |
+| Time, detailed model (299,446 triangles), same six | 6.9 s |
+| FBX size, pictures embedded | 7.2 MB (0.9 MB without pictures) |
+| Package sizes | 9.6 to 10.3 MB |
+
+**Checked**
+
+- **Blender 5.3 reads the FBX and GLB files as we wrote them.** For `model.fbx`, both engine FBX files, `model.glb` and the Godot GLB of the animated frog: vertex positions at the rest pose and at four frames of each of the three clips (13 poses) are within 0.0000007 m of our own skinning; UVs match exactly; vertices and faces are in our order; pictures load; bones, clip names and lengths are right. Normals differ by up to 0.34 degrees in the FBX and the GLB alike.
+- **three.js 0.187 FBXLoader** reads the animated FBX: same 13 poses within 0.0000025 m, 27 bones, 3 clips, colour and normal pictures attached.
+- **A stress clip** (every one of the lion's 39 bones turning by more than a full turn, the root travelling): Blender within 0.0000007 m, three.js within 0.00001 m, at four frames.
+- **Other models:** the detailed model (180,037 vertices, no normals), the game model without a rig, the rigged frog without clips, and the rigged lion (39 bones) all read back in Blender with positions within 0.0000002 m and UVs exact.
+- **By eye:** Blender renders of the Unity FBX and the Godot GLB at a frame of the run show the same textured frog.
+- **Through the server and on the page** (headless Chromium, real frog job): the new boxes, the Model choice and the Height field are there; ticking Godot with Game model and 0.6 m ran the stage with those settings; no page errors.
+- Asking for the game model on a job without one stops with a message that says what to do.
+- The packages come out byte for byte the same on a second run.
+- Server tests and the page's type-check pass.
+
+**Not checked**
+
+- **Unity, Unreal and Godot themselves.** No import was run in any of the three. Unity is installed here but has no licence for running without its window; Godot and Unreal are not installed. Blender and three.js are lenient readers, and Unity and Unreal use Autodesk's own FBX reader, which may object to something they let through. The import steps in each README come from how those engines are documented to behave, not from trying them.
+- Whether Unity's Humanoid mapping accepts this skeleton, and whether Unreal's retargeting tools pick up the renamed bones.
+- Animation between the stored frames. Each frame is a key; a program that plays between keys blends the XYZ angles, which for a fast turn is not quite the turn in the GLB.
+- STL and 3MF were not changed and not re-checked beyond running.
+
+**Known shortcomings**
+
+- FBX carries colour and normal pictures only; metallic, roughness and occlusion come as separate files in the engine packages and have to be connected by hand, as the READMEs say.
+- The Unreal bones have the mannequin's names but not its bone directions, so mannequin animations need Unreal's retargeting.
+- The detailed model is written with 180,037 separate vertices as it stands in the GLB; nothing is welded.
+- One mesh and one material per file.
+
+**Not built**
+
+- Root-motion clips, a ready-made Unity or Unreal material, VRM export, USD, level-of-detail meshes, a collision shape.
+

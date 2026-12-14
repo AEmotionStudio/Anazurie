@@ -1,6 +1,6 @@
 name = "export"
 title = "Export"
-description = "Writes the finished model in other formats: OBJ with separate texture files, FBX, or STL and 3MF for 3D printing."
+description = "Writes the finished model in other formats: OBJ, FBX and GLB, ready-made packages for Godot, Unity and Unreal, or STL and 3MF for 3D printing. A rigged or animated model keeps its skeleton and clips in FBX, GLB and the engine packages."
 order = 10
 command = [".venv/bin/python", "run.py"]
 
@@ -17,7 +17,27 @@ description = "OBJ, MTL and texture files in one zip"
 [[outputs]]
 key = "fbx"
 file = "model.fbx"
-description = "FBX with the textures embedded (written by Blender)"
+description = "FBX with the colour and normal pictures embedded, and the skeleton and animation clips when the model has them"
+
+[[outputs]]
+key = "glb"
+file = "model.glb"
+description = "GLB at the height asked for, in metres, standing on the floor"
+
+[[outputs]]
+key = "godot"
+file = "character_godot.zip"
+description = "For Godot 4: GLB, with clips that repeat named so that Godot loops them, and a note on importing"
+
+[[outputs]]
+key = "unity"
+file = "character_unity.zip"
+description = "For Unity: FBX, pictures arranged for Unity's materials, and a note on importing"
+
+[[outputs]]
+key = "unreal"
+file = "character_unreal.zip"
+description = "For Unreal Engine 5: FBX with Unreal's bone names and a root bone, pictures arranged for Unreal, and a note on importing"
 
 [[outputs]]
 key = "stl"
@@ -34,7 +54,24 @@ key = "formats"
 type = "string"
 default = ""
 label = "Extra formats"
-help = "Any of obj, fbx, stl, 3mf, separated by commas. FBX needs Blender installed. Empty: this stage is skipped. The page's Export buttons fill this in for a finished job."
+help = "Any of obj, fbx, glb, godot, unity, unreal, stl, 3mf, separated by commas. Empty: this stage is skipped. The page's Export buttons fill this in for a finished job."
+
+[[settings]]
+key = "model"
+type = "string"
+default = "auto"
+choices = ["auto", "game", "detailed"]
+label = "Model to export"
+help = "auto: the most finished model the job has (animated, else rigged, else the game model, else the detailed model). game: the low-poly model, with its skeleton and clips if it has them. detailed: the full-detail textured model. STL and 3MF always come from the full-detail mesh."
+
+[[settings]]
+key = "height_m"
+type = "float"
+default = 1.7
+min = 0.01
+max = 100.0
+label = "Height (m)"
+help = "How tall the model is in FBX, GLB and the engine packages. It stands on the floor. OBJ keeps the pipeline's own size, one unit on the longest side."
 
 [[settings]]
 key = "print_size_mm"

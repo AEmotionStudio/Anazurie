@@ -255,9 +255,9 @@ None of this needs a differentiable rasteriser, so nvdiffrast is not involved. T
 | Weight clean-up, bend test | numpy on the GLB skin data | To build |
 | Retargeting, foot lock, looping | Own Python on joint transforms | To build |
 | GLB export with skin and clips | Extend our GLB writer (`stages/glblib.py`) | To build |
-| FBX export | **Only step with no easy replacement.** `stages/export/blender_fbx.py` uses Blender today. Candidates to check: Assimp's FBX exporter, or keep Blender as an optional extra for FBX only | To investigate |
+| FBX export | Our own binary FBX 7.4 writer, `stages/fbxlib.py` (numpy and zlib): mesh, pictures, skeleton, skin, bind pose, clips | **Built 2026-12-14.** Read back in Blender 5.3 and three.js; not yet opened in Unity or Unreal |
 
-GLB covers Godot, Unreal and Unity imports, so the main pipeline can be Blender-free with FBX as an optional extra.
+No step of the pipeline needs Blender now. It is used here only as one of the programs exported files are checked in.
 
 ---
 
@@ -424,9 +424,9 @@ No controlled quality-loss measurements were found for any of these.
 | Low-poly bake | Own ray-cast baker in `stages/bake`, no Blender | same | Ray caster; colour, metallic, roughness, AO maps; cage measurement |
 | Rig | SkinTokens (int8) | same; UniRig fallback | Weight clean-up, validation, fingers, face |
 | Animation | HY-Motion | Kimodo; GEM-X for video | Retargeter, foot lock, loop closer, root motion |
-| Export | Own GLB writer with skin and clips | same | Engine presets; FBX without Blender to investigate |
+| Export | Own GLB and FBX writers with skin and clips; packages for Godot, Unity and Unreal | same | Built as the `export` stage; engine imports still to be tried by hand |
 
-**Build order:** retopology → UVs → low-poly bake → rig → animation and retargeting → engine export. The pipeline stays inside 3DStudio with no Blender step, FBX export aside.
+**Build order:** retopology → UVs → low-poly bake → rig → animation and retargeting → engine export. The pipeline stays inside 3DStudio with no Blender step.
 
 ---
 
@@ -436,7 +436,7 @@ No controlled quality-loss measurements were found for any of these.
 - Stage contract and helpers are in `stages/stagelib.py` (`previous_result`, `finish`, `require_free_gpu`).
 - Alternative models within a stage are a string setting with `choices`, as in `stages/geometry/stage.toml` and `plan_steps` in `stages/geometry/run.py`.
 - Optional stages use a `bool enabled` setting and finish with `{"skipped": True}`.
-- Blender is used only by `stages/export/blender_fbx.py` (via `blender_command()` in `stages/export/run.py`). New stages should not depend on it; see section 10.
+- Blender is not used by any stage (the FBX writer is `stages/fbxlib.py`). New stages should not depend on it; see section 10.
 - UI: settings forms are built from the manifests, but the viewer's model list is fixed in `app/ui/src/App.svelte`, and `app/ui/src/lib/Viewer.svelte` has no `AnimationMixer`, so animations will not play until it is added.
 - To add later: a per-model download button with licence acceptance, showing the licence class from this catalogue.
 

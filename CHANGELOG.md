@@ -1,0 +1,55 @@
+# Changelog
+
+What changed in 3DStudio, newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
+
+## 2026-12-14: the character pipeline
+
+A finished model can now go on to become a rigged, animated game character. Six stages were added or reworked; all are off unless asked for, so a plain photo-to-model job behaves as before. The **Game character** and **Animated character** presets turn them on.
+
+### Added
+
+- **Low-poly mesh** (`retopo`): LATO.2 rebuilds the 300,000-triangle model as a game mesh of about 4,000 vertices. About a minute, 6.5 GB of graphics memory. Set up with `scripts/setup-retopo.sh`.
+- **Low-poly UVs** (`unwrap`): our own seams, flattening and packing, giving a few large islands at one texel density. xatlas remains as a setting.
+- **Low-poly textures** (`lowbake`): colour, normal, and occlusion-roughness-metallic maps baked from the detailed model onto the game mesh, on the CPU, without Blender.
+- **Rig** (`rig`): a skeleton and skin weights from SkinTokens. Several seeds are tried and the one that bends best is kept. Set up with `scripts/setup-rig.sh`.
+- **Animate** (`animate`): motion clips written from lines of text by HY-Motion 1.0 and fitted to the rig by our own code, which finds a loop, retargets the motion, and holds standing feet still. Two-legged characters only. Set up with `scripts/setup-animate.sh` (15 GB).
+- **Export of the game character**: FBX and GLB now carry the skeleton, skin weights and clips, at a height you set, standing on the floor.
+- **Engine packages**: a zip each for Godot, Unity and Unreal, with the model, its pictures arranged for that engine, and import steps.
+- **Viewer**: plays animation clips, shows the rest pose, and can draw the bones. New views for the low-poly mesh, its UV layout, the game model, a side-by-side with the detailed model, the skeleton, the pose test and the clips.
+- **Presets**: Game character and Animated character.
+- `docs/model-catalogue.md`: the models and tools considered for each step, with licences.
+
+### Changed
+
+- **FBX is written by 3DStudio itself** (`stages/fbxlib.py`). Blender is no longer needed by any stage.
+- **Export follows a Model choice**: the most finished model the job has, the game model, or the detailed model. Before, it always wrote the detailed model. Pick **Detailed model** to get the old behaviour on a job that has a game model.
+- The export stage runs after the new stages (order 10).
+
+### Removed
+
+- `stages/export/blender_fbx.py` and the `STUDIO_BLENDER` setting.
+
+### Known limits
+
+- The character stages have been measured on two characters, a frog and a lion. The lion is rigged but not animated, because the motion model only knows how people move.
+- The exported files were read back in Blender and three.js and match what was written. They have not yet been imported into Unity, Unreal or Godot.
+- FBX carries colour and normal pictures only; the engine packages bring metallic, roughness and occlusion as separate files to connect by hand.
+- Animation is slow to start and uses about 17 GB of system memory, because its text model runs on the processor.
+- HY-Motion's licence does not allow use in the EU, the UK or South Korea. The ComfyUI-LATO2 runners used by the low-poly stage are under GPL-3.0.
+
+## 2026-12-13: first version
+
+### Added
+
+- Photo to textured 3D model on one machine: cut-out, optional Enhance, geometry, mesh preparation, texture and detail bake, run as separate stages by a local server with a browser page.
+- **Rough-shape models**: VecShape, then TRELLIS.2 as a second choice.
+- **Detail models**: Direct3D-V3, then Hi3D v1.0 as a second choice.
+- **Texture**: UltraTex, with colour, metallic, roughness and a normal map baked from the full-detail mesh.
+- Checks before the slow steps: the cut-out, and a choice between several rough shapes.
+- Photos of the back, sides, top and bottom for the texture.
+- Export to OBJ, FBX (through Blender), STL and 3MF.
+- Presets, a job list with **Run again from here**, and **Free space**.
+
+### Changed
+
+- TRELLIS.2 became the default rough-shape model.

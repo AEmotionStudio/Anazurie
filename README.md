@@ -1,8 +1,10 @@
 # 3DStudio
 
-Turns a photo into a textured 3D model on your own machine. Drop a photo in the browser page, wait about six minutes, and download a GLB with colour, metallic, roughness and normal maps.
+Turns a photo into a textured 3D model on your own machine, and on from there to a rigged, animated game character. Drop a photo in the browser page, wait about six minutes, and download a GLB with colour, metallic, roughness and normal maps. With the **Animated character** preset the job goes on for about five more minutes: a low-poly mesh, UVs, baked textures, a skeleton with skin weights, and idle, walk and run clips, exported as GLB or FBX or as a package for Godot, Unity or Unreal.
 
-Geometry comes from TRELLIS.2 (rough shape) and Direct3D-V3 (detail), with VecShape as a second rough-shape model and Hi3D as an optional second detail model. Texture comes from UltraTex. Everything runs locally; the page is served to this machine only.
+Geometry comes from TRELLIS.2 (rough shape) and Direct3D-V3 (detail), with VecShape as a second rough-shape model and Hi3D as an optional second detail model. Texture comes from UltraTex. The game mesh comes from LATO.2, the rig from SkinTokens and the motion from HY-Motion 1.0; the UV unwrap, texture baking, motion fitting and the GLB and FBX writers are 3DStudio's own. Everything runs locally; the page is served to this machine only, and no step needs Blender.
+
+The character stages are new and have been measured on two characters only; [CHANGELOG.md](CHANGELOG.md) says what changed and [docs/build-plan.md](docs/build-plan.md) what was and was not checked.
 
 Built and measured on Linux with an RTX 4070 (12 GB), 32 GB RAM and swap. It needs about 10 GB of free graphics memory while a job runs.
 
@@ -25,7 +27,7 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 
 ### Useful options in the page
 
-- **Preset** fills in the settings for a common goal. Low-poly makes a 20,000-triangle model with a 2K texture; Max detail turns Enhance on and makes a one-million-triangle model with a 4K normal map. Settings can still be changed after picking one.
+- **Preset** fills in the settings for a common goal. Low-poly makes a 20,000-triangle model with a 2K texture; Max detail turns Enhance on and makes a one-million-triangle model with a 4K normal map; Game character adds the low-poly game mesh with its textures and a rig; Animated character adds motion clips to that. Settings can still be changed after picking one.
 - **Check the cut-out and the rough shape before going on** stops the job twice: after a few seconds, to show how the object was cut out of the photo, and after about a minute, to show the rough shape before the slow detail pass. Set **Rough shapes to try** (Geometry settings) to 2–4 to get several shapes to choose from; the one on screen when you press the button is the one used. Each extra shape adds about a minute and a half.
 - **A photo with a transparent background** is used as it is: your own cut-out replaces the automatic one.
 - **Enhance** (off by default) first turns the photo into a normal map, and the detail pass follows that instead of the photo. It gives crisper surface detail and adds about a minute. It can change small features such as eyes; look at **Detail reference** to see what it made.
@@ -33,11 +35,16 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 - **Detail model** (Geometry settings) switches the detail pass from Direct3D-V3 to Hi3D v1.0. Both build on the same rough shape, so it is a second opinion when the first result is not what you wanted: tick the rough-shape check, or use **Run again from here** on Geometry. Hi3D needs `scripts/setup-hi3d.sh` run once. At the default 1024 it takes about two minutes; at 1536, about five.
 - **Make a low-poly mesh** (Low-poly mesh settings, or the **Game character** preset) rebuilds the prepared mesh as a light game mesh with LATO.2: about 4,000 vertices and 8,000 triangles by default, 5,000 vertices at most, closed and in one piece where the model is. It appears as **Low-poly** above the viewer; use Wireframe to see the layout. Needs `scripts/setup-retopo.sh` run once, takes about a minute and about 6.5 GB of graphics memory.
 - **Low-poly UVs** follows by itself whenever a low-poly mesh was made: it lays the mesh out flat in a few large islands, all at the same texel density, on the CPU in 10 to 30 seconds (up to a minute and a half on some meshes). **Low-poly UVs** above the viewer shows the mesh with a checker pattern, and **UV layout** the islands. The method can be switched to xatlas under Low-poly UVs.
-- **Low-poly textures** follows the UVs: the low-poly mesh gets the detailed model's colour, surface detail (as a normal map), metallic and roughness, plus an ambient occlusion map, all at 2048 by default. It takes about a minute on the CPU and needs no graphics memory. **Game model** above the viewer shows the result, and **Detailed vs game model** shows the two side by side under the same light. The export stage still writes the detailed model.
+- **Low-poly textures** follows the UVs: the low-poly mesh gets the detailed model's colour, surface detail (as a normal map), metallic and roughness, plus an ambient occlusion map, all at 2048 by default. It takes about a minute on the CPU and needs no graphics memory. **Game model** above the viewer shows the result, and **Detailed vs game model** shows the two side by side under the same light.
 - **Rig the model** (Rig settings, or the **Game character** preset) gives the game model a skeleton and skin weights with SkinTokens. It makes four tries with different seeds, a few seconds each, measures how each one bends and keeps the best, then tidies its weights. A two-legged character gets Mixamo bone names by default; other shapes, such as a four-legged animal, get a skeleton too, but the names then mean little. **Skeleton** and **Pose test** above the viewer show the result; the pose test marks in red the faces that tore when the model was bent. Needs `scripts/setup-rig.sh` run once, takes about 25 seconds and about 2.2 GB of graphics memory.
 - **Animate the model** (Animate settings, or the **Animated character** preset) writes motion clips from lines of text and fits them to the rigged model. In **Clips**, write one clip per part between semicolons, as `Name: what the person does`; the default is an idle, a walk and a run. The motion comes from HY-Motion 1.0, which only knows how people move, so this works for two-legged characters and is skipped for anything else. Where a motion repeats, the stage keeps one stretch of it and closes it into a loop that stays on the spot; feet that stand on the ground are held still. **Animated** above the viewer plays the clips (pick one in the corner of the view; **Bones** draws the skeleton), and **Clips** shows six moments of each. Needs `scripts/setup-animate.sh` run once (15 GB), takes about 40 seconds a clip plus 20 to start, about 5.5 GB of graphics memory and about 17 GB of system memory. HY-Motion's licence does not allow use in the EU, the UK or South Korea; read it before using the clips.
 - **Optional extras** take your own clay render or normal map, or your own rough mesh (GLB, OBJ or PLY). A rough mesh of your own skips the rough-shape model. They also take photos of the back, sides, top and bottom for the texture; without them the unseen sides are made up from the front photo.
-- **Other formats** (under the viewer, on a finished job) exports OBJ with separate texture files, FBX with the textures embedded, or STL and 3MF for 3D printing. FBX is written by Blender, so Blender must be installed (on the PATH, or as the Flatpak `org.blender.Blender`; set `STUDIO_BLENDER` to use another copy). FBX carries the colour and normal maps but not metallic and roughness; use GLB or OBJ when those matter. The print files come from the full-detail mesh, 100 mm on the longest side, standing upright.
+- **Other formats** (under the viewer, on a finished job) writes the model for use elsewhere. **Model** picks which one: the most finished the job has (animated, else rigged, else the game model, else the detailed model), the game model, or the detailed model. **Height** is how tall it is in FBX, GLB and the engine packages, where it stands on the floor.
+  - **OBJ**: OBJ, MTL and separate texture files in a zip, at the pipeline's own size.
+  - **FBX**: binary FBX with the colour and normal pictures embedded and, when the model has them, its skeleton, skin weights and animation clips. 3DStudio writes it itself; Blender is not needed. FBX has no place for metallic and roughness, so use GLB or an engine package when those matter.
+  - **GLB**: the same model as a GLB in metres.
+  - **Godot**, **Unity**, **Unreal**: a zip for that engine with a note on importing. Godot gets a GLB whose repeating clips are named so that Godot loops them. Unity gets an FBX with metallic and smoothness in one picture and occlusion in another. Unreal gets an FBX with Unreal's bone names under a root bone, an occlusion-roughness-metallic picture and a normal map with green flipped.
+  - **STL**, **3MF**: the shape only, for 3D printing, from the full-detail mesh, 100 mm on the longest side, standing upright.
 - **Soft / Side / Front light**, **Picture** and **Turntable** sit above the viewer. Picture downloads the current view as a PNG with a transparent background; Turntable records one full turn as a WebM video.
 - **Free space** (top of the job list, or per job) deletes the full-detail and rough meshes of finished jobs, which are most of a job's size. The finished model stays. Re-baking or exporting print files in full detail afterwards needs Geometry run again.
 - **Rename** on a job card changes its name.
@@ -53,6 +60,7 @@ scripts/studio.sh run photo.png --review --set geometry.candidates=3
 scripts/studio.sh continue <job> --set geometry.pick=2   # use the second rough shape
 scripts/studio.sh run photo.png --view-back back.png --view-left left.png
 scripts/studio.sh rerun <job> --from export --set export.formats=obj,fbx,stl,3mf
+scripts/studio.sh rerun <job> --from export --set export.formats=godot,unity,unreal --set export.height_m=1.2
 scripts/studio.sh slim [<job>]                        # free space on one job, or all
 scripts/studio.sh rerun <job> --from texture --set texture.seed=7
 scripts/studio.sh run photo.png --set enhance.enabled=true
@@ -90,15 +98,17 @@ A job passes through twelve stages, one at a time. Each stage is a separate prog
 | Low-poly textures | `stages/lowbake` | Colour, normal, and occlusion-roughness-metallic maps for the low-poly mesh, taken from the textured model; skipped when there is no low-poly mesh | about 1 min |
 | Rig | `stages/rig` | A skeleton and skin weights for the game model, from SkinTokens; the best of several tries. Off unless asked for | about 25 s |
 | Animate | `stages/animate` | Motion clips from text (HY-Motion 1.0), fitted to the rig, looped and with feet held on the ground. Off unless asked for | about 140 s for three clips |
-| Export (optional) | `stages/export` | OBJ zip, FBX, STL, 3MF | about 15 s |
+| Export (optional) | `stages/export` | OBJ, FBX and GLB with skeleton and clips, packages for Godot, Unity and Unreal, STL, 3MF | 3 s; about 15 s with print files |
 
 Other folders:
 
 - `app/server` — the Rust program (`studio`): job queue, stage runner, local web server.
 - `app/ui` — the browser page (Svelte, TypeScript, Three.js).
 - `scripts/` — setup scripts, the launcher, and `capped.sh`, which runs every stage under a memory limit so a runaway stage is stopped without taking the desktop down.
-- `models/` — downloaded weights (about 45 GB). `jobs/` — one folder per job. Neither is tracked by git.
+- `models/` — downloaded weights (about 45 GB, and about 21 GB more with the three character stages). `jobs/` — one folder per job. Neither is tracked by git.
 - `docs/build-plan.md` — the build log: decisions, measurements and open items.
+- `docs/model-catalogue.md` — the models and tools considered for each step, with licences.
+- `CHANGELOG.md` — what changed, newest first.
 
 Meshes passed between stages are GLB, Y up, front facing +Z.
 

@@ -36,7 +36,9 @@
   let viewer = $state<ReturnType<typeof Viewer> | null>(null);
   let disk = $state<Disk | null>(null);
   let confirmSlim = $state(false);
-  let exportFormats = $state<Record<string, boolean>>({ obj: false, fbx: false, stl: false, "3mf": false });
+  let exportFormats = $state<Record<string, boolean>>({ obj: false, fbx: false, glb: false, godot: false, unity: false, unreal: false, stl: false, "3mf": false });
+  let exportModel = $state("auto");
+  let exportHeight = $state(1.7);
   let dragging = $state(false);
   let sending = $state(false);
   let problem = $state("");
@@ -127,7 +129,7 @@
     if (!formats) return;
     problem = "";
     try {
-      upsert(await rerunJob(selected.id, "export", { export: { formats } }));
+      upsert(await rerunJob(selected.id, "export", { export: { formats, model: exportModel, height_m: Math.min(100, Math.max(0.01, Number(exportHeight) || 1.7)) } }));
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
     }
@@ -429,9 +431,24 @@
       <p class="downloads export">
         Other formats:
         <label title="OBJ, MTL and texture files in one zip"><input type="checkbox" bind:checked={exportFormats.obj} /> OBJ</label>
-        <label title="Textures embedded; written by Blender, which must be installed"><input type="checkbox" bind:checked={exportFormats.fbx} /> FBX</label>
+        <label title="Colour and normal pictures embedded; skeleton and animation clips when the model has them"><input type="checkbox" bind:checked={exportFormats.fbx} /> FBX</label>
+        <label title="At the height given, in metres, standing on the floor"><input type="checkbox" bind:checked={exportFormats.glb} /> GLB</label>
+        <label title="Zip for Godot 4: GLB, clips that repeat named so that Godot loops them, and a note on importing"><input type="checkbox" bind:checked={exportFormats.godot} /> Godot</label>
+        <label title="Zip for Unity: FBX, pictures arranged for Unity's materials, and a note on importing"><input type="checkbox" bind:checked={exportFormats.unity} /> Unity</label>
+        <label title="Zip for Unreal Engine 5: FBX with Unreal's bone names, pictures arranged for Unreal, and a note on importing"><input type="checkbox" bind:checked={exportFormats.unreal} /> Unreal</label>
         <label title="Shape only, from the full-detail mesh, for 3D printing"><input type="checkbox" bind:checked={exportFormats.stl} /> STL</label>
         <label title="Shape only, from the full-detail mesh, for 3D printing"><input type="checkbox" bind:checked={exportFormats["3mf"]} /> 3MF</label>
+        <label title="Which model to write. Most finished: animated, else rigged, else the game model, else the detailed model. STL and 3MF always use the full-detail mesh.">
+          Model
+          <select bind:value={exportModel}>
+            <option value="auto">Most finished</option>
+            <option value="game">Game model</option>
+            <option value="detailed">Detailed model</option>
+          </select>
+        </label>
+        <label title="How tall the model is in FBX, GLB and the engine packages. It stands on the floor.">
+          Height (m) <input type="number" min="0.01" max="100" step="0.05" bind:value={exportHeight} />
+        </label>
         <button type="button" disabled={!Object.values(exportFormats).some(Boolean)} onclick={runExport}>Export</button>
       </p>
     {/if}
@@ -585,6 +602,14 @@
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
+  }
+  .export input[type="number"] {
+    width: 4.5rem;
+  }
+  .export select,
+  .export input[type="number"] {
+    font: inherit;
+    padding: 0.1rem 0.3rem;
   }
   .picture.checker {
     background: repeating-conic-gradient(#2b2e34 0% 25%, #1f2125 0% 50%) 0 0 / 24px 24px;

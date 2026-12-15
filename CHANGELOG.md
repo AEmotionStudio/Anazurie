@@ -2,6 +2,21 @@
 
 What changed in 3DStudio, newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-15: the terminal
+
+### Added
+
+- **Start-up screen** for `scripts/studio.sh`: the Æmotion Studio logo and the 3DStudio wordmark, then the system (OS, CPU, memory, graphics card, free disk), the settings in use (address, memory cap, `STUDIO_*` variables, presets), each stage with its models and whether they are installed, a summary of the jobs on disk, warnings, and the link in a box. It fits itself to narrow terminals.
+- **Live activity** in the terminal while the server runs: one timestamped line per event (job queued, started, finished; stage started, done, ready to check, failed with its log path, cancelled) above a status area with the running job's stage, progress bar and time, the queue, and the graphics card, memory and disk. `studio run`, `continue` and `rerun` use the same view and end with a summary.
+- `[[requires]]` in `stage.toml`: the files a stage needs, with the setup script that fetches them. The start-up screen and `studio stages` check them.
+- `--color auto|always|never`; `NO_COLOR` is respected and piped output is plain.
+- `scripts/logo-to-text.py` and `docs/img/aemotion-logo.png`: the source of the terminal logo.
+
+### Changed
+
+- A stage that cannot start now names its setup script.
+- Sizes in the terminal are in binary units, as `free -h` and nvidia-smi show them.
+
 ## 2026-12-14: the character pipeline
 
 A finished model can now go on to become a rigged, animated game character. Six stages were added or reworked; all are off unless asked for, so a plain photo-to-model job behaves as before. The **Game character** and **Animated character** presets turn them on.

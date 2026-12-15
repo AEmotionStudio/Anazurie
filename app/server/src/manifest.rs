@@ -59,6 +59,44 @@ impl Pause {
     }
 }
 
+/// Something a stage needs on disk, such as a model's weights
+/// (`[[requires]]` in `stage.toml`). Checked at start-up; see [`present`] for
+/// how each entry of `files` is spelled.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Requirement {
+    pub name: String,
+    #[serde(default)]
+    pub files: Vec<String>,
+    /// How to get it: a setup script, or a note such as "downloaded by the first job".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<String>,
+    /// `setting=value`: needed only when the stage's setting has that value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
+}
+
+/// The result of checking one [`Requirement`].
+#[derive(Debug, Clone)]
+pub struct Installed {
+    pub name: String,
+    /// Entries of `files` that were not found.
+    pub missing: Vec<String>,
+    pub setup: Option<String>,
+    /// Needed with the stage's default settings (the stage is on by default,
+    /// and `when` matches the default). Otherwise it is an option.
+    pub by_default: bool,
+    /// Needed whenever the stage runs with its default settings, on or off
+    /// by default (`when` is unset or matches the default).
+    pub when_on: bool,
+    pub when: Option<String>,
+}
+
+impl Installed {
+    pub fn ok(&self) -> bool {
+        self.missing.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Manifest {
     pub name: String,
@@ -77,6 +115,8 @@ pub struct Manifest {
     pub settings: Vec<Setting>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pause: Option<Pause>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<Requirement>,
     /// Folder the manifest was read from. Not part of the file or the API.
     #[serde(skip)]
     pub dir: PathBuf,
@@ -174,8 +214,51 @@ impl Manifest {
                 _ => return Err("pause needs setting, first and rest together, or none of them".into()),
             }
         }
+        for r in &m.requires {
+            if let Some(when) = &r.when {
+                match when.split_once('=') {
+                    Some((key, _)) if m.settings.iter().any(|s| s.key == key) => {}
+                    _ => return Err(format!("requires {:?}: when must be setting=value with a known setting", r.name)),
+                }
+            }
+        }
         m.dir = dir.to_path_buf();
         Ok(m)
+    }
+
+    /// True when the stage runs unless switched off (its `enabled` setting
+    /// defaults to true, or it has none).
+    pub fn on_by_default(&self) -> bool {
+        self.setting("enabled").and_then(|s| s.default.as_ref()).and_then(Value::as_bool).unwrap_or(true)
+    }
+
+    /// The program the stage runs, usually its Python environment.
+    pub fn program(&self) -> PathBuf {
+        self.dir.join(&self.command[0])
+    }
+
+    /// Check every `[[requires]]` entry against the disk.
+    pub fn check_installed(&self, root: &Path) -> Vec<Installed> {
+        let on = self.on_by_default();
+        self.requires
+            .iter()
+            .map(|r| {
+                let matches_default = r.when.as_deref().and_then(|w| w.split_once('=')).is_none_or(|(key, value)| {
+                    self.setting(key).and_then(|s| s.default.as_ref()).is_some_and(|d| match d {
+                        Value::String(text) => text == value,
+                        other => *other.to_string() == *value,
+                    })
+                });
+                Installed {
+                    name: r.name.clone(),
+                    missing: r.files.iter().filter(|f| !present(root, f)).cloned().collect(),
+                    setup: r.setup.clone(),
+                    by_default: on && matches_default,
+                    when_on: matches_default,
+                    when: r.when.clone(),
+                }
+            })
+            .collect()
     }
 
     /// True when `key` names an output marked `bulky`: large, and rebuilt by
@@ -251,6 +334,70 @@ impl Manifest {
         }
         Ok(out)
     }
+}
+
+/// True when one `files` entry of a requirement is on disk. Forms:
+///
+/// - `models/x.pt`: a file or folder, relative to the project folder; it may
+///   start with `${VAR:-default}`, read from the environment.
+/// - `comfy:folder/name`: a file named `name` anywhere under `folder` in one
+///   of the ComfyUI model folders listed in `stages/texture/extra_model_paths.yaml`,
+///   searched the way the stages search them.
+/// - `hf:org/name`: a downloaded Hugging Face repository in the project's cache
+///   (or `HF_HUB_CACHE`).
+/// - `a | b + c`: `a`, or both `b` and `c`.
+pub fn present(root: &Path, spec: &str) -> bool {
+    spec.split(" | ").any(|alternative| alternative.split(" + ").all(|item| present_one(root, item.trim())))
+}
+
+fn present_one(root: &Path, item: &str) -> bool {
+    if let Some(rest) = item.strip_prefix("comfy:") {
+        let Some((folder, name)) = rest.rsplit_once('/') else { return false };
+        return comfy_model_bases(root).iter().any(|base| find_file(&base.join(folder), name, 4));
+    }
+    if let Some(repo) = item.strip_prefix("hf:") {
+        let hub = std::env::var_os("HF_HUB_CACHE").map_or_else(|| root.join("models/hf/hub"), PathBuf::from);
+        let snapshots = hub.join(format!("models--{}", repo.replace('/', "--"))).join("snapshots");
+        return std::fs::read_dir(snapshots).is_ok_and(|mut entries| entries.next().is_some());
+    }
+    let path = expand_env(item);
+    let path = Path::new(&path);
+    if path.is_absolute() { path.exists() } else { root.join(path).exists() }
+}
+
+/// Expand a leading `${VAR:-default}`.
+fn expand_env(item: &str) -> String {
+    let Some(rest) = item.strip_prefix("${") else { return item.to_string() };
+    let Some((inner, after)) = rest.split_once('}') else { return item.to_string() };
+    let (var, default) = inner.split_once(":-").unwrap_or((inner, ""));
+    let value = std::env::var(var).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| default.to_string());
+    format!("{value}{after}")
+}
+
+/// The `base_path` entries of the private ComfyUI's model list, or the
+/// project's own models folder when setup has not written that list yet.
+fn comfy_model_bases(root: &Path) -> Vec<PathBuf> {
+    let list = std::fs::read_to_string(root.join("stages/texture/extra_model_paths.yaml")).unwrap_or_default();
+    let mut bases: Vec<PathBuf> = list
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("base_path:"))
+        .map(|p| PathBuf::from(p.trim()))
+        .collect();
+    if bases.is_empty() {
+        bases.push(root.join("models/comfy"));
+    }
+    bases
+}
+
+fn find_file(dir: &Path, name: &str, depth: u32) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    entries.flatten().any(|e| {
+        let path = e.path();
+        if e.file_name().to_str() == Some(name) && path.is_file() {
+            return true;
+        }
+        depth > 0 && path.is_dir() && find_file(&path, name, depth - 1)
+    })
 }
 
 /// Read every `stages/*/stage.toml`, in running order.
@@ -367,6 +514,36 @@ type = "bool"
         assert!(Manifest::parse(&abs, Path::new("/x/stages/demo")).is_err());
         let up = SAMPLE.replace(".venv/bin/python", "../x/python");
         assert!(Manifest::parse(&up, Path::new("/x/stages/demo")).is_err());
+    }
+
+    #[test]
+    fn requirements() {
+        let dir = std::env::temp_dir().join(format!("studio-req-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("models/comfy/loras/sub")).unwrap();
+        std::fs::create_dir_all(dir.join("models/hf/hub/models--org--name/snapshots/abc")).unwrap();
+        std::fs::write(dir.join("models/comfy/loras/sub/a.safetensors"), b"").unwrap();
+        std::fs::write(dir.join("here.txt"), b"").unwrap();
+        assert!(present(&dir, "here.txt"));
+        assert!(!present(&dir, "gone.txt"));
+        assert!(present(&dir, "comfy:loras/a.safetensors"), "found in a subfolder");
+        assert!(!present(&dir, "comfy:vae/a.safetensors"));
+        assert!(present(&dir, "hf:org/name") && !present(&dir, "hf:org/other"));
+        assert!(present(&dir, "gone.txt | here.txt + comfy:loras/a.safetensors"));
+        assert!(!present(&dir, "gone.txt | here.txt + gone.txt"));
+        assert!(present(&dir, "${STUDIO_TEST_UNSET_VAR:-here}.txt"));
+
+        let m = Manifest::parse(
+            &format!("{SAMPLE}[[requires]]\nname = \"A\"\nfiles = [\"here.txt\"]\n[[requires]]\nname = \"B\"\nwhen = \"resolution=512\"\nfiles = [\"gone.txt\"]\n[[requires]]\nname = \"C\"\nwhen = \"faces=300000\"\nfiles = []\n"),
+            Path::new("/x/stages/demo"),
+        )
+        .unwrap();
+        let found = m.check_installed(&dir);
+        assert!(found[0].ok() && found[0].by_default);
+        assert!(!found[1].ok() && !found[1].by_default, "resolution has no default, so 512 is an option");
+        assert!(found[2].by_default, "numbers compare by their text");
+        let bad = format!("{SAMPLE}[[requires]]\nname = \"A\"\nwhen = \"nope=1\"\n");
+        assert!(Manifest::parse(&bad, Path::new("/x/stages/demo")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

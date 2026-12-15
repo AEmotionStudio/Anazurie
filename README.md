@@ -14,7 +14,11 @@ Built and measured on Linux with an RTX 4070 (12 GB), 32 GB RAM and swap. It nee
 scripts/studio.sh
 ```
 
-This builds anything that is out of date, then prints a link such as `http://127.0.0.1:7860/?token=…`. Open it in a browser. The link carries a one-session key; without it the server refuses requests. Stop with Ctrl-C.
+This builds anything that is out of date, then shows the start-up screen and a link such as `http://127.0.0.1:7860/?token=…`. Open it in a browser. The link carries a one-session key; without it the server refuses requests. Stop with Ctrl-C.
+
+The start-up screen reports the machine (system, CPU, memory, graphics card and its free memory, free disk), the settings in use (memory cap, any `STUDIO_*` variables), each stage with the models it needs and whether they are installed (a missing one names the setup script that fetches it), the jobs on disk, and warnings, for example too little free graphics memory for a job. After that, the terminal keeps a line for each event (a stage started, finished, failed with the path of its log, a job waiting for a check) under a status area that shows the running job's stage, progress and time, with the graphics card, memory and disk below it. `scripts/studio.sh run` shows the same.
+
+Colour is used only in a terminal. Set `NO_COLOR=1` or pass `--color never` to turn it off; piped output is always plain.
 
 In the page:
 

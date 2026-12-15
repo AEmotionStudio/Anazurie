@@ -537,16 +537,7 @@ impl Hub {
         let jobs_dir = self.root.join("jobs");
         let ids: Vec<String> = self.lock().jobs.keys().cloned().collect();
         let used = ids.into_iter().map(|id| { let bytes = size(&jobs_dir.join(&id)); (id, bytes) }).collect();
-        let free = std::process::Command::new("df")
-            .args(["-B1", "--output=avail"])
-            .arg(&jobs_dir)
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .ok()
-            .and_then(|o| String::from_utf8(o.stdout).ok())
-            .and_then(|text| text.lines().nth(1).and_then(|l| l.trim().parse::<u64>().ok()));
-        (used, free)
+        (used, crate::sysinfo::free_space(&jobs_dir))
     }
 
     pub fn cancel(&self, id: &str) -> Result<(), String> {
@@ -626,6 +617,11 @@ impl Hub {
             cancel.flag.store(true, Ordering::SeqCst);
             cancel.notify.notify_one();
         }
+    }
+
+    /// Jobs waiting behind the one that is running.
+    pub fn queue_len(&self) -> usize {
+        self.lock().queue.len()
     }
 
     pub fn is_idle(&self) -> bool {
@@ -724,7 +720,11 @@ impl Hub {
             .kill_on_drop(true);
         let mut child = match cmd.spawn() {
             Ok(child) => child,
-            Err(e) => return fail(self, format!("could not start {}: {e}. Has this stage been set up?", program.display())),
+            Err(e) => {
+                let script = self.root.join("scripts").join(format!("setup-{}.sh", m.name));
+                let hint = if script.is_file() { format!("run scripts/setup-{}.sh first", m.name) } else { "has this stage been set up?".into() };
+                return fail(self, format!("could not start {}: {e}; {hint}", program.display()));
+            }
         };
         self.update(id, |j| {
             let mut s = StageState::new(Status::Running);
@@ -837,7 +837,7 @@ async fn read_line<R: AsyncBufRead + Unpin>(reader: &mut R, buf: &mut Vec<u8>) -
     }
 }
 
-async fn has_systemd_run() -> bool {
+pub async fn has_systemd_run() -> bool {
     Command::new("systemd-run")
         .arg("--version")
         .stdin(Stdio::null())

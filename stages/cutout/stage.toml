@@ -36,3 +36,9 @@ help = "Path inside the job folder. Leave empty to use the first image in input/
 label = "Check the cut-out and the rough shape before going on"
 message = "The cut-out is ready. Everything is built from it: if part of the object is missing, or background was kept, use a cleaner photo or one with a transparent background of your own."
 accept = "Looks right, continue"
+
+# What has to be on disk for this stage to run; the start-up screen checks it.
+[[requires]]
+name = "BiRefNet"
+files = ["hf:ZhengPeng7/BiRefNet"]
+setup = "downloaded by the first job"

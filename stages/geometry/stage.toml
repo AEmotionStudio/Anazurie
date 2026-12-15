@@ -154,3 +154,44 @@ label = "Check the rough shape before adding detail"
 message = "The rough shape is ready. Look at it in the viewer: the detail pass keeps this shape, so a wrong shape is cheaper to redo now."
 accept = "Looks right, add detail"
 retry = "Try another shape"
+
+# What has to be on disk for this stage to run; the start-up screen checks it.
+[[requires]]
+name = "TRELLIS.2"
+when = "rough_model=trellis2"
+files = [
+  "stages/texture/ComfyUI/main.py",
+  "models/comfy/diffusion_models/trellis_2_int8_convrot.safetensors",
+  "models/comfy/vae/trellis_2_shape_vae_bf16.safetensors",
+  "models/comfy/clip_vision/dino_v3_vit_l.safetensors",
+]
+setup = "scripts/setup-trellis.sh"
+
+[[requires]]
+name = "VecShape"
+when = "rough_model=vecshape"
+files = ["hf:wushuang98/VecShape"]
+setup = "downloaded by the first job that uses it"
+
+[[requires]]
+name = "Direct3D-V3"
+when = "detail_model=direct3d-v3"
+files = ["hf:wushuang98/Direct3D-V3-1.1"]
+setup = "downloaded by the first job"
+
+[[requires]]
+name = "DINOv3 (local copy)"
+when = "detail_model=direct3d-v3"
+files = ["models/dinov3-vith16plus/config.json"]
+setup = "scripts/convert-dinov3.py"
+
+[[requires]]
+name = "Hi3D v1.0"
+when = "detail_model=hi3d"
+files = [
+  "stages/texture/ComfyUI/main.py",
+  "models/comfy/checkpoints/hi3d_v1_int8.safetensors",
+  "models/comfy/clip_vision/dinov2-large.safetensors",
+  "models/comfy/clip_vision/clip-vit-large-patch14.safetensors",
+]
+setup = "scripts/setup-hi3d.sh"

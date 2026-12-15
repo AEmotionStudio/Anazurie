@@ -96,3 +96,15 @@ type = "bool"
 default = false
 label = "Keep the motion"
 help = "Do not run the motion model again; fit the motion kept from the last run. For trying the other settings quickly. Ignored when the number of clips has changed."
+
+# What has to be on disk for this stage to run; the start-up screen checks it.
+[[requires]]
+name = "HY-Motion 1.0"
+files = [
+  "stages/texture/ComfyUI/main.py",
+  "stages/animate/vendor/comfy_nodes/ComfyUI-HyMotion/nodes_modular.py",
+  "stages/animate/vendor/comfy_models/hymotion/HY-Motion-1.0/latest.ckpt",
+  "stages/animate/vendor/comfy_models/text_encoders/clip-vit-large-patch14.safetensors",
+  "stages/animate/vendor/comfy_models/text_encoders/Qwen3-8B_fp8.safetensors",
+]
+setup = "scripts/setup-animate.sh"

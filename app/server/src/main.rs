@@ -1,8 +1,12 @@
 //! `studio`: runs the 3DStudio pipeline from the command line or serves the local UI.
 
+mod console;
 mod http;
 mod jobs;
+mod logo;
 mod manifest;
+mod sysinfo;
+mod term;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -11,7 +15,7 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 use serde_json::{Map, Value};
 
-use jobs::{Hub, Job, Status, Upload};
+use jobs::{Hub, Status, Upload};
 
 #[derive(Parser)]
 #[command(name = "studio", version, about = "3DStudio: photo to textured 3D model, on this machine")]
@@ -19,6 +23,9 @@ struct Cli {
     /// Project folder (the one containing stages/). Found automatically when omitted.
     #[arg(long, env = "STUDIO_ROOT", global = true)]
     root: Option<PathBuf>,
+    /// Colour in the terminal: auto (when it is a terminal and NO_COLOR is unset), always or never.
+    #[arg(long, value_enum, default_value_t = term::ColorChoice::Auto, global = true)]
+    color: term::ColorChoice,
     #[command(subcommand)]
     command: Cmd,
 }
@@ -140,69 +147,93 @@ fn overlay(base: &Map<String, Value>, over: &Value) -> Value {
     Value::Object(out)
 }
 
-/// Print progress until the job stops; Ctrl-C cancels it.
-async fn follow(hub: &Arc<Hub>, id: &str) -> ExitCode {
+/// Start the job with `start`, then report its progress until it stops;
+/// Ctrl-C cancels it.
+async fn follow(hub: &Arc<Hub>, id: &str, start: impl FnOnce() -> Result<(), String>) -> Result<ExitCode, String> {
+    // Listen before starting, so the first events are not missed.
     let mut events = hub.subscribe();
-    let mut last = String::new();
+    let mut watcher = console::Watcher::new(hub.list());
+    hub.spawn_worker();
+    start()?;
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
     let mut interrupted = false;
     loop {
-        let job: Option<Job> = tokio::select! {
+        // True when the job may have stopped and is worth looking at.
+        let check = tokio::select! {
             message = events.recv() => match message {
-                Ok(text) => serde_json::from_str::<Job>(&text).ok().filter(|j| j.id == id),
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => hub.get(id),
-                Err(_) => return ExitCode::FAILURE,
+                Ok(text) => {
+                    watcher.message(&text, hub).iter().for_each(|l| term::log(l));
+                    true
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    watcher.resync(hub).iter().for_each(|l| term::log(l));
+                    true
+                }
+                Err(_) => return Ok(ExitCode::FAILURE),
             },
+            _ = tick.tick() => {
+                watcher.sample(&hub.root).await;
+                term::status(watcher.status(hub, None));
+                interrupted
+            }
             _ = tokio::signal::ctrl_c(), if !interrupted => {
                 interrupted = true;
-                eprintln!("Stopping…");
+                term::log(&term::yellow("Stopping…"));
                 let _ = hub.cancel(id);
-                None
+                true
             }
         };
-        let Some(job) = job.or_else(|| interrupted.then(|| hub.get(id)).flatten()) else { continue };
+        let Some(job) = hub.get(id).filter(|_| check) else { continue };
+        if job.status.is_active() || !hub.is_idle() {
+            continue;
+        }
+        term::clear_status();
+        let dir = hub.root.join("jobs").join(id);
+        term::print(&format!("\n{}", term::accent(&format!("━━ {} ", job.name))));
+        let mut next = Vec::new();
         for m in &hub.manifests {
             let Some(s) = job.stages.get(&m.name) else { continue };
-            if s.status == Status::Running {
-                let line = format!(
-                    "{:<9} {:>3.0}%  {}",
-                    m.name,
-                    s.fraction.unwrap_or(0.0) * 100.0,
-                    s.message.as_deref().unwrap_or("")
-                );
-                if line != last {
-                    println!("{line}");
-                    last = line;
+            if matches!(s.status, Status::Pending | Status::Queued) {
+                if console::runs_in(&job, m) {
+                    next.push(m.name.clone());
                 }
+                continue;
             }
+            let took = term::dim(&term::duration(s.seconds.unwrap_or(0.0)));
+            let name = term::pad(&m.name, 9);
+            term::print(&match (s.status, &s.error) {
+                (Status::Done, _) if s.skipped => format!("  {} {name} {}", term::dim("–"), term::dim("off")),
+                (Status::Done, _) => format!("  {} {name} {took}", term::green("✓")),
+                (Status::Review, _) => format!("  {} {name} {took} {}", term::cyan("◆"), term::cyan("ready to check")),
+                (Status::Failed, Some(e)) => format!("  {} {name} {}", term::red("✗"), term::red(&format!("FAILED: {e}"))),
+                (Status::Cancelled, _) => format!("  {} {name} {took} {}", term::yellow("■"), term::yellow("cancelled")),
+                (status, _) => format!("  {} {name} {}", term::dim("·"), term::dim(&format!("{status:?}").to_lowercase())),
+            });
         }
-        if !job.status.is_active() && hub.is_idle() {
+        if !next.is_empty() {
+            term::print(&format!("  {} {}", term::dim("…"), term::dim(&format!("next: {}", next.join(", ")))));
+        }
+        if job.status == Status::Review {
+            term::print(&format!(
+                "\nLook at the result, then: {}   {}",
+                term::bold(&format!("studio continue {id}")),
+                term::dim(&format!("(or: studio rerun {id} --from <stage> for another try)"))
+            ));
+        }
+        return if matches!(job.status, Status::Done | Status::Review) {
+            term::print(&format!("\n{}", term::accent("Files")));
             for m in &hub.manifests {
-                let Some(s) = job.stages.get(&m.name) else { continue };
-                match (s.status, &s.error) {
-                    (Status::Done, _) => println!("{:<9} done in {:.0} s", m.name, s.seconds.unwrap_or(0.0)),
-                    (Status::Review, _) => println!("{:<9} ready to check in {:.0} s", m.name, s.seconds.unwrap_or(0.0)),
-                    (Status::Failed, Some(e)) => println!("{:<9} FAILED: {e}", m.name),
-                    (status, _) => println!("{:<9} {status:?}", m.name),
-                }
-            }
-            let dir = hub.root.join("jobs").join(id);
-            if job.status == Status::Review {
-                println!("Look at the result, then: studio continue {id}   (or: studio rerun {id} --from <stage> for another try)");
-            }
-            return if matches!(job.status, Status::Done | Status::Review) {
-                for m in &hub.manifests {
-                    if let Some(s) = job.stages.get(&m.name) {
-                        for (key, rel) in &s.outputs {
-                            println!("  {}.{key}: {}", m.name, dir.join(rel).display());
-                        }
+                if let Some(s) = job.stages.get(&m.name) {
+                    for (key, rel) in &s.outputs {
+                        term::print(&format!("  {} {}", term::pad(&term::cyan(&format!("{}.{key}", m.name)), 24), dir.join(rel).display()));
                     }
                 }
-                ExitCode::SUCCESS
-            } else {
-                println!("Logs: {}", dir.join("logs").display());
-                ExitCode::FAILURE
-            };
-        }
+            }
+            Ok(ExitCode::SUCCESS)
+        } else {
+            term::print(&format!("\n{} {}", term::dim("Logs:"), dir.join("logs").display()));
+            Ok(ExitCode::FAILURE)
+        };
     }
 }
 
@@ -212,13 +243,15 @@ async fn serve(hub: Arc<Hub>, port: u16) -> Result<(), String> {
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
         .await
         .map_err(|e| format!("could not listen on 127.0.0.1:{port}: {e}"))?;
+    let url = format!("http://127.0.0.1:{port}/?token={token}");
+    console::banner(&hub, port, &url).await;
     hub.spawn_worker();
-    println!("3DStudio is running. Open this link in your browser:\n\n  http://127.0.0.1:{port}/?token={token}\n\nPress Ctrl-C to stop.");
+    let watcher = tokio::spawn(console::watch(hub.clone(), url));
     let stop = {
         let hub = hub.clone();
         async move {
             let _ = tokio::signal::ctrl_c().await;
-            eprintln!("Stopping…");
+            term::log(&term::yellow("Stopping…"));
             hub.cancel_all();
             // Give a running stage a moment to shut its processes down.
             for _ in 0..150 {
@@ -229,10 +262,16 @@ async fn serve(hub: Arc<Hub>, port: u16) -> Result<(), String> {
             }
         }
     };
-    tokio::select! {
+    let result = tokio::select! {
         result = axum::serve(listener, http::router(app)) => result.map_err(|e| e.to_string()),
         _ = stop => Ok(()),
-    }
+    };
+    // Let the last events (a stage cancelled by the stop) reach the screen.
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    watcher.abort();
+    term::clear_status();
+    term::print(&term::dim("3DStudio stopped."));
+    result
 }
 
 async fn run(cli: Cli) -> Result<ExitCode, String> {
@@ -242,18 +281,32 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
         let manifests = manifest::load_all(&root)?;
         if matches!(cli.command, Cmd::Stages) {
             for m in &manifests {
-                println!("{} — {}\n  {}", m.name, m.title, m.description);
+                let found = m.check_installed(&root);
+                let ready = m.program().exists() && found.iter().all(|f| f.ok() || !f.by_default);
+                let mark = if ready { term::green("✓") } else { term::red("✗ not set up") };
+                println!("{} {} {}\n  {}", term::accent(&m.name), term::bold(&format!("— {}", m.title)), mark, term::dim(&m.description));
+                for f in &found {
+                    let when = f.when.as_deref().map(|w| term::dim(&format!(" (when {w})"))).unwrap_or_default();
+                    let state = if f.ok() { term::green("installed") } else { term::yellow(&format!("missing → {}", f.setup.as_deref().unwrap_or("?"))) };
+                    println!("    {} {}{when}: {state}", term::magenta("model"), f.name);
+                }
                 for s in &m.settings {
                     let default = s.default.as_ref().map_or(String::new(), |d| format!(" (default {d})"));
-                    println!("    {}.{} [{}]{default}  {}", m.name, s.key, s.kind, s.label.as_deref().unwrap_or(""));
+                    println!(
+                        "    {} {}{}  {}",
+                        term::cyan(&format!("{}.{}", m.name, s.key)),
+                        term::dim(&format!("[{}]", s.kind)),
+                        term::dim(&default),
+                        s.label.as_deref().unwrap_or("")
+                    );
                 }
             }
         } else {
             for p in manifest::load_presets(&root, &manifests)? {
-                println!("{} — {}\n  {}", p.name, p.title, p.description);
+                println!("{} {}\n  {}", term::accent(&p.name), term::bold(&format!("— {}", p.title)), term::dim(&p.description));
                 for (stage, settings) in &p.settings {
                     for (key, value) in settings.as_object().into_iter().flatten() {
-                        println!("    {stage}.{key} = {value}");
+                        println!("    {} = {value}", term::cyan(&format!("{stage}.{key}")));
                     }
                 }
             }
@@ -276,7 +329,7 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
                     Err(_) => {}
                 }
             }
-            println!("Freed {:.1} MB", total as f64 / 1e6);
+            println!("{} {}", term::green("Freed"), term::bytes(total));
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Run { image, name, clay_image, coarse_mesh, view_right, view_back, view_left, view_top, view_bottom, preset, set, review } => {
@@ -313,10 +366,8 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
             }
             let name = name.unwrap_or_else(|| image.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").to_string());
             hub.register(&id, &name, params, &uploads, review);
-            println!("Job {id}");
-            hub.spawn_worker();
-            hub.enqueue(&id, None, false)?;
-            Ok(follow(&hub, &id).await)
+            term::print(&format!("{} {} {}", term::accent("Job"), term::bold(&name), term::dim(&format!("({id})"))));
+            follow(&hub, &id, || hub.enqueue(&id, None, false)).await
         }
         Cmd::Rerun { job, from, set } => {
             if hub.get(&job).is_none() {
@@ -327,9 +378,7 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
                     hub.set_params(&job, stage, settings.as_object().ok_or("bad --set")?)?;
                 }
             }
-            hub.spawn_worker();
-            hub.enqueue(&job, Some(&from), false)?;
-            Ok(follow(&hub, &job).await)
+            follow(&hub, &job, || hub.enqueue(&job, Some(&from), false)).await
         }
         Cmd::Continue { job, set } => {
             let current = hub.get(&job).ok_or_else(|| format!("no job {job:?}"))?;
@@ -340,9 +389,7 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
                     hub.set_params(&job, stage, &settings)?;
                 }
             }
-            hub.spawn_worker();
-            hub.resume(&job)?;
-            Ok(follow(&hub, &job).await)
+            follow(&hub, &job, || hub.resume(&job)).await
         }
         Cmd::Serve { port } => serve(hub, port).await.map(|_| ExitCode::SUCCESS),
     }
@@ -350,10 +397,13 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    match run(Cli::parse()).await {
+    let cli = Cli::parse();
+    term::init(cli.color);
+    match run(cli).await {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("studio: {e}");
+            term::clear_status();
+            term::error(&e);
             ExitCode::FAILURE
         }
     }

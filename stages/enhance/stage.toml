@@ -57,3 +57,13 @@ default = 20
 min = 1
 max = 240
 label = "Give up after (minutes)"
+
+# What has to be on disk for this stage to run; the start-up screen checks it.
+[[requires]]
+name = "Qwen-Image 2.1"
+files = [
+  "comfy:diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors | comfy:diffusion_models/qwen_image_2.1_int8_convrot.safetensors + comfy:loras/qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors",
+  "comfy:text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+  "comfy:vae/qwen_image_2.1_vae_bf16.safetensors",
+]
+setup = "Comfy-Org/Qwen-Image-2.1 on Hugging Face, into a ComfyUI models folder"

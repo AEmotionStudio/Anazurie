@@ -98,3 +98,17 @@ min = 0.0
 max = 0.5
 label = "Drop loose parts smaller than"
 help = "Disconnected pieces with fewer than this share of all faces are removed. 0 keeps everything."
+
+# What has to be on disk for this stage to run; the start-up screen checks it.
+[[requires]]
+name = "LATO.2"
+files = [
+  "${STUDIO_LATO2_MODELS:-models/lato2}/vflow.pt",
+  "${STUDIO_LATO2_MODELS:-models/lato2}/vvae.pt",
+  "${STUDIO_LATO2_MODELS:-models/lato2}/offset_head.pt",
+  "${STUDIO_LATO2_MODELS:-models/lato2}/tflow.pt",
+  "${STUDIO_LATO2_MODELS:-models/lato2}/tvae.pt",
+  "${STUDIO_LATO2_MODELS:-models/lato2}/voxel_encoder.pt",
+  "${STUDIO_LATO2_MODELS:-models/lato2}/dinov2/checkpoints",
+]
+setup = "scripts/setup-retopo.sh"

@@ -81,3 +81,24 @@ default = "full"
 choices = ["full", "int8"]
 label = "Model weights"
 help = "full: 1.0 GB. int8: 0.7 GB, fetched with scripts/setup-rig.sh --int8."
+
+# What has to be on disk for this stage to run; the start-up screen checks it.
+[[requires]]
+name = "SkinTokens"
+when = "weights=full"
+files = [
+  "stages/texture/ComfyUI/main.py",
+  "stages/rig/vendor/comfy_nodes/ComfyUI-SkinTokens/nodes_skintokens.py",
+  "models/comfy/checkpoints/skintokens_bf16.safetensors",
+]
+setup = "scripts/setup-rig.sh"
+
+[[requires]]
+name = "SkinTokens INT8"
+when = "weights=int8"
+files = [
+  "stages/texture/ComfyUI/main.py",
+  "stages/rig/vendor/comfy_nodes/ComfyUI-SkinTokens/nodes_skintokens.py",
+  "models/comfy/checkpoints/skintokens_int8_convrot.safetensors",
+]
+setup = "scripts/setup-rig.sh --int8"

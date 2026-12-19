@@ -2,36 +2,46 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
-## 2026-12-19: a new name, a model chooser, and models for commercial work
+## 2026-12-19: a new name, a model chooser, models for commercial work, and creatures
+
+3DStudio became **Anazurie**, under the GPL. You now choose the models yourself and accept their licences, one of the ready-made sets may be used commercially from start to finish, and birds, snakes and four-legged animals can be animated.
+
+If you set it up before today, run `scripts/studio.sh models` once: jobs use only models you have accepted there. Files you already have are not downloaded again.
 
 ### Added
 
-- **Model chooser.** The first start asks which models to use: **Commercial-friendly**, **Best quality** or **Pick your own**. It shows each model's licence and size, and downloads nothing until you have accepted the licences. `scripts/studio.sh models` opens it again; `models list` and `models add <id>` do single steps. The choices stay on your computer, in `models/accepted.json`. Stages use only the models you chose; the page greys out the others and warns when a job cannot run.
-- **BEN3**, a second background remover (`cutout.model`), and the first choice for `auto`. It leaves no pale fringe around hair and fur, which used to end up in the texture, and keeps less of a busy background. It is a 0.5 GB download and takes half the graphics memory. BiRefNet stays for clean, hard edges, and other stages still need it. If you set Anazurie up before, `scripts/studio.sh models add ben3` adds it.
+**Choosing and downloading models**
+
+- **Model chooser.** The first start asks which models to use: **Commercial-friendly** (62 GB), **Best quality** (92 GB) or **Pick your own**. It shows each model's licence and size, and downloads nothing until you have accepted the licences. `scripts/studio.sh models` opens it again; `models list` and `models add <id>` do single steps. The choices stay on your computer, in `models/accepted.json`. Stages use only the models you chose; the page greys out the others and warns when a job cannot run.
+- **A full set of models that may be used commercially:** **MOSS-Image** for pictures from a description, **FLUX.2 klein 4B** for the turnaround and the clay detail reference, **TRELLIS.2** for the texture and **Kimodo** for motion. The TRELLIS.2 texture is clearly softer than UltraTex's and sometimes wrong in places, so check the back and the face.
+- **Settings to choose between models:** `concept.model`, `cutout.model`, `enhance.model`, `turnaround.model`, `texture.painter`, `animate.model` and `animate.creatures`. `auto` takes the first one you have set up.
 - **A mirror of the models**, [AEmotionStudio/anazurie-models](https://huggingface.co/AEmotionStudio/anazurie-models) on Hugging Face (140 GB), so Anazurie does not depend on other people's pages staying up. Downloads come from the mirror and are checked against `stages/mirror.json`; the original, at a fixed version, is used only when the mirror fails. HY-Motion is in [a repository of its own](https://huggingface.co/AEmotionStudio/anazurie-hy-motion), because its licence applies only outside the EU, the UK and South Korea. `scripts/make-mirror.py` fills the mirror.
-- **Kimodo**, a second motion model for the animate stage (`animate.model`): NVIDIA's, free to use commercially and in every country, where HY-Motion's licence leaves out the EU, the UK and South Korea. It is a 2.5 GB download instead of 15.5, makes a clip in a few seconds, and needs 2.5 GB of graphics memory. HY-Motion stays the livelier one for big moves. Both are in **Best quality**; Kimodo is also in **Commercial-friendly**, which had no animation before.
-- **UniMate**, a motion model for creatures (`animate.creatures`): birds, snakes, dogs, horses and other bodies that the stage used to skip. A 3.0 GB download, under 2 GB of graphics memory, not for commercial use, so it is only in **Best quality**.
+
+**New models and abilities**
+
+- **BEN3**, a second background remover, and the first choice for `cutout.model`. It leaves no pale fringe around hair and fur, which used to end up in the texture, and keeps less of a busy background. It is a 0.5 GB download and takes half the graphics memory. BiRefNet stays for clean, hard edges, and other stages still need it.
+- **Kimodo**, a second motion model for two-legged characters (`animate.model`): NVIDIA's, free to use commercially and in every country, where HY-Motion's licence leaves out the EU, the UK and South Korea. It is a 2.5 GB download instead of 15.5, makes a clip in a few seconds, and needs 2.5 GB of graphics memory. HY-Motion stays the livelier one for big moves.
+- **UniMate**, a motion model for creatures (`animate.creatures`): birds, snakes, dogs, horses and other bodies that the stage used to skip. A 3.0 GB download, under 2 GB of graphics memory, not for commercial use, so it is only in **Best quality**. Tried on an eagle, two snakes, a dog and a horse: flying, slithering, walking, running, leaping and sitting come out well, unusual moves less so.
 - **A skeleton for bodies without limbs** (`rig.body`): a snake's bones are laid along the middle of its body, from tail to head, in about two seconds. SkinTokens had left a third of a snake without any bone.
-- **Hi3D** now downloads as one ready-made INT8 file (4.3 GB) instead of 7.7 GB that had to be converted first.
-- **A full set of models that may be used commercially:** **MOSS-Image** for pictures from a description, **FLUX.2 klein 4B** for the turnaround and the clay detail reference, and **TRELLIS.2** for the texture. The texture is clearly softer than UltraTex's and sometimes wrong in places, so check the back and the face.
-- Settings to choose between them: `concept.model`, `enhance.model`, `turnaround.model` and `texture.painter`. `auto` takes the first one you have set up.
-- **Licence:** Anazurie is under the GNU General Public License, version 3. `THIRD-PARTY-NOTICES.md` credits the work of others that it includes, and the README now lists every model's licence, including FLUX.2 klein (non-commercial), which the texture stage uses and the README had not mentioned.
+- **foil's own unwrapping** for the low-poly mesh (`unwrap.method = foil`): about a second, with more and smaller pieces.
 
 ### Changed
 
-- **Low-poly UVs** are packed by [foil](https://github.com/codepawl/foil), which fills more of the texture and is faster than our own packer. `unwrap.method = foil` hands it the whole unwrapping, and it now steps in before xatlas when the charts method fails. foil is built into the `studio` program, so there is nothing to install.
-- `stages/models.toml` is the one list of models. The setup scripts now install programs; `setup-texture.sh --models` is gone, and the VecShape weights come only with `setup-geometry.sh --vecshape`.
-- Jobs never download anything.
 - **3DStudio is now Anazurie**, with a logo: an A cut from blue crystal (azurite) with a fleck of gold. The page, the terminal and exported files carry the new name, and the page has a deeper blue look. The `studio` command, `scripts/studio.sh` and the `STUDIO_*` variables keep their names. `scripts/make-logo.py` draws the logo.
+- **Licence:** Anazurie is under the GNU General Public License, version 3. `THIRD-PARTY-NOTICES.md` credits the work of others that it includes, and the README now lists every model's licence, including FLUX.2 klein 9B (non-commercial), which the texture stage uses and the README had not mentioned.
+- Jobs never download anything.
+- **Low-poly UVs** are packed by [foil](https://github.com/codepawl/foil), which fills more of the texture and is faster than our own packer. It also steps in before xatlas when the charts method fails. foil is built into the `studio` program, so there is nothing to install.
+- **Hi3D** downloads as one ready-made INT8 file (4.3 GB) instead of 7.7 GB that had to be converted first.
 - Choosing the **Pixal3D** rough-shape model in the page switches **Turnaround** on, and choosing another switches it off. The page warns, with a button to put it right, when one is on without the other.
-- Every settings panel starts with what the stage is for, and the explanations are rewritten in plainer words, one line per choice. They no longer refer to our own test objects.
+- Every settings panel starts with what the stage is for, and the explanations are rewritten in plainer words, one line per choice.
+- `stages/models.toml` is the one list of models. `setup-geometry.sh`, `setup-bridge.sh` and `setup-texture.sh` install programs only; `setup-texture.sh --models` is gone, and the VecShape weights come only with `setup-geometry.sh --vecshape`.
 
 ### Fixed
 
-- On some characters the rig has a bone above the hips that moves part of the body. Animation left that part behind, so in a walk or run the clothes and a leg stretched, and the loop jumped. It now goes along with the hips.
-- A walk or run that starts or ends with standing still now loops: only the steady part is used.
-- One long, thin island could shrink everything else in the low-poly UV layout: on one model only 28% of the texture was used. Such an island is now cut in two, and the same model uses 73%.
 - Jobs started from a description often kept their white background. Qwen-Image saves its pictures with a slightly noisy alpha channel, and the cut-out stage took a single soft pixel for a background that was already transparent, so it skipped the removal. A picture now counts as already cut out only when at least 1% of it is see-through, and **Picture from text** saves without an alpha channel.
+- On some characters the rig has a bone above the hips that moves part of the body. Animation left that part behind, so in a walk or run the clothes and a leg stretched, and the loop jumped. It now goes along with the hips.
+- A walk or run that starts or ends with standing still now loops: only the steady part is used. A calm idle, which was often taken for a motion that does not repeat, loops as well.
+- One long, thin island could shrink everything else in the low-poly UV layout: on one model only 28% of the texture was used. Such an island is now cut in two, and the same model uses 73%.
 
 ## 2026-12-15: a turnaround, and Pixal3D
 
@@ -41,7 +51,7 @@ What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No ve
 - **Pixal3D** as a third rough-shape model (`geometry.rough_model = pixal3d`): a TRELLIS.2 fine-tune that builds the shape from the four turnaround views. It runs the same graph as TRELLIS.2 on the private ComfyUI and takes about 50 s. `scripts/setup-pixal3d.sh` fetches its weights (6.8 GB).
 - **Turnaround** above the viewer shows the four-view sheet.
 
-TRELLIS.2 from the photo stays the default. On the frog, Pixal3D from a drawn turnaround was about as good. On the axe it was worse, because the drawn side views were wrong. See `docs/build-plan.md`.
+TRELLIS.2 from the photo stays the default. On a simple figure, Pixal3D from a drawn turnaround was about as good. On an axe it was worse, because the drawn side views were wrong. See `docs/build-plan.md`.
 
 ## 2026-12-15: models from a description, and a look at the photo
 

@@ -79,16 +79,17 @@ import shutil, sys, torch
 from pathlib import Path
 home, scripts = Path(sys.argv[1]), sys.argv[2]
 torch.hub.set_dir(str(home))
+sys.path.insert(0, scripts)
+from fetch import from_mirror
 try:
-    torch.hub.load("facebookresearch/dinov2", "dinov2_vitl14_reg", pretrained=True)
-except Exception as error:
-    print(f"Meta's server could not be used ({type(error).__name__}: {error}); fetching the weights from the mirror", file=sys.stderr)
-    sys.path.insert(0, scripts)
-    from fetch import from_mirror
+    got = from_mirror("lato2/dinov2/dinov2_vitl14_reg4_pretrain.pth")
     target = home / "checkpoints" / "dinov2_vitl14_reg4_pretrain.pth"
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(from_mirror("lato2/dinov2/dinov2_vitl14_reg4_pretrain.pth"), target)
-    torch.hub.load("facebookresearch/dinov2", "dinov2_vitl14_reg", pretrained=True)
+    shutil.copyfile(got, target)
+except (Exception, SystemExit) as error:
+    print(f"the mirror could not be used ({type(error).__name__}: {error}); fetching the weights from Meta's server", file=sys.stderr)
+# Finds the weights in place, or fetches them from Meta.
+torch.hub.load("facebookresearch/dinov2", "dinov2_vitl14_reg", pretrained=True)
 EOF
 else
   echo "DINOv2 already downloaded"

@@ -19,12 +19,12 @@ scripts/studio.sh
 The first start asks which models to use, because Anazurie comes without any:
 
 - **Commercial-friendly** (62 GB): only models whose licences allow commercial use.
-- **Best quality** (91 GB): the sharpest texture and more, but some of these models are for non-commercial use only, or not for every country.
+- **Best quality** (92 GB): the sharpest texture and more, but some of these models are for non-commercial use only, or not for every country.
 - **Pick your own**, or **Decide later**.
 
 Each model is listed with its size, its licence, a link and a plain warning where there is one. Nothing is downloaded until you have accepted the licences, which are between you and each model's publisher. Your answers stay on this computer, in `models/accepted.json`. Jobs use only the models you chose and never download anything themselves. `scripts/studio.sh models` asks again.
 
-Models come from their original pages, at fixed versions, and the files in [stages/mirror.json](stages/mirror.json) are checked against known checksums. When an original is gone or has changed, the same file is fetched from [our mirror](https://huggingface.co/AEmotionStudio/anazurie-models). The licences are the same wherever a file comes from. HY-Motion has [a mirror of its own](https://huggingface.co/AEmotionStudio/anazurie-hy-motion), because its licence applies only outside the EU, the UK and South Korea.
+Models come from [our mirror](https://huggingface.co/AEmotionStudio/anazurie-models), and the files in [stages/mirror.json](stages/mirror.json) are checked against known checksums. Only when the mirror cannot be used is the same file fetched from its original page, at a fixed version and with the same check. The licences are the same wherever a file comes from. HY-Motion has [a mirror of its own](https://huggingface.co/AEmotionStudio/anazurie-hy-motion), because its licence applies only outside the EU, the UK and South Korea.
 
 After that, the same command builds anything that is out of date, then shows the start-up screen and a link such as `http://127.0.0.1:7860/?token=…`. Open it in a browser. The link carries a one-session key; without it the server refuses requests. Stop with Ctrl-C.
 
@@ -134,7 +134,7 @@ Other folders:
 - `app/ui` — the browser page (Svelte, TypeScript, Three.js).
 - `scripts/` — setup scripts, the launcher, and `capped.sh`, which runs every stage under a memory limit so a runaway stage is stopped without taking the desktop down.
 - `stages/models.toml` — every model, with its licence, size and source.
-- `models/` — downloaded weights (about 62 GB or 91 GB for the two ready-made choices) and your answers about licences. `jobs/` — one folder per job. Neither is tracked by git.
+- `models/` — downloaded weights (about 62 GB or 92 GB for the two ready-made choices) and your answers about licences. `jobs/` — one folder per job. Neither is tracked by git.
 - `docs/img/anazurie-logo.svg` and `docs/img/anazurie-mark.svg` — the logo, with and without the name; `scripts/make-logo.py` draws both.
 - `docs/build-plan.md` — the build log: decisions, measurements and open items.
 - `docs/model-catalogue.md` — the models and tools considered for each step, with licences.
@@ -160,7 +160,7 @@ scripts/studio.sh
 
 The first start asks for the models, then sets up the Python environments and downloads what you chose. Building the geometry stage's CUDA extensions is slow the first time. A download that was stopped goes on where it was when you run `scripts/studio.sh models` again, and files already in a ComfyUI models folder are not fetched twice.
 
-The setup scripts can still be run by hand; each one says at its top what it does. `setup-geometry.sh`, `setup-bridge.sh` and `setup-texture.sh` install programs only. The others (`setup-trellis.sh`, `setup-pixal3d.sh`, `setup-hi3d.sh`, `setup-retopo.sh`, `setup-rig.sh`, `setup-animate.sh`, `setup-kimodo.sh`, `setup-unimate.sh`) also download models, under the licences in the table above, without asking.
+The setup scripts can still be run by hand; each one says at its top what it does. `setup-geometry.sh`, `setup-bridge.sh` and `setup-texture.sh` install programs only. The others (`setup-ben3.sh`, `setup-trellis.sh`, `setup-pixal3d.sh`, `setup-hi3d.sh`, `setup-retopo.sh`, `setup-rig.sh`, `setup-animate.sh`, `setup-kimodo.sh`, `setup-unimate.sh`) also download models, under the licences in the table above, without asking.
 
 LATO.2's code and the `sakalond/ComfyUI-LATO2` runners that start it are kept in `stages/retopo/vendor` at pinned commits; the runners replace LATO.2's compiled extensions with plain Python and rebuild its faces into one closed surface. Weights go to `models/lato2`.
 
@@ -189,7 +189,7 @@ Each stage's full output is in `jobs/<job>/logs/<stage>.log`.
 
 **Anazurie** is free software under the [GNU General Public License, version 3](LICENSE). You may use, change, share and sell it; if you pass on a copy, changed or not, you pass on its source under the same licence. The models you make with it are yours as far as Anazurie is concerned. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists the work of others it includes or downloads.
 
-**The models are not part of Anazurie.** You choose them at the first start, accept each licence and download them from their publishers or from our mirror, so it is up to you to keep to their terms. **For commercial work, choose Commercial-friendly.** Every model in it allows commercial use as we read its licence; **Best quality** includes models that do not, above all the one that paints the texture.
+**The models are not part of Anazurie.** You choose them at the first start, accept each licence and download them from our mirror or from their publishers, so it is up to you to keep to their terms. **For commercial work, choose Commercial-friendly.** Every model in it allows commercial use as we read its licence; **Best quality** includes models that do not, above all the one that paints the texture.
 
 | Model | Used for | Licence | Worth knowing |
 |---|---|---|---|
@@ -197,6 +197,7 @@ Each stage's full output is in `jobs/<job>/logs/<stage>.log`.
 | [DINOv3](https://github.com/facebookresearch/dinov3) | Geometry (TRELLIS.2, Pixal3D and Direct3D-V3 read the picture with it) | DINOv3 License | Meta's own terms. |
 | [TRELLIS.2](https://huggingface.co/Comfy-Org/TRELLIS.2) | Rough shape (default); texture (Commercial-friendly) | MIT | |
 | [Direct3D-V3](https://huggingface.co/wushuang98/Direct3D-V3-1.1) | Detail (default) | MIT | |
+| [BEN3](https://huggingface.co/PramaLLC/BEN3) | Cut-out | MIT, says its README; contains DINOv3, under the [DINOv3 License](https://ai.meta.com/resources/models-and-libraries/dinov3-license/) | Meta's licence forbids some uses, such as military ones. |
 | [BiRefNet](https://huggingface.co/ZhengPeng7/BiRefNet) | Cut-out | MIT | |
 | [Qwen-Image 2.1](https://huggingface.co/Qwen/Qwen-Image-2.1) | Optional: From a description, Enhance, Turnaround (Best quality) | Qwen Research License | Research or evaluation only; commercial use needs a licence from Qwen. |
 | [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) | Optional: Turnaround, Enhance, From a description (Commercial-friendly) | Apache-2.0 | |

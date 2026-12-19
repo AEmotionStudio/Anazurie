@@ -17,9 +17,24 @@
 # Licences read on 2026-12-19. They can change; the publisher's page is what counts.
 
 [[model]]
+id = "ben3"
+title = "BEN3"
+use = "Cuts the object out of its background; the better one for hair and fur"
+group = "cutout"
+size_gb = 0.5
+licence = "MIT, with DINOv3 inside under the DINOv3 License"
+url = "https://huggingface.co/PramaLLC/BEN3"
+terms = "conditions"
+note = "It contains Meta's DINOv3, whose licence allows commercial use, but forbids some uses, such as military ones."
+sets = ["commercial", "best"]
+needs = ["dinov3"]
+files = ["stages/cutout/vendor/ben3/src/ben3/model.py", "stages/cutout/vendor/ben3_model/ben3.safetensors"]
+run = ["scripts/setup-ben3.sh"]
+
+[[model]]
 id = "birefnet"
 title = "BiRefNet"
-use = "Cuts the object out of its background"
+use = "Cuts the object out of its background; the turnaround, detail and texture stages need it too"
 group = "cutout"
 size_gb = 0.9
 licence = "MIT"
@@ -35,7 +50,7 @@ downloads = [
 [[model]]
 id = "dinov3"
 title = "DINOv3"
-use = "Reads the picture for TRELLIS.2, Pixal3D and Direct3D-V3; downloaded with them"
+use = "Reads the picture for BEN3, TRELLIS.2, Pixal3D and Direct3D-V3; downloaded with them"
 size_gb = 0
 licence = "DINOv3 License"
 url = "https://ai.meta.com/resources/models-and-libraries/dinov3-license/"

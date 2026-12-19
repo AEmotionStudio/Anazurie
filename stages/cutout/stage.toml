@@ -26,6 +26,17 @@ label = "Cut the object out first"
 help = "Leave this on. Off: each later stage removes the background itself, you cannot check the result first, and the TRELLIS.2 and Pixal3D rough-shape models only work if your photo already has a transparent background."
 
 [[settings]]
+key = "model"
+type = "string"
+default = "auto"
+choices = ["auto", "ben3", "birefnet"]
+label = "Cut-out model"
+help = """
+auto: the first of these that you have set up.
+ben3: BEN3. Leaves no pale fringe around hair and fur, and copes better with a busy background. May trim the thinnest strands.
+birefnet: BiRefNet. Slightly more exact on clean, hard edges, such as a robot or a weapon on a plain background."""
+
+[[settings]]
 key = "image"
 type = "path"
 label = "Photo"
@@ -39,4 +50,9 @@ accept = "Looks right, continue"
 
 # What has to be on disk for this stage to run; the start-up screen checks it.
 [[requires]]
+model = "ben3"
+when = "model=ben3"
+
+[[requires]]
 model = "birefnet"
+when = "model=birefnet"

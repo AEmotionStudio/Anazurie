@@ -46,6 +46,7 @@ None of this is part of the repository. Each item is downloaded to the user's ma
 | [ComfyUI-LATO2](https://github.com/sakalond/ComfyUI-LATO2) | GPL-3.0 | Its runner is started as a separate program |
 | [LATO.2](https://github.com/LoHhhha/LATO.2) | MIT | Run by ComfyUI-LATO2 |
 | [Direct3D-V3](https://github.com/DreamTechAI/Direct3D-V3) | MIT | Loaded by the geometry and cut-out stages |
+| [BEN3](https://github.com/PramaLLC/BEN3) | MIT, says its README; there is no licence file | Loaded by the cut-out stage |
 | [VecShape](https://github.com/DreamTechAI/VecShape) | MIT, except parts adapted from FlashVDM (region attention in `decoder.py`, grid evaluation in `mesh.py`), which are under the Tencent Hunyuan FlashVDM Community License. That licence does not apply in the EU, the UK or South Korea. | Installed with the geometry stage; runs only when chosen as the rough-shape model |
 | [ComfyUI-Hi3D](https://github.com/Aero-Ex/ComfyUI-Hi3D) | Hi3D Open License Agreement 1.0 | Optional ComfyUI nodes |
 | [ComfyUI-SkinTokens](https://github.com/Aero-Ex/ComfyUI-SkinTokens) | MIT | Optional ComfyUI nodes |

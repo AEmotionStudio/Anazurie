@@ -1,7 +1,17 @@
 {
  "repo": "AEmotionStudio/anazurie-models",
- "revision": "135c34ef5d3fdb36b4dec995795b4e59301b1281",
+ "revision": "69d827d0113fdcbae4a362856d6e166416a8340b",
  "files": [
+  {
+   "path": "ben3/ben3.safetensors",
+   "size": 464466072,
+   "sha256": "07f3d2081eed076edc66ee9fd70531f507f6b9ee6d56e9ebc0627889b6d5dc9e",
+   "from": {
+    "repo": "PramaLLC/BEN3",
+    "revision": "65375e59851e9ce58ca5033bfa44f4ff75aa00d5",
+    "file": "ben3.safetensors"
+   }
+  },
   {
    "path": "birefnet/BiRefNet_config.py",
    "size": 298,
@@ -854,7 +864,132 @@
    },
    "in": {
     "repo": "AEmotionStudio/anazurie-hy-motion",
-    "revision": "62d1be574568c1a9822a6746057e96127b725ce2"
+    "revision": "0d635779147bb73008bbc2d943c49d8b1ed39d56"
+   }
+  },
+  {
+   "path": "assets/dump_wooden/j_template.bin",
+   "size": 624,
+   "sha256": "4f488cc9d0b650a816f5a8eda49eda7bc796f490e9130a6e0dec5be137d7b929",
+   "from": {
+    "repo": "Aero-Ex/Hy-Motion1.0",
+    "revision": "7d81be2d8f85c06f60ca2f90fbbf6bff1db82b6a",
+    "file": "assets/dump_wooden/j_template.bin"
+   },
+   "in": {
+    "repo": "AEmotionStudio/anazurie-hy-motion",
+    "revision": "0d635779147bb73008bbc2d943c49d8b1ed39d56"
+   }
+  },
+  {
+   "path": "assets/dump_wooden/kintree.bin",
+   "size": 208,
+   "sha256": "98a20fa3b53193790b63d9ac3a9c917f2f70fbe6e053dca495c75317ff4b756a",
+   "from": {
+    "repo": "Aero-Ex/Hy-Motion1.0",
+    "revision": "7d81be2d8f85c06f60ca2f90fbbf6bff1db82b6a",
+    "file": "assets/dump_wooden/kintree.bin"
+   },
+   "in": {
+    "repo": "AEmotionStudio/anazurie-hy-motion",
+    "revision": "0d635779147bb73008bbc2d943c49d8b1ed39d56"
+   }
+  },
+  {
+   "path": "assets/dump_wooden/joint_names.json",
+   "size": 751,
+   "from": {
+    "repo": "Aero-Ex/Hy-Motion1.0",
+    "revision": "7d81be2d8f85c06f60ca2f90fbbf6bff1db82b6a",
+    "file": "assets/dump_wooden/joint_names.json"
+   },
+   "in": {
+    "repo": "AEmotionStudio/anazurie-hy-motion",
+    "revision": "0d635779147bb73008bbc2d943c49d8b1ed39d56"
+   }
+  },
+  {
+   "path": "assets/dump_wooden/v_template.bin",
+   "size": 291072,
+   "sha256": "b9fbe1f34bfe8a07442d11166e169318022a18da8bc62ce0a9930dfdb3171050",
+   "from": {
+    "repo": "Aero-Ex/Hy-Motion1.0",
+    "revision": "7d81be2d8f85c06f60ca2f90fbbf6bff1db82b6a",
+    "file": "assets/dump_wooden/v_template.bin"
+   },
+   "in": {
+    "repo": "AEmotionStudio/anazurie-hy-motion",
+    "revision": "0d635779147bb73008bbc2d943c49d8b1ed39d56"
+   }
+  },
+  {
+   "path": "assets/dump_wooden/faces.bin",
+   "size": 290376,
+   "sha256": "777b0806d2843c797ed18644eecc11466ff822b33b02d263c22f8ad3730e9bb5",
+   "from": {
+    "repo": "Aero-Ex/Hy-Motion1.0",
+    "revision": "7d81be2d8f85c06f60ca2f90fbbf6bff1db82b6a",
+    "file": "assets/dump_wooden/faces.bin"
+   },
+   "in": {
+    "repo": "AEmotionStudio/anazurie-hy-motion",
+    "revision": "0d635779147bb73008bbc2d943c49d8b1ed39d56"
+   }
+  },
+  {
+   "path": "assets/dump_wooden/skinWeights.bin",
+   "size": 388096,
+   "sha256": "343eac2902627ee6b45b547eb7d9f1526562eca7ba178d1dc71f9e466f307a77",
+   "from": {
+    "repo": "Aero-Ex/Hy-Motion1.0",
+    "revision": "7d81be2d8f85c06f60ca2f90fbbf6bff1db82b6a",
+    "file": "assets/dump_wooden/skinWeights.bin"
+   },
+   "in": {
+    "repo": "AEmotionStudio/anazurie-hy-motion",
+    "revision": "0d635779147bb73008bbc2d943c49d8b1ed39d56"
+   }
+  },
+  {
+   "path": "assets/dump_wooden/skinIndice.bin",
+   "size": 194048,
+   "sha256": "846794fb90ea01e069435ad242caefb3d5c2f913fef3255c247f48836ddc1bda",
+   "from": {
+    "repo": "Aero-Ex/Hy-Motion1.0",
+    "revision": "7d81be2d8f85c06f60ca2f90fbbf6bff1db82b6a",
+    "file": "assets/dump_wooden/skinIndice.bin"
+   },
+   "in": {
+    "repo": "AEmotionStudio/anazurie-hy-motion",
+    "revision": "0d635779147bb73008bbc2d943c49d8b1ed39d56"
+   }
+  },
+  {
+   "path": "assets/dump_wooden/keypoints.bin",
+   "size": 624,
+   "sha256": "4f488cc9d0b650a816f5a8eda49eda7bc796f490e9130a6e0dec5be137d7b929",
+   "from": {
+    "repo": "Aero-Ex/Hy-Motion1.0",
+    "revision": "7d81be2d8f85c06f60ca2f90fbbf6bff1db82b6a",
+    "file": "assets/dump_wooden/keypoints.bin"
+   },
+   "in": {
+    "repo": "AEmotionStudio/anazurie-hy-motion",
+    "revision": "0d635779147bb73008bbc2d943c49d8b1ed39d56"
+   }
+  },
+  {
+   "path": "assets/dump_wooden/uvs.bin",
+   "size": 194048,
+   "sha256": "23c92c60b609261d927990d31cbf6ace0c14cb70a5ac753a5f3927cb8c5c8191",
+   "from": {
+    "repo": "Aero-Ex/Hy-Motion1.0",
+    "revision": "7d81be2d8f85c06f60ca2f90fbbf6bff1db82b6a",
+    "file": "assets/dump_wooden/uvs.bin"
+   },
+   "in": {
+    "repo": "AEmotionStudio/anazurie-hy-motion",
+    "revision": "0d635779147bb73008bbc2d943c49d8b1ed39d56"
    }
   }
  ]

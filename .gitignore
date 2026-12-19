@@ -13,6 +13,7 @@ dist/
 /stages/geometry/wheels/
 /stages/retopo/vendor/
 /stages/rig/vendor/
+/stages/cutout/vendor/
 /stages/animate/vendor/
 /stages/texture/ComfyUI/
 

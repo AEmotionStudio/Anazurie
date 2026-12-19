@@ -928,6 +928,8 @@ The files were copied inside Hugging Face by `scripts/make-mirror.py`; only the 
 
 **Checked:** every copied file has the same SHA-256 as its original (60 files; 77 since Kimodo was added). Downloading with the original in place, with the original missing (BiRefNet, found offline afterwards under its own name), and with the original changed. The setup scripts for TRELLIS.2, Pixal3D, Hi3D, the rig and retopo still run on a computer that has everything. **Not checked:** the ready-made Hi3D and the larger models downloaded from the mirror.
 
+**Mirror first** (later the same day): `fetch.py` used to try the original first and now takes the mirror first. The nine body files HY-Motion needs were missing from the mirror and were added to its repository; Meta's DINOv2 weights come from the mirror first as well. Checked with empty download folders: BiRefNet, 46 small files and DINOv2 (1.2 GB) came only from our repositories; with the mirror blocked, the original is used; a file already downloaded from the original is not fetched again; wrong contents are refused. All 99 files (100 since BEN3) are in the mirror with the right size and checksum, readable without signing in. Not from the mirror: the official Hi3D weights, needed only to convert them again or when the ready-made file cannot be fetched.
+
 **Not mirrored:** the program code the setup scripts take from GitHub (ComfyUI, the node packs, LATO.2 and others, all at fixed commits).
 
 ## Kimodo, and a try of UniMate (2026-12-19)
@@ -980,3 +982,27 @@ UniMate (code MIT, weights CC BY-NC 4.0) moves any skeleton from its rest pose, 
 - The dog's walk began by standing, and the horse's run slowed to a stop. Movements that repeat now get four takes of the first two seconds; of those that come back to their beginning the steadiest is kept. Every walk, run, flight and slither of the five animals then looped.
 
 UniMate and its text reader are in the mirror (13 files, 2.9 GB); the old entries are unchanged, and two files fetched with the original blocked came from the mirror with the same SHA-256 as ours.
+
+## BEN3 for the cut-out (2026-12-19)
+
+BEN3 (a DINOv3 ViT-B/16 with a segmentation head, three masks and a score for each) is `cutout.model`, first for `auto`. Only the open model is meant here; the makers' best published scores belong to a paid one. `setup-ben3.sh` fetches its code at a fixed commit and the weights from our mirror.
+
+Both models on the same pictures, RTX 4070. The second half of the table has known answers: ten of our own 3D models, three views each, on white, and on busy photographs.
+
+| | BiRefNet | BEN3 |
+|---|---|---|
+| Time per picture | 0.45 to 0.58 s | 0.14 to 0.23 s |
+| Peak graphics memory | 3.8 GB | 1.8 GB |
+| Overlap with the right answer, on white | 99.4 % | 98.3 % |
+| Edge error, on white | 0.3 px | 0.8 px, mostly inside |
+| Overlap, busy background | 92.9 % | 95.2 % |
+| Background kept by mistake, busy background | 33 % | 6 % |
+| Clear failures, busy background (of 30) | 3 | 2 |
+
+On 18 drawn pictures BiRefNet left a white fringe around a horse's mane and tail and around a dog; BEN3 left none, but trims the thinnest strands, has slightly stepped edges, and kept some vines in one picture and flames in another. The horse built from both cut-outs: white ear tips with BiRefNet, right ones and a fuller mane with BEN3, but also a jagged seam across the neck and a ragged bit under the jaw. One animal, one take each.
+
+BEN3's code expects `rope_embeddings`, which transformers 5 renamed to `rotary_emb`; `stages/cutout/run.py` bridges that. Masks and scores are identical with transformers 4.57.6 and 5.27.1.
+
+The turnaround, texture and Direct3D-V3 steps keep BiRefNet, which they start themselves.
+
+**Checked:** `setup-ben3.sh`, with the weights from the mirror; jobs through `studio run`: `auto` takes BEN3 when it is accepted and BiRefNet when it is not, BEN3 by name is refused without its licence, BiRefNet by name works; 30 Rust tests. **Not checked:** the new setting in a browser; the two 3D results on anything but one horse.

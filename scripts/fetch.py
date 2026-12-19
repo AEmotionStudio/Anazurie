@@ -1,11 +1,12 @@
 """Download one model file and print where it is.
 
-    <python> scripts/fetch.py <repo> <file> [revision]     a file from its original repository
+    <python> scripts/fetch.py <repo> <file> [revision]     a file, named by its original repository
     <python> scripts/fetch.py --mirror <file>              a file that only our mirror has
 
-The original is tried first, at the version stages/mirror.json names when none is
-given. When it is gone, or its contents are not the ones we tested, the file comes
-from our mirror instead. Files that are already downloaded are not fetched again.
+Every file comes from our mirror, which stages/mirror.json lists. Only when the mirror
+cannot be used does it come from the original repository, at the version listed there.
+Either way its contents have to be the ones we tested. Files that are already
+downloaded, from either place, are not fetched again.
 """
 
 from __future__ import annotations
@@ -52,20 +53,31 @@ def from_mirror(path: str) -> str:
 
 
 def get(repo: str, file: str, revision: str | None = None) -> str:
-    from huggingface_hub import hf_hub_download
+    from huggingface_hub import hf_hub_download, try_to_load_from_cache
 
     entry = known(repo, file)
+    if entry and revision not in (None, entry["from"]["revision"]):
+        say(f"{repo}: version {revision[:12]} of {file} is not in the mirror")
+        entry = None
+    if entry is None:
+        return hf_hub_download(repo, file, revision=revision)
+    revision = entry["from"]["revision"]
+
+    def tested(path: str) -> bool:
+        return "sha256" not in entry or sha256(Path(path)) == entry["sha256"]
+
+    here = try_to_load_from_cache(repo, file, revision=revision)  # downloaded from the original before
+    if isinstance(here, str) and tested(here):
+        return here
     try:
-        got = hf_hub_download(repo, file, revision=revision or (entry["from"]["revision"] if entry else None))
-        if entry and "sha256" in entry and sha256(Path(got)) != entry["sha256"]:
-            raise ValueError("the file is not the one Anazurie was tested with")
-        return got
-    except Exception as error:  # gone, behind a login, unreachable or changed: the mirror covers all of them
-        if entry is None:
-            raise
-        say(f"{repo} could not be used ({type(error).__name__}: {str(error).strip().splitlines()[0][:150]})")
-        say(f"fetching {file} from the mirror {entry.get('in', MIRROR)['repo']} instead")
         return from_mirror(entry["path"])
+    except (Exception, SystemExit) as error:  # gone, unreachable or damaged
+        say(f"the mirror could not be used ({type(error).__name__}: {(str(error).strip().splitlines() or [''])[0][:150]})")
+        say(f"fetching {file} from its original page, {repo}, instead")
+    got = hf_hub_download(repo, file, revision=revision)
+    if not tested(got):
+        raise SystemExit(f"{file} from {repo} is not the file Anazurie was tested with")
+    return got
 
 
 def get_repository(repo: str, patterns: list[str] | None = None) -> None:

@@ -5,7 +5,7 @@
 For the maintainer, not for users. The files are copied inside Hugging Face, at
 fixed versions, so only the few we made ourselves are uploaded from this
 computer. Afterwards stages/mirror.json lists every file with its size and
-SHA-256, and downloads fall back to the mirror when the original is gone.
+SHA-256. Anazurie downloads from the mirror, and from the originals only when it fails.
 
 HY-Motion's own weights go to a second repository, <account>/anazurie-hy-motion,
 because its licence applies only outside the EU, the UK and South Korea. Its page
@@ -44,6 +44,11 @@ FOLDERS: dict[str, tuple] = {
     "birefnet": ("BiRefNet", "MIT", "ZhengPeng7/BiRefNet", {"LICENSE": "birefnet"},
                  [(("Comfy-Org/BiRefNet", "884af709e9b795d89dafbf97f29c8d6a2386f5c6"), ["background_removal/birefnet.safetensors"]),
                   (("ZhengPeng7/BiRefNet", "ee8863f3d5a45cee9a24359528309b5b8b8ced06"), ["BiRefNet_config.py", "birefnet.py", "config.json", "model.safetensors"])], {}, ""),
+    "ben3": ("BEN3", "MIT; it contains DINOv3, under the DINOv3 License", "PramaLLC/BEN3", {"LICENSE-DINOv3.md": "dino.md"},
+             [(("PramaLLC/BEN3", "65375e59851e9ce58ca5033bfa44f4ff75aa00d5"), ["ben3.safetensors"])], {},
+             "BEN3, by Prama LLC, from https://github.com/PramaLLC/BEN3 and https://huggingface.co/PramaLLC/BEN3. This file is unchanged.\n\n"
+             "Its makers publish no licence file. Their README says: \"The BEN3 implementation and publicly released hypothesis generator are released under the MIT License, "
+             "subject to applicable third-party licensing terms.\" The model contains Meta's DINOv3 ViT-B/16 encoder; see LICENSE-DINOv3.md."),
     "dinov3": ("DINOv3", "DINOv3 License", "facebookresearch/dinov3", {"LICENSE.md": "dino.md"},
                [(("VAST-AI/TripoSplat", "56a96e603204ec410c4da60c13ea4fa09a2169a9"), ["clip_vision/dino_v3_vit_h.safetensors"])],
                {"vith16plus/config.json": ROOT / "models/dinov3-vith16plus/config.json", "vith16plus/model.safetensors": ROOT / "models/dinov3-vith16plus/model.safetensors"},
@@ -108,6 +113,8 @@ FOLDERS: dict[str, tuple] = {
 }
 
 HY_MOTION = ("tencent/HY-Motion-1.0", "620dd559f8d964aac2f82f1204fe6a35ad8ad14d", "HY-Motion-1.0/latest.ckpt")
+HY_BODY = [f"assets/dump_wooden/{n}" for n in ("j_template.bin", "kintree.bin", "joint_names.json", "v_template.bin", "faces.bin", "skinWeights.bin",
+                                                "skinIndice.bin", "keypoints.bin", "uvs.bin")]  # the standard body, from MOTION
 HY_NOTICE = """Tencent HY-MOTION 1.0 is licensed under the Tencent HY-MOTION 1.0 Community License Agreement, Copyright © 2025 Tencent. All Rights Reserved. The trademark rights of “Tencent HY” are owned by Tencent or its affiliate.
 
 Use of these files is subject to the restrictions in Sections 5(a) and 5(b) of that agreement and to its Acceptable Use Policy (see LICENSE.txt). They may not be used, copied, changed, passed on or displayed in the European Union, the United Kingdom or South Korea, and neither may what they make.
@@ -122,7 +129,7 @@ tags:
 
 # HY-Motion 1.0, for Anazurie
 
-An unchanged copy of `{file}` from [{source}](https://huggingface.co/{source}), kept so that [Anazurie](https://github.com/AEmotionStudio/Anazurie) goes on working if the original moves. We did not make this model, and Tencent does not endorse this copy. Please use the original where you can.
+Unchanged copies of `{file}` from [{source}](https://huggingface.co/{source}) and of the standard body in `assets/dump_wooden` from [{extras}](https://huggingface.co/{extras}), kept so that [Anazurie](https://github.com/AEmotionStudio/Anazurie) goes on working if the original moves. We did not make this model, and Tencent does not endorse this copy. The original page is linked above.
 
 **Not for use in the European Union, the United Kingdom or South Korea.** Tencent's licence (`LICENSE.txt`) does not apply there, so nobody there has permission to use this model or the animations it makes. Other limits are in the licence, among them a separate licence for very large products and a ban on using the model to improve other AI models.
 """
@@ -133,7 +140,7 @@ def card(repo: str, rows: list[str]) -> str:
         "---", "license: other", "license_name: several-see-each-folder", f"license_link: https://huggingface.co/{repo}/blob/main/LICENSES.md", "tags:", "- mirror", "- 3d", "---", "",
         "# Anazurie model mirror", "",
         "Copies of the models that [Anazurie](https://github.com/AEmotionStudio/Anazurie) uses, kept so that it goes on working when an original moves or disappears. "
-        "We did not make these models, and their makers do not endorse this copy. Please get them from the original pages where you can.", "",
+        "We did not make these models, and their makers do not endorse this copy. The original pages are linked below.", "",
         "**Each folder has its own licence, and you have to keep to it.** Three folders, `ultratex`, `qwen-image` and `unimate`, are for non-commercial use only. `LICENSES.md` has the same list.", "",
         "| Folder | Model | Licence | Original |", "|---|---|---|---|", *rows, "",
         f"HY-Motion is in [a repository of its own](https://huggingface.co/{repo.split('/')[0]}/anazurie-hy-motion), because its licence applies only outside the EU, the UK and South Korea.", "",
@@ -141,25 +148,32 @@ def card(repo: str, rows: list[str]) -> str:
     ])
 
 
-def mirror_hy_motion(api: HfApi, repo: str, licence: bytes) -> dict:
-    """Fill the second repository and return its entry for stages/mirror.json."""
+def mirror_hy_motion(api: HfApi, repo: str, licence: bytes) -> list[dict]:
+    """Fill the second repository and return its entries for stages/mirror.json."""
     source, revision, file = HY_MOTION
+    wanted = [(source, revision, file), *((*MOTION, name) for name in HY_BODY)]
     if not api.repo_exists(repo):
         api.create_repo(repo, repo_type="model", private=False)
     operations: list = [
-        CommitOperationAdd("README.md", HY_CARD.format(repo=repo, source=source, file=file).encode()),
+        CommitOperationAdd("README.md", HY_CARD.format(repo=repo, source=source, file=file, extras=MOTION[0]).encode()),
         CommitOperationAdd("LICENSE.txt", licence),
         CommitOperationAdd("NOTICE.txt", HY_NOTICE.encode()),
     ]
-    if not api.file_exists(repo, file):
-        operations.append(CommitOperationCopy(file, file, src_revision=revision, src_repo_id=source, src_repo_type="model"))
+    have = {s.rfilename for s in api.model_info(repo).siblings}
+    operations += [CommitOperationCopy(name, name, src_revision=version, src_repo_id=origin, src_repo_type="model")
+                   for origin, version, name in wanted if name not in have]
     api.create_commit(repo, operations, commit_message="Copy HY-Motion 1.0, with its licence")
     info = api.model_info(repo, files_metadata=True)
-    copy = next(s for s in info.siblings if s.rfilename == file)
-    original = next(s for s in api.model_info(source, revision=revision, files_metadata=True).siblings if s.rfilename == file)
-    if copy.lfs.sha256 != original.lfs.sha256:
-        sys.exit(f"{repo}: the copy differs from the original")
-    return {"path": file, "size": copy.size, "sha256": copy.lfs.sha256, "from": {"repo": source, "revision": revision, "file": file}, "in": {"repo": repo, "revision": info.sha}}
+    copies = {s.rfilename: s for s in info.siblings}
+    entries = []
+    for origin, version, name in wanted:
+        original = next(s for s in api.model_info(origin, revision=version, files_metadata=True).siblings if s.rfilename == name)
+        copy = copies[name]
+        if copy.blob_id != original.blob_id or copy.lfs and copy.lfs.sha256 != original.lfs.sha256:
+            sys.exit(f"{repo}: {name} differs from the original")
+        entries.append({"path": name, "size": copy.size, **({"sha256": copy.lfs.sha256} if copy.lfs else {}),
+                        "from": {"repo": origin, "revision": version, "file": name}, "in": {"repo": repo, "revision": info.sha}})
+    return entries
 
 
 def main() -> None:
@@ -228,7 +242,7 @@ def main() -> None:
     missing = set(sources) - {f["path"] for f in files}
     if missing:
         sys.exit(f"not in the mirror: {sorted(missing)}")
-    files.append(mirror_hy_motion(api, f"{repo.split('/')[0]}/anazurie-hy-motion", (texts / "hy-motion").read_bytes()))
+    files.extend(mirror_hy_motion(api, f"{repo.split('/')[0]}/anazurie-hy-motion", (texts / "hy-motion").read_bytes()))
     (ROOT / "stages" / "mirror.json").write_text(json.dumps({"repo": repo, "revision": info.sha, "files": files}, indent=1) + "\n")
     print(f"{len(files)} files, {sum(f['size'] for f in files) / 1e9:.1f} GB; wrote stages/mirror.json")
 

@@ -1,12 +1,13 @@
-"""Cut-out stage: photo -> object on a transparent background (BiRefNet).
+"""Cut-out stage: photo -> object on a transparent background (BEN3 or BiRefNet).
 
-VecShape, Direct3D-V3 and UltraTex each remove the background themselves, with
-this same model. Doing it once, first, lets the user see the cut-out before
+VecShape, Direct3D-V3 and UltraTex can each remove the background themselves,
+with BiRefNet. Doing it once, first, lets the user see the cut-out before
 minutes of work are spent on it, and lets a photo that already has a
 transparent background be used as it is.
 
-Runs in the geometry stage's environment (`.venv` is a link to it) and uses
-the background remover from the vendored Direct3D-V3 code.
+Runs in the geometry stage's environment (`.venv` is a link to it). BiRefNet is
+started through the vendored Direct3D-V3 code, BEN3 through its own, which
+scripts/setup-ben3.sh fetches.
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ from pathlib import Path
 STAGE_DIR = Path(__file__).resolve().parent
 ROOT = STAGE_DIR.parent.parent
 VENDOR = ROOT / "stages" / "geometry" / "vendor" / "Direct3D-V3"
+BEN3_CODE = STAGE_DIR / "vendor" / "ben3" / "src"
+BEN3_WEIGHTS = STAGE_DIR / "vendor" / "ben3_model" / "ben3.safetensors"
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 # A picture counts as already cut out when at least this share of it is see-through.
 # A few soft pixels are not enough: Qwen-Image writes a noisy, nearly solid alpha channel.
@@ -42,6 +45,25 @@ def find_image(stage: Stage) -> Path:
     return found[0]
 
 
+def load_ben3(device: str):
+    from transformers import DINOv3ViTModel
+
+    # BEN3's code uses the name that transformers 4 gave this part; version 5 calls it rotary_emb.
+    if not hasattr(DINOv3ViTModel, "rope_embeddings"):
+
+        def rope_embeddings(self):
+            try:
+                return self._modules["rope_embeddings"]
+            except KeyError:
+                return self.rotary_emb
+
+        DINOv3ViTModel.rope_embeddings = property(rope_embeddings)
+    sys.path.insert(0, str(BEN3_CODE))
+    from ben3 import BEN3
+
+    return BEN3(str(BEN3_WEIGHTS), device=device)
+
+
 def main() -> None:
     stage = Stage(STAGE_DIR)
     if not stage.params["enabled"]:
@@ -56,21 +78,28 @@ def main() -> None:
         photo = ImageOps.exif_transpose(opened)
         has_alpha = photo.mode in ("RGBA", "LA") or "transparency" in photo.info
         photo = photo.convert("RGBA")
+    model = None
     own = has_alpha and float((np.asarray(photo)[:, :, 3] < 128).mean()) >= OWN_TRANSPARENCY_SHARE
     if own:
         stage.progress("cutout", 0.5, "The photo already has a transparent background; using it")
         cutout = photo
     else:
-        stage.require_free_gpu("cutout", needed_mib=3000)
+        model = stage.model_choice("model")
+        stage.require_free_gpu("cutout", needed_mib=2500 if model == "ben3" else 4500)
         stage.progress("cutout", 0.1, "Loading the background remover")
-        sys.path.insert(0, str(VENDOR))
-        import torch
-        from direct3d.utils.image import BackgroundRemover
+        if model == "ben3":
+            ben3 = load_ben3("cuda")
+            stage.progress("cutout", 0.6, "Cutting the object out")
+            cutout, _ = ben3.inference(photo.convert("RGB"))
+        else:
+            sys.path.insert(0, str(VENDOR))
+            import torch
+            from direct3d.utils.image import BackgroundRemover
 
-        remover = BackgroundRemover()
-        stage.progress("cutout", 0.6, "Cutting the object out")
-        with torch.inference_mode():
-            cutout = remover(photo.convert("RGB"), torch.device("cuda"))
+            remover = BackgroundRemover()
+            stage.progress("cutout", 0.6, "Cutting the object out")
+            with torch.inference_mode():
+                cutout = remover(photo.convert("RGB"), torch.device("cuda"))
 
     rgba = np.asarray(cutout)
     alpha = rgba[:, :, 3].astype(np.float32) / 255.0
@@ -87,7 +116,7 @@ def main() -> None:
     Image.fromarray(white, "RGB").save(stage.out_dir / "flat.png")
     stage.finish(
         {"cutout": stage.relative(stage.out_dir / "cutout.png"), "flat": stage.relative(stage.out_dir / "flat.png")},
-        {"coverage": round(coverage, 4), "own_transparency": own, "warning": warning, "size": list(cutout.size)},
+        {"coverage": round(coverage, 4), "own_transparency": own, "model": model, "warning": warning, "size": list(cutout.size)},
     )
 
 

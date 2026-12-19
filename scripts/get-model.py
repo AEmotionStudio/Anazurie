@@ -5,7 +5,7 @@
 Refuses a model whose licence has not been accepted (models/accepted.json,
 written by `studio models`). Files that are already in one of the ComfyUI model
 folders are not fetched again, and a stopped download goes on where it was.
-scripts/fetch.py does the downloading, and turns to our mirror when an original is gone.
+scripts/fetch.py does the downloading, from our mirror, or from the original when the mirror fails.
 """
 
 from __future__ import annotations

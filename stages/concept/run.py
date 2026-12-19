@@ -90,6 +90,8 @@ def main() -> None:
         stage.finish({}, {"skipped": True})
         return
 
+    from PIL import Image
+
     prompt = full_prompt(p)
     models = {"clip": need_model("concept", "text_encoders", TEXT_ENCODER, SOURCE),
               "vae": need_model("concept", "vae", VAE, SOURCE)}
@@ -119,7 +121,10 @@ def main() -> None:
         if source is None:
             raise SystemExit("concept: ComfyUI finished but wrote no picture")
         out_path = stage.out_dir / "image.png"
-        shutil.copyfile(source, out_path)
+        # Qwen-Image's decoder adds an alpha channel of noise around solid; later stages would
+        # take it for a background that is already transparent.
+        with Image.open(source) as opened:
+            opened.convert("RGB").save(out_path)
     finally:
         comfy.stop()
     shutil.rmtree(work, ignore_errors=True)

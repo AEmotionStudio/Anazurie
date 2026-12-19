@@ -19,6 +19,9 @@ STAGE_DIR = Path(__file__).resolve().parent
 ROOT = STAGE_DIR.parent.parent
 VENDOR = ROOT / "stages" / "geometry" / "vendor" / "Direct3D-V3"
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+# A picture counts as already cut out when at least this share of it is see-through.
+# A few soft pixels are not enough: Qwen-Image writes a noisy, nearly solid alpha channel.
+OWN_TRANSPARENCY_SHARE = 0.01
 
 os.environ.setdefault("HF_HUB_CACHE", str(ROOT / "models" / "hf" / "hub"))
 
@@ -52,7 +55,7 @@ def main() -> None:
         photo = ImageOps.exif_transpose(opened)
         has_alpha = photo.mode in ("RGBA", "LA") or "transparency" in photo.info
         photo = photo.convert("RGBA")
-    own = has_alpha and int(np.asarray(photo)[:, :, 3].min()) < 250
+    own = has_alpha and float((np.asarray(photo)[:, :, 3] < 128).mean()) >= OWN_TRANSPARENCY_SHARE
     if own:
         stage.progress("cutout", 0.5, "The photo already has a transparent background; using it")
         cutout = photo

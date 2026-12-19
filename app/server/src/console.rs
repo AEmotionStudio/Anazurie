@@ -17,7 +17,7 @@ use crate::{logo, term};
 
 /// About what one job needs free on the graphics card (stagelib's check).
 const JOB_GPU_MIB: u64 = 10 * 1024;
-/// About what the animate stage needs in system memory.
+/// About what the animate stage needs in system memory with HY-Motion. Kimodo needs far less.
 const ANIMATE_RAM: u64 = 17 << 30;
 const LOW_DISK: u64 = 20 << 30;
 const BIG_JOBS: u64 = 20 << 30;
@@ -268,7 +268,7 @@ pub async fn banner(hub: &Hub, port: u16, url: &str) {
             out.push(row("Memory", &memory_line(&m)));
             if m.available < ANIMATE_RAM {
                 warnings.push(format!(
-                    "{} of system memory free; the animate stage needs about {}",
+                    "{} of system memory free; HY-Motion, which makes animations, needs about {}",
                     term::bytes(m.available),
                     term::bytes(ANIMATE_RAM)
                 ));

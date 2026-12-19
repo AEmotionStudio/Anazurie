@@ -335,8 +335,9 @@ fn accept(root: &Path, picked: Vec<Model>, adding: bool) -> Result<Vec<Model>, S
     let special: Vec<&Model> = picked.iter().filter(|m| m.terms != Terms::Open && !accepted.has(m)).collect();
     if !open.is_empty() || !special.is_empty() {
         println!("\n{}", term::accent("Licences"));
-        println!("  These models are made by others and are not part of Anazurie. You download them from their");
-        println!("  publishers, under the publishers' terms, and you are the one who has to keep to those terms.");
+        println!("  These models are made by others and are not part of Anazurie. They are downloaded from");
+        println!("  their publishers, or from our mirror when a publisher's copy is gone. Either way the publishers'");
+        println!("  terms apply, and you are the one who has to keep to them.");
         println!("  The lines below are short summaries, not legal advice: read the licences at the links.");
     }
     let mut declined: BTreeSet<String> = BTreeSet::new();

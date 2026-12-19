@@ -1,8 +1,9 @@
 """Animate: write motion clips from lines of text and put them on the rigged model.
 
-HY-Motion 1.0 (text to human motion) runs on the project's private ComfyUI and
-gives each clip as the joint rotations of a standard human skeleton (SMPL-H,
-22 body joints, 30 frames a second). The rest is this file's own work, in
+One of two text-to-motion models writes each clip as the joint rotations of a
+human skeleton, 30 frames a second: Kimodo (kimodo_motion.py) or HY-Motion 1.0,
+which runs on the project's private ComfyUI. Both skeletons are brought to the
+same 22 body joints (those of SMPL-H). The rest is this file's own work, in
 numpy and scipy:
 
 * loop: find two moments of the clip where pose and speed match, keep what is
@@ -17,8 +18,9 @@ numpy and scipy:
 
 Only a two-legged skeleton with known bone names can take these clips.
 
-Graphics card: about 5 GB for the motion model. The text model (Qwen3-8B, FP8)
-runs on the processor; the ComfyUI process peaked at 17 GB of system memory.
+Graphics card: about 2.5 GB with Kimodo. With HY-Motion about 5 GB; its text
+model (Qwen3-8B, FP8) runs on the processor, and the ComfyUI process peaked at
+17 GB of system memory.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -48,6 +51,11 @@ MODEL_FILES = {
     "clip": "text_encoders/clip-vit-large-patch14.safetensors",
     "llm": "text_encoders/Qwen3-8B_fp8.safetensors",
 }
+KIMODO_FILES = ["kimodo/kimodo/model/kimodo_model.py", "kimodo_models/Kimodo-SOMA-RP-v1.2/model.safetensors",
+                "kimodo_models/Qwen3-Embedding-0.6B/model.safetensors", "kimodo_models/text-adapter/adapter.safetensors"]
+TITLES = {"kimodo": "Kimodo", "hy-motion": "HY-Motion"}
+KIMODO_LONGEST = 10.0  # seconds; it was trained on clips up to this length
+OWN = {"kimodo": {"steps": 100, "guidance": 2.0}, "hy-motion": {"steps": 50, "guidance": 5.0}}  # when a setting is 0
 
 FPS = 30
 # The standard skeleton's 22 body joints: each one's parent, and the bone that plays its part in each naming convention.
@@ -74,6 +82,10 @@ LOOP_SHORTEST = 0.7  # seconds
 LOOP_NEAR_BEST = 1.3  # of the pairs of moments this close to the best match, the two furthest apart are used
 LOOP_LIMIT = 0.09  # metres on the standard body: a worse match than this is not looped
 LOOP_LEAVES_OUT = 0.12  # metres: a loop may not leave out a pose further than this from every pose inside it
+TRAVELLING = 0.5  # metres a second on the standard body: a clip that gets faster than this is a walk or a run
+STEADY_SHARE = 0.75  # of its full speed: what is slower, at the ends of the clip, is getting going or coming to a stop
+STEADY_SHORTEST = 1.7  # seconds of full speed that a loop is looked for in
+STANDING_LONGEST = 2.0  # seconds of standing at either end: more than this is part of what was asked for
 CLOSE_OVER = 0.5  # seconds over which the difference left at the loop point is spread
 STANDING_SPEED = 0.15  # metres a second on the standard body: a loop that travels slower than this stays where it is
 CONTACT_SPEED = 0.30  # metres a second on the standard body: a foot slower than this, and low, is on the ground
@@ -187,17 +199,21 @@ def about_upright(angle: np.ndarray) -> np.ndarray:
 
 
 class Body:
-    """The standard skeleton at rest: arms straight out, facing +Z, in metres."""
+    """The motion model's skeleton at rest: arms straight out, facing +Z, in metres."""
 
-    def __init__(self) -> None:
+    def __init__(self, joints: np.ndarray, floor: float) -> None:
+        self.joints, self.floor = joints, floor
+        self.offsets = self.joints - np.where(np.array(PARENTS)[:, None] >= 0, self.joints[PARENTS], 0.0)
+
+    @classmethod
+    def standard(cls) -> Body:
+        """The one HY-Motion uses."""
         joints = np.frombuffer((BODY / "j_template.bin").read_bytes(), dtype=np.float32).reshape(-1, 3).astype(np.float64)
         parents = np.frombuffer((BODY / "kintree.bin").read_bytes(), dtype=np.int32)
         if list(parents[:22]) != PARENTS:
             raise SystemExit("animate: the motion model's skeleton is not the one this stage was written for")
         skin = np.frombuffer((BODY / "v_template.bin").read_bytes(), dtype=np.float32).reshape(-1, 3)
-        self.joints = joints[:22]
-        self.floor = float(skin[:, 1].min())
-        self.offsets = self.joints - np.where(np.array(PARENTS)[:, None] >= 0, self.joints[PARENTS], 0.0)
+        return cls(joints[:22], float(skin[:, 1].min()))
 
     def placed(self, turns: np.ndarray, root: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Each joint's rotation in the world and its position, from the turns at the joints and where the pelvis is."""
@@ -211,14 +227,23 @@ class Body:
         return world, at
 
 
-def read_clip(path: Path, body: Body) -> tuple[np.ndarray, np.ndarray, float]:
-    """A clip as written by the motion model: turns [frames, 22, 3, 3], pelvis position [frames, 3] with the floor at
-    height 0, and how far its own joint positions are from the ones worked out here (a check on the conventions)."""
+def read_clip(path: Path) -> tuple[Body, np.ndarray, np.ndarray, float]:
+    """A clip as written by either motion model: the skeleton it is on, turns [frames, 22, 3, 3], pelvis position
+    [frames, 3] with the floor at height 0, and how far the model's own joint positions are from the ones worked out
+    here (a check on the conventions)."""
     data = np.load(path)
-    turns = from_rot6d(data["rot6d"].astype(np.float64))[:, :22]
-    root = data["keypoints3d"][:, 0].astype(np.float64)
+    if "world" in data:
+        body, world = Body(data["rest"], float(data["sole"])), data["world"].astype(np.float64)
+        turns = world.copy()
+        turns[:, 1:] = np.swapaxes(world[:, PARENTS[1:]], -1, -2) @ world[:, 1:]
+        theirs = data["at"].astype(np.float64)
+        told = [j for j in range(22) if j != HEAD]  # Kimodo has a second neck joint below the head, left out here
+    else:
+        body, turns = Body.standard(), from_rot6d(data["rot6d"].astype(np.float64))[:, :22]
+        theirs, told = data["keypoints3d"][:, :22].astype(np.float64), list(range(22))
+    root = theirs[:, 0]
     _, at = body.placed(turns, root)
-    return turns, root, float(np.abs(at - data["keypoints3d"][:, :22]).max())
+    return body, turns, root, float(np.abs(at - theirs)[:, told].max())
 
 
 # -- looping ----------------------------------------------------------------------------
@@ -263,6 +288,25 @@ def find_loop(look: np.ndarray) -> tuple[int, int, float] | None:
     return int(first[i]), int(last[j]), float(apart[i, j])
 
 
+def steady(root: np.ndarray) -> tuple[int, int]:
+    """The frames of a walk or a run without getting going at the start and coming to a stop at the end, which a loop
+    must not repeat. The whole clip when it does not travel, or does something else as well."""
+    count, around = len(root), FPS // 3
+    step = np.linalg.norm(np.diff(root[:, [0, 2]], axis=0), axis=1) * FPS
+    speed = np.convolve(np.pad(step, (around, around + 1), mode="edge"), np.ones(2 * around + 1) / (2 * around + 1), mode="valid")
+    full = float(np.percentile(speed, 80))
+    edges = np.flatnonzero(np.diff(np.r_[False, speed >= STEADY_SHARE * full, False].astype(int)))
+    lengths = edges[1::2] - edges[::2]
+    best = int(np.argmax(lengths))
+    first, last = int(edges[2 * best]), int(edges[2 * best + 1])
+    others = np.delete(lengths, best)
+    standing = speed < 0.1 * full
+    if (full < TRAVELLING or last - first < STEADY_SHORTEST * FPS or others.max(initial=0) > FPS // 2
+            or max(standing[:first].sum(), standing[last:].sum()) > STANDING_LONGEST * FPS):
+        return 0, count
+    return first, last
+
+
 def closed(turns: np.ndarray, root: np.ndarray, a: int, b: int) -> tuple[np.ndarray, np.ndarray]:
     """Frames a to b with the last made the same pose as the first: what differs is spread over the last half second."""
     turns, root = turns[a:b + 1].copy(), root[a:b + 1].copy()
@@ -298,6 +342,12 @@ class Fit:
         self.rig, self.body, self.link = rig, body, link
         self.joint_of = {bone: j for j, bone in enumerate(link) if bone >= 0}
         heads, rest = rig.heads, body.joints
+        # Some skeletons have a bone above the hips. When it holds some of the surface, or has other bones under it
+        # that do, all of that has to go where the hips go; an empty one stays where it is.
+        below = set(rig.subtree(link[PELVIS]))
+        above = [k for k in range(len(rig.names)) if k not in below]
+        self.carried = above if above and weights[:, above].sum() > 0 else []
+        self.moving = sorted(below | set(self.carried))
 
         def next_linked(j: int) -> int | None:
             """The joint below ``j`` on the standard skeleton whose bone the model has and which hangs under j's bone."""
@@ -365,6 +415,8 @@ def positions(fit: Fit, turn: np.ndarray, hips_at: np.ndarray) -> np.ndarray:
         p = rig.parents[k]
         if k == hips:
             at[:, k] = hips_at
+        elif k in fit.carried:
+            at[:, k] = hips_at + turn[:, hips] @ (rig.heads[k] - rig.heads[hips])
         elif p < 0:
             at[:, k] = rig.heads[k]
         else:
@@ -416,6 +468,7 @@ def retarget(fit: Fit, turns: np.ndarray, root: np.ndarray, loop: bool, lock_fee
             turn[:, k] = np.eye(3)
 
     hips = link[PELVIS]
+    turn[:, fit.carried] = turn[:, [hips]]
     middle = (at[:, L_HIP] + at[:, R_HIP]) / 2
     shift = np.array([fit.middle[0] - scale * middle[0, 0], fit.ground, fit.middle[2] - scale * middle[0, 2]])
     hips_at = shift + scale * middle - np.einsum("tab,b->ta", turn[:, hips], fit.middle - rig.heads[hips])
@@ -524,9 +577,9 @@ def measure(fit: Fit, weights: np.ndarray, result: dict, loop: bool) -> tuple[di
 # -- writing ---------------------------------------------------------------------------------------
 
 
-def tracks(fit: Fit, turn: np.ndarray, at: np.ndarray) -> tuple[dict[int, np.ndarray], np.ndarray]:
-    """Each bone's rotation inside the bone above it, as the file stores it, for the bones that move; and the
-    position of the hips inside what is above them."""
+def tracks(fit: Fit, turn: np.ndarray, at: np.ndarray) -> tuple[dict[int, np.ndarray], dict[int, np.ndarray]]:
+    """Each bone's rotation inside the bone above it, as the file stores it, for the bones that move; and in the same
+    way the position of the hips, and of a bone above them that moves with them."""
     rig = fit.rig
     rest = rig.rest_world[:, :3, :3]
     world = turn @ rest
@@ -537,13 +590,14 @@ def tracks(fit: Fit, turn: np.ndarray, at: np.ndarray) -> tuple[dict[int, np.nda
         at_rest = (rest[p] if p >= 0 else rig.above_world[k][:3, :3]).T @ rest[k]
         if np.abs(local - at_rest).max() > 1e-6:
             out[k] = quaternions(local)
-    hips = fit.link[PELVIS]
-    p = rig.parents[hips]
-    if p >= 0:
-        place = np.einsum("tba,tb->ta", world[:, p], at[:, hips] - at[:, p])
-    else:
-        above = rig.above_world[hips]
-        place = (at[:, hips] - above[:3, 3]) @ above[:3, :3]
+    place = {}
+    for k in {fit.link[PELVIS], *(k for k in fit.carried if rig.parents[k] < 0)}:
+        p = rig.parents[k]
+        if p >= 0:
+            place[k] = np.einsum("tba,tb->ta", world[:, p], at[:, k] - at[:, p])
+        else:
+            above = rig.above_world[k]
+            place[k] = (at[:, k] - above[:3, 3]) @ above[:3, :3]
     return out, place
 
 
@@ -569,7 +623,8 @@ def write_animated(path: Path, source: Path, fit: Fit, clips: list[dict]) -> Non
             samplers.append({"input": times, "output": stored(values, kind), "interpolation": "LINEAR"})
             channels.append({"sampler": len(samplers) - 1, "target": {"node": node, "path": what}})
 
-        channel(fit.rig.joint_nodes[fit.link[PELVIS]], "translation", clip["place"], "VEC3")
+        for bone, values in clip["place"].items():
+            channel(fit.rig.joint_nodes[bone], "translation", values, "VEC3")
         for bone, values in clip["tracks"].items():
             channel(fit.rig.joint_nodes[bone], "rotation", values, "VEC4")
         animations.append({"name": clip["name"], "samplers": samplers, "channels": channels})
@@ -646,7 +701,7 @@ def workflow(wanted: list[tuple[str, str]], params: dict) -> dict:
     return graph
 
 
-def run_model(stage: Stage, wanted: list[tuple[str, str]]) -> list[Path]:
+def run_hy_motion(stage: Stage, wanted: list[tuple[str, str]], kept: Path) -> list[Path]:
     from comfylib import MODEL_PATHS, Comfy, newest
 
     work = stage.out_dir / "_comfy"
@@ -657,9 +712,6 @@ def run_model(stage: Stage, wanted: list[tuple[str, str]]) -> list[Path]:
     comfy = Comfy(Progress(stage), work, stage.out_dir / "comfy.log", model_paths=model_paths,
                   # The pack fills the text model's layers itself, which ComfyUI's lazy weight loading leaves empty.
                   extra_args=["--models-directory", str(MODELS), "--disable-dynamic-vram"])
-    kept = stage.out_dir / "_motion"
-    shutil.rmtree(kept, ignore_errors=True)
-    kept.mkdir()
     out = []
     try:
         comfy.wait_ready()
@@ -675,6 +727,28 @@ def run_model(stage: Stage, wanted: list[tuple[str, str]]) -> list[Path]:
         comfy.stop()
     shutil.rmtree(work, ignore_errors=True)
     return out
+
+
+def run_kimodo(stage: Stage, wanted: list[tuple[str, str]], kept: Path) -> list[Path]:
+    seconds = min(stage.params["seconds"], KIMODO_LONGEST)
+    if seconds < stage.params["seconds"]:
+        stage.log(f"Kimodo makes clips of up to {KIMODO_LONGEST:.0f} seconds; the length is set to that")
+    request = kept / "request.json"
+    request.write_text(json.dumps({
+        "out": str(kept), "steps": stage.params["steps"], "guidance": stage.params["guidance"],
+        "clips": [{"prompt": prompt, "frames": round(seconds * FPS), "seed": stage.params["seed"] + i}
+                  for i, (_, prompt) in enumerate(wanted)]}))
+    with open(stage.out_dir / "kimodo.log", "w") as log:
+        running = subprocess.Popen([sys.executable, str(STAGE_DIR / "kimodo_motion.py"), str(request)],
+                                   stdout=subprocess.PIPE, stderr=log, text=True)
+        for line in running.stdout:
+            log.write(line)
+            if line.startswith('{"done"'):
+                done = json.loads(line)["done"] / len(wanted)
+                stage.progress("motion", round(0.1 + 0.7 * done, 3), "Writing the motion")
+        if running.wait():
+            raise SystemExit("animate: Kimodo stopped with an error; see animate/kimodo.log")
+    return [kept / f"clip{i:02d}.npz" for i in range(len(wanted))]
 
 
 def main() -> None:
@@ -699,9 +773,16 @@ def main() -> None:
     if not wanted:
         stage.finish({}, {"skipped": True, "reason": "no clips asked for"})
         return
-    lacking = [f for f in MODEL_FILES.values() if not (MODELS / f).exists()]
-    if lacking or not (PACK / "nodes_modular.py").is_file() or not (BODY / "j_template.bin").is_file():
-        raise SystemExit("animate: HY-Motion is not set up; run `scripts/studio.sh models`")
+    model = stage.model_choice("model")
+    if model == "kimodo":
+        ready = all((STAGE_DIR / "vendor" / f).is_file() for f in KIMODO_FILES)
+    else:
+        ready = all((MODELS / f).exists() for f in MODEL_FILES.values()) and all(
+            f.is_file() for f in (PACK / "nodes_modular.py", BODY / "j_template.bin"))
+    if not ready:
+        raise SystemExit(f"animate: {TITLES[model]} is not set up; run `scripts/studio.sh models`")
+    for key, own in OWN[model].items():
+        params[key] = params[key] or own
 
     started = time.monotonic()
     timings: dict[str, float] = {}
@@ -711,26 +792,33 @@ def main() -> None:
         timings[name] = round(time.monotonic() - started, 1)
         started = time.monotonic()
 
-    body = Body()
     weights = rig.weights / np.maximum(rig.weights.sum(axis=1, keepdims=True), 1e-12)
-    fit = Fit(rig, convention, body, weights)
     given = [Path(p) for p in sorted((stage.out_dir / "_motion").glob("clip*.npz"))] if params["reuse_motion"] else []
     if len(given) == len(wanted):
         stage.log("using the motion kept from the last run")
         files = given
     else:
-        stage.require_free_gpu("animate", 6000)
-        stage.progress("motion", 0.02, "Starting HY-Motion")
-        files = run_model(stage, wanted)
+        stage.require_free_gpu("animate", 3500 if model == "kimodo" else 6000)
+        stage.progress("motion", 0.02, f"Starting {TITLES[model]}")
+        kept = stage.out_dir / "_motion"
+        shutil.rmtree(kept, ignore_errors=True)
+        kept.mkdir()
+        files = (run_kimodo if model == "kimodo" else run_hy_motion)(stage, wanted, kept)
     lap("model")
 
     stage.progress("fit", 0.82, "Fitting the motion to the skeleton")
     clips = []
     for (name, prompt), file in zip(wanted, files):
-        turns, root, check = read_clip(file, body)
+        body, turns, root, check = read_clip(file)
+        fit = Fit(rig, convention, body, weights)
         if check > 0.02:
             raise SystemExit(f"animate: the motion file does not follow the expected conventions (off by {check:.3f} m)")
-        found = find_loop(looks(turns, root, body)) if params["loop"] else None
+        found = None
+        if params["loop"]:
+            first, last = steady(root)
+            found = find_loop(looks(turns, root, body)[first:last])
+            if found:
+                found = (found[0] + first, found[1] + first, found[2])
         looped = bool(found and found[2] <= LOOP_LIMIT)
         if looped:
             turns, root = closed(turns, root, found[0], found[1])
@@ -739,7 +827,7 @@ def main() -> None:
         turn, at = result["fixed"]
         if looped and params["in_place"]:
             walked = np.linspace(0.0, 1.0, len(at))[:, None] * result["travel"]
-            at = at - walked[:, None]
+            at[:, fit.moving] -= walked[:, None]
             shapes = [shape - step for shape, step in zip(shapes, walked)]
         rotations, place = tracks(fit, turn, at)
         metrics = {"prompt": prompt, "looped": looped, "loop_match": round(found[2], 4) if found else None,

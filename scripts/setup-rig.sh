@@ -59,7 +59,7 @@ say "Weights"
 mkdir -p "$MODELS/checkpoints"
 for file in "${FILES[@]}"; do
   if [ ! -e "$MODELS/checkpoints/$file" ]; then
-    source=$("$COMFY_PY" -c 'import sys; from huggingface_hub import hf_hub_download as get; print(get(sys.argv[1], "checkpoints/" + sys.argv[2], revision=sys.argv[3]))' "$WEIGHTS_REPO" "$file" "$WEIGHTS_REVISION")
+    source=$("$COMFY_PY" "$ROOT/scripts/fetch.py" "$WEIGHTS_REPO" "checkpoints/$file" "$WEIGHTS_REVISION")
     ln -sfn "$source" "$MODELS/checkpoints/$file"
   fi
   echo "$file"

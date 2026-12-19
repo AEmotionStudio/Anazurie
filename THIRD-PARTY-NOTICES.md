@@ -50,7 +50,10 @@ None of this is part of the repository. Each item is downloaded to the user's ma
 | [ComfyUI-Hi3D](https://github.com/Aero-Ex/ComfyUI-Hi3D) | Hi3D Open License Agreement 1.0 | Optional ComfyUI nodes |
 | [ComfyUI-SkinTokens](https://github.com/Aero-Ex/ComfyUI-SkinTokens) | MIT | Optional ComfyUI nodes |
 | [ComfyUI-HyMotion](https://github.com/Aero-Ex/ComfyUI-HyMotion) | States MIT; the HY-Motion model it runs has its own licence | Optional ComfyUI nodes |
+| [Kimodo](https://github.com/nv-tlabs/kimodo) | Apache-2.0 | Run by the animate stage when chosen as the motion model |
 
 Python packages, including NVIDIA's CUDA libraries, are installed from their publishers under their own terms.
+
+Copies of the models are kept in a separate repository, [anazurie-models](https://huggingface.co/AEmotionStudio/anazurie-models), with each model's licence and notices beside it.
 
 The models' licences are listed under [Licences in the README](README.md#licences).

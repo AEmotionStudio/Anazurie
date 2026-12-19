@@ -62,11 +62,10 @@ uv pip install --python "$PY" "numpy<2.3" scipy trimesh pillow tqdm psutil easyd
 say "LATO.2 weights -> $MODELS"
 mkdir -p "$MODELS"
 if [ "$(cat "$MODELS/.revision" 2>/dev/null)" != "$WEIGHTS_REVISION" ]; then
-  "$PY" - "$WEIGHTS_REPO" "$WEIGHTS_REVISION" "$MODELS" <<'EOF'
-import sys
-from huggingface_hub import snapshot_download
-snapshot_download(sys.argv[1], revision=sys.argv[2], local_dir=sys.argv[3], allow_patterns=["vflow.pt", "vvae.pt", "offset_head.pt", "tflow.pt", "tvae.pt", "voxel_encoder.pt"])
-EOF
+  for file in vflow.pt vvae.pt offset_head.pt tflow.pt tvae.pt voxel_encoder.pt; do
+    ln -sfn "$("$PY" "$ROOT/scripts/fetch.py" "$WEIGHTS_REPO" "$file" "$WEIGHTS_REVISION")" "$MODELS/$file"
+    echo "$file"
+  done
   echo "$WEIGHTS_REVISION" > "$MODELS/.revision"
 else
   echo "weights already at $WEIGHTS_REVISION"
@@ -75,10 +74,21 @@ fi
 say "DINOv2 -> $MODELS/dinov2"
 # LATO.2 loads DINOv2 through torch.hub; fetch its code and weights now, not on the first job.
 if ! compgen -G "$MODELS/dinov2/checkpoints/dinov2_vitl14_reg4*" >/dev/null; then
-  "$PY" - "$MODELS/dinov2" <<'EOF'
-import sys, torch
-torch.hub.set_dir(sys.argv[1])
-torch.hub.load("facebookresearch/dinov2", "dinov2_vitl14_reg", pretrained=True)
+  "$PY" - "$MODELS/dinov2" "$ROOT/scripts" <<'EOF'
+import shutil, sys, torch
+from pathlib import Path
+home, scripts = Path(sys.argv[1]), sys.argv[2]
+torch.hub.set_dir(str(home))
+try:
+    torch.hub.load("facebookresearch/dinov2", "dinov2_vitl14_reg", pretrained=True)
+except Exception as error:
+    print(f"Meta's server could not be used ({type(error).__name__}: {error}); fetching the weights from the mirror", file=sys.stderr)
+    sys.path.insert(0, scripts)
+    from fetch import from_mirror
+    target = home / "checkpoints" / "dinov2_vitl14_reg4_pretrain.pth"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(from_mirror("lato2/dinov2/dinov2_vitl14_reg4_pretrain.pth"), target)
+    torch.hub.load("facebookresearch/dinov2", "dinov2_vitl14_reg", pretrained=True)
 EOF
 else
   echo "DINOv2 already downloaded"

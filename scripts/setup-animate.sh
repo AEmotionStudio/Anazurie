@@ -36,7 +36,7 @@ export HF_HUB_CACHE=${HF_HUB_CACHE:-$ROOT/models/hf/hub}
 PACK_REPO=https://github.com/Aero-Ex/ComfyUI-HyMotion.git
 PACK_COMMIT=898dd8bf3af3b12d82e514729524eb586f256531
 MOTION_REPO=tencent/HY-Motion-1.0
-MOTION_REVISION=main
+MOTION_REVISION=620dd559f8d964aac2f82f1204fe6a35ad8ad14d
 EXTRAS_REPO=Aero-Ex/Hy-Motion1.0
 EXTRAS_REVISION=7d81be2d8f85c06f60ca2f90fbbf6bff1db82b6a
 
@@ -81,7 +81,7 @@ grep -q 'out = self.llm_text_encoder.model(\*\*enc, output_hidden_states=True, r
   || { echo "The pack's text encoder is not as expected; the fix could not be applied." >&2; exit 1; }
 
 fetch() {  # fetch <repo> <revision> <file in repo>; prints where the file is
-  "$PY" -c 'import sys; from huggingface_hub import hf_hub_download as get; print(get(sys.argv[1], sys.argv[3], revision=sys.argv[2]))' "$@"
+  "$PY" "$ROOT/scripts/fetch.py" "$1" "$3" "$2"
 }
 
 say "Body skeleton files"

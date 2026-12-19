@@ -34,7 +34,7 @@ FILES="diffusion_models/trellis_2_int8_convrot.safetensors vae/trellis_2_shape_v
 for file in $FILES; do
   if [ ! -e "$MODELS/$file" ]; then
     mkdir -p "$(dirname "$MODELS/$file")"
-    got=$("$COMFY_PY" -c 'import sys; from huggingface_hub import hf_hub_download as get; print(get(sys.argv[1], sys.argv[2], revision=sys.argv[3]))' "$REPO" "$file" "$REVISION")
+    got=$("$COMFY_PY" "$ROOT/scripts/fetch.py" "$REPO" "$file" "$REVISION")
     ln -sfn "$got" "$MODELS/$file"
   fi
   echo "$file"

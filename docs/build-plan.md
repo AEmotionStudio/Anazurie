@@ -918,4 +918,40 @@ xatlas mirrors about half of its islands and gives them uneven texel density; fo
 
 **Checked:** charts and foil through `studio rerun --from unwrap` on three characters, including the bake after it; both fallbacks (an older `studio` without `uv`); a render of two baked models, without visible seams. **Not checked:** rigging and animation on the new layouts.
 
-**Seen on the way:** the mech stands on a flat ground plate that takes about half of its texture. Removing such plates would gain more than any packer.
+**Seen on the way:** the rat, the slug and the mech stand on a flat ground plate, which takes about half of the mech's texture. It comes from the cut-out fault fixed the same day: these three were made before the fix, their cut-outs kept the whole background, and TRELLIS.2 built it as a floor. The models with a proper cut-out have no plate. The rat samurai and the wooden robot above are two of those, so the comparison does not rest on the plates.
+
+## Model mirror (2026-12-19)
+
+[AEmotionStudio/anazurie-models](https://huggingface.co/AEmotionStudio/anazurie-models) holds every model file Anazurie uses except HY-Motion's own weights. Those are in [anazurie-hy-motion](https://huggingface.co/AEmotionStudio/anazurie-hy-motion), because their licence applies, and allows distribution, only outside the EU, the UK and South Korea; its page says so, and nothing enforces it. The licences of the others were read for this: FLUX.2 klein 9B, Qwen-Image 2.1, Hi3D and DINOv3 allow passing copies on with the licence and a notice, FLUX and Qwen for non-commercial purposes only. Each folder carries its licence, and a `NOTICE` where one is required.
+
+The files were copied inside Hugging Face by `scripts/make-mirror.py`; only the INT8 Hi3D, the converted DINOv3 and Meta's DINOv2 file were uploaded. `scripts/fetch.py` does all model downloads.
+
+**Checked:** every copied file has the same SHA-256 as its original (60 files; 77 since Kimodo was added). Downloading with the original in place, with the original missing (BiRefNet, found offline afterwards under its own name), and with the original changed. The setup scripts for TRELLIS.2, Pixal3D, Hi3D, the rig and retopo still run on a computer that has everything. **Not checked:** the ready-made Hi3D and the larger models downloaded from the mirror.
+
+**Not mirrored:** the program code the setup scripts take from GitHub (ComfyUI, the node packs, LATO.2 and others, all at fixed commits).
+
+## Kimodo, and a try of UniMate (2026-12-19)
+
+HY-Motion's licence leaves out the EU, the UK and South Korea, so two other motion models were tried. RTX 4070, on the rat samurai (63 bones), eight clips of 5 s, the same descriptions, one take each.
+
+| | HY-Motion 1.0 | Kimodo-SOMA-RP v1.2 | UniMate (uniml3d v3) |
+|---|---|---|---|
+| Licence of the weights | Tencent; not EU, UK, South Korea | NVIDIA Open Model License, commercial use allowed | CC BY-NC 4.0 |
+| Download | 15.5 GB | 2.5 GB | 2.2 GB |
+| Eight clips, model only | 377 s | 42 s | not timed |
+| Graphics memory | about 5.5 GB | 2.4 GB | not measured |
+| Longest clip | 12 s | 10 s | 2 s |
+| Moves | people | people | any skeleton |
+
+**Kimodo is in the stage** (`animate.model`). It was trained with a Llama 3 8B text model (17 GB of graphics memory, gated). A Qwen3-Embedding-0.6B with an adapter taught to give the same numbers replaces it; its makers measured almost the same match between text and motion. We did not compare it with the Llama model ourselves. `kimodo_motion.py` loads the two without the adapter's own code and gives identical numbers. Kimodo measures rotations from a T-pose facing the viewer, as our retargeting does, so its skeleton simply takes the place of the standard body. Its own C++ foot correction is not used; ours holds the feet on the character's own legs.
+
+Seen on one take each: idle, walk, run, wave and sit about as good as HY-Motion's; punch and dance tamer. HY-Motion therefore stays first for `auto`.
+
+**Two faults of our own, found by this and fixed for both models**
+
+- The rat's rig has a bone above the hips that holds 11.5 % of the surface. It never moved. In a run it left part of the skirt and a leg behind (23 % of the edges torn in the worst frame, now 0.3 %), and the walk's loop jumped by half the character's height (now 0).
+- Kimodo starts a run from standing and often stops at the end. Such a clip did not loop, or looped with the stop in it. The loop is now looked for in the steady part only. Of 12 running clips of 5 s, 12 loop (2 before); of 12 clips of 8 s, 8 do so cleanly, 3 still include the stop and 1 does not loop.
+
+**UniMate runs on our rigs but is not built in.** It can be fed without Blender, from the skeleton alone. The rat walked and ran. The wooden robot, which the stage skips today because its rig has no proper arms or head names, walked in 2 of 3 takes once its bones were labelled from their place; with the labels from its bone names, which call its arms "Spine", it hardly moved. The slug bent and hopped but never crawled. To be useful it needs better labels, longer clips than 2 s, and a replacement for a helper library that has no licence (inbar-2344/Motion).
+
+**Checked:** `setup-kimodo.sh`; Kimodo in a new Python environment without HY-Motion; both models through `studio rerun`; exported GLB poses equal to the stage's. **Not checked:** Kimodo on other characters; the new setting in a browser; the FBX in an engine with the bone above the hips moving.

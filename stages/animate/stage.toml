@@ -24,7 +24,18 @@ key = "enabled"
 type = "bool"
 default = false
 label = "Animate the model"
-help = "Needs a rigged model, so switch on the low-poly mesh and the rig as well. Skipped by itself when there is no rig, or when the model does not have two legs. Needs HY-Motion among your models (15 GB)."
+help = "Needs a rigged model, so switch on the low-poly mesh and the rig as well. Skipped by itself when there is no rig, or when the model does not have two legs. Needs HY-Motion or Kimodo among your models."
+
+[[settings]]
+key = "model"
+type = "string"
+default = "auto"
+choices = ["auto", "hy-motion", "kimodo"]
+label = "Motion model"
+help = """
+auto: the first of these that you have set up.
+hy-motion: HY-Motion 1.0. The livelier one for punches and dancing. About 45 seconds a clip. Its licence does not allow use in the EU, the UK or South Korea.
+kimodo: Kimodo. Free to use commercially, everywhere. Good at standing, walking and running, calmer in big moves. A few seconds a clip, 10 seconds long at most, and a much smaller download."""
 
 [[settings]]
 key = "clips"
@@ -75,20 +86,20 @@ help = "Stops feet from sliding while they stand on the ground."
 [[settings]]
 key = "steps"
 type = "int"
-default = 50
-min = 10
+default = 0
+min = 0
 max = 100
 label = "Steps"
-help = "Fewer is faster and rougher."
+help = "Fewer is faster and rougher. 0 uses what suits the motion model: 50 for HY-Motion, 100 for Kimodo."
 
 [[settings]]
 key = "guidance"
 type = "float"
-default = 5.0
-min = 1.0
+default = 0.0
+min = 0.0
 max = 12.0
 label = "Guidance"
-help = "How closely the motion follows your description."
+help = "How closely the motion follows your description. 0 uses what suits the motion model: 5 for HY-Motion, 2 for Kimodo."
 
 [[settings]]
 key = "reuse_motion"
@@ -100,8 +111,14 @@ help = "Keeps the motion from the last run and only fits it to the model again. 
 # What has to be on disk for this stage to run; the start-up screen checks it.
 [[requires]]
 name = "ComfyUI (private copy)"
+when = "model=hy-motion"
 files = ["stages/texture/ComfyUI/main.py", "stages/texture/extra_model_paths.yaml"]
 setup = "scripts/setup-texture.sh"
 
 [[requires]]
 model = "hy-motion"
+when = "model=hy-motion"
+
+[[requires]]
+model = "kimodo"
+when = "model=kimodo"

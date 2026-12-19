@@ -7,6 +7,9 @@ What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No ve
 ### Added
 
 - **Model chooser.** The first start asks which models to use: **Commercial-friendly**, **Best quality** or **Pick your own**. It shows each model's licence and size, and downloads nothing until you have accepted the licences. `scripts/studio.sh models` opens it again; `models list` and `models add <id>` do single steps. The choices stay on your computer, in `models/accepted.json`. Stages use only the models you chose; the page greys out the others and warns when a job cannot run.
+- **A mirror of the models**, [AEmotionStudio/anazurie-models](https://huggingface.co/AEmotionStudio/anazurie-models) on Hugging Face (137 GB), so Anazurie does not depend on other people's pages staying up. Downloads try the original first, at a fixed version, check the file against `stages/mirror.json`, and take the mirror's copy when the original is gone or has changed. HY-Motion is in [a repository of its own](https://huggingface.co/AEmotionStudio/anazurie-hy-motion), because its licence applies only outside the EU, the UK and South Korea. `scripts/make-mirror.py` fills the mirror.
+- **Kimodo**, a second motion model for the animate stage (`animate.model`): NVIDIA's, free to use commercially and in every country, where HY-Motion's licence leaves out the EU, the UK and South Korea. It is a 2.5 GB download instead of 15.5, makes a clip in a few seconds, and needs 2.5 GB of graphics memory. HY-Motion stays the livelier one for big moves. Both are in **Best quality**; Kimodo is also in **Commercial-friendly**, which had no animation before.
+- **Hi3D** now downloads as one ready-made INT8 file (4.3 GB) instead of 7.7 GB that had to be converted first.
 - **A full set of models that may be used commercially:** **MOSS-Image** for pictures from a description, **FLUX.2 klein 4B** for the turnaround and the clay detail reference, and **TRELLIS.2** for the texture. The texture is clearly softer than UltraTex's and sometimes wrong in places, so check the back and the face.
 - Settings to choose between them: `concept.model`, `enhance.model`, `turnaround.model` and `texture.painter`. `auto` takes the first one you have set up.
 - **Licence:** Anazurie is under the GNU General Public License, version 3. `THIRD-PARTY-NOTICES.md` credits the work of others that it includes, and the README now lists every model's licence, including FLUX.2 klein (non-commercial), which the texture stage uses and the README had not mentioned.
@@ -22,6 +25,8 @@ What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No ve
 
 ### Fixed
 
+- On some characters the rig has a bone above the hips that moves part of the body. Animation left that part behind, so in a walk or run the clothes and a leg stretched, and the loop jumped. It now goes along with the hips.
+- A walk or run that starts or ends with standing still now loops: only the steady part is used.
 - One long, thin island could shrink everything else in the low-poly UV layout: on one model only 28% of the texture was used. Such an island is now cut in two, and the same model uses 73%.
 - Jobs started from a description often kept their white background. Qwen-Image saves its pictures with a slightly noisy alpha channel, and the cut-out stage took a single soft pixel for a background that was already transparent, so it skipped the removal. A picture now counts as already cut out only when at least 1% of it is see-through, and **Picture from text** saves without an alpha channel.
 

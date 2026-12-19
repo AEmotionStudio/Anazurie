@@ -14,16 +14,18 @@ file; every tensor is checked by name and shape when it is loaded (strict).
 from __future__ import annotations
 
 import sys
-import urllib.request
 from pathlib import Path
 
 import torch
 from safetensors.torch import load_file
 from transformers import DINOv3ViTConfig, DINOv3ViTModel
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fetch import get  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "models" / "comfy" / "clip_vision" / "dino_v3_vit_h.safetensors"
-SOURCE_URL = "https://huggingface.co/VAST-AI/TripoSplat/resolve/main/clip_vision/dino_v3_vit_h.safetensors"
+SOURCE_REPO, SOURCE_FILE = "VAST-AI/TripoSplat", "clip_vision/dino_v3_vit_h.safetensors"
 TARGET = ROOT / "models" / "dinov3-vith16plus"
 
 
@@ -33,10 +35,9 @@ def main() -> None:
         return
     if not SOURCE.is_file():
         SOURCE.parent.mkdir(parents=True, exist_ok=True)
-        print(f"downloading {SOURCE_URL}")
-        part = SOURCE.with_suffix(".part")
-        urllib.request.urlretrieve(SOURCE_URL, part)
-        part.replace(SOURCE)
+        print(f"{SOURCE_REPO}: {SOURCE.name}", flush=True)
+        SOURCE.unlink(missing_ok=True)  # only a dead link can be here
+        SOURCE.symlink_to(get(SOURCE_REPO, SOURCE_FILE))
 
     config = DINOv3ViTConfig(
         hidden_size=1280, num_hidden_layers=32, num_attention_heads=20, intermediate_size=5120,

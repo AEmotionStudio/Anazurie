@@ -343,7 +343,7 @@ TokenRig's training set includes ModelsResource and VRoid, so the comparison is 
 |---|---|---|---|---|---|
 | [HY-Motion 1.0 / Lite](https://github.com/Tencent-Hunyuan/HY-Motion-1.0) | Tencent HY-Motion Community Licence | Territory (V) | 1.0B / 0.46B; official 26 / 24 GB | SMPL-H, FBX | Excludes EU, UK, South Korea; 1M MAU. Feet slide; no loops; humanoid only |
 | HY-Motion ports: [jtydhr88](https://github.com/jtydhr88/ComfyUI-HY-Motion1), [Aero-Ex](https://github.com/Aero-Ex/ComfyUI-HyMotion) | inherit Tencent terms | Territory | DiT ~8 GB (Lite ~4 GB); Qwen3-8B GGUF Q4 ~5 GB or on CPU | FBX, GLB; Mixamo/UE5/UniRig retarget | Fits 12 GB by claim. Needs fbxsdkpy |
-| [Kimodo-SOMA-RP v1.2](https://github.com/nv-tlabs/kimodo) | Apache / NVIDIA Open Model | Open+ (V) | 282M; ~17 GB all-GPU, under 3 GB with the text encoder on CPU; NF4 encoder ~5.4 GB | SOMA 77-joint, BVH; 30 fps; 10 s max | Keyframe, end-effector and path constraints; built-in foot-skate pass. Looked erratic in the video. Text encoder is Llama-3-8B (gated) |
+| [Kimodo-SOMA-RP v1.2](https://github.com/nv-tlabs/kimodo) | Apache / NVIDIA Open Model | Open+ (V) | 282M; ~17 GB all-GPU, under 3 GB with the text encoder on CPU; NF4 encoder ~5.4 GB | SOMA 77-joint, BVH; 30 fps; 10 s max | Keyframe, end-effector and path constraints; built-in foot-skate pass. Looked erratic in the video, not in our own test. Text encoder is Llama-3-8B (gated); a [Qwen3-0.6B stand-in](https://huggingface.co/ubaada/kimodo-qwen3-0.6b-adapter) (Apache-2.0) brings the whole model to 2.5 GB. **Built in 2026-12-19** |
 | [ARDY](https://research.nvidia.com/labs/sil/projects/ardy/) | Apache / NVIDIA Open Model | Open+ (S) | ~33 ms latency | SOMA, streaming, unbounded length | Long clips |
 | [MotionBricks](https://github.com/NVlabs/motionbricks) | Apache / NVIDIA Open Model | Open+ (V) | ONNX/TensorRT | SOMA chunks | In-betweening; useful for closing loops |
 | [MoMask](https://github.com/EricGuo5513/momask-codes) | MIT code; HumanML3D-derived weights | NC in effect | small, CPU-capable | BVH 22-joint | Stale since 2024 |
@@ -376,7 +376,7 @@ TokenRig's training set includes ModelsResource and VRoid, so the comparison is 
 | [ComfyUI-Kimodo-Bridge](https://github.com/GuardSkill/ComfyUI-Kimodo-Bridge) | Apache-2.0 | Open (V) | SOMA → Mixamo-named FBX; needs fbxsdkpy |
 | [kimodo-mcp](https://github.com/wifimetas/kimodo-mcp) | Apache-2.0 | Open (V) | Kimodo → BVH → headless Blender, with foot-skate, jitter and loopability checks |
 | [Rokoko Studio Live](https://github.com/Rokoko/rokoko-studio-live-blender) | LGPL/MIT (inconsistent) | Open | Large foot error reported |
-| [UniMate](https://github.com/Friedrich-M/UniMate), AnyTop | MIT code / NC weights | NC (V / S) | Generate motion directly on any rig, creatures included |
+| [UniMate](https://github.com/Friedrich-M/UniMate), AnyTop | MIT code / NC weights | NC (V / S) | Generate motion directly on any rig, creatures included. Tried 2026-12-19: runs on our rigs, see `docs/build-plan.md` |
 | GMR, soma-retargeter | MIT / Apache | Open | Robots only |
 
 Not researched: KeeMap, SAME, R2ET, MeshRet, Motion2Motion.

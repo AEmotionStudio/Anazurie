@@ -1,0 +1,228 @@
+"""Copy the models Anazurie uses to a Hugging Face repository of our own.
+
+    stages/texture/.venv/bin/python scripts/make-mirror.py <account/repo> <folder with licence texts>
+
+For the maintainer, not for users. The files are copied inside Hugging Face, at
+fixed versions, so only the few we made ourselves are uploaded from this
+computer. Afterwards stages/mirror.json lists every file with its size and
+SHA-256, and downloads fall back to the mirror when the original is gone.
+
+HY-Motion's own weights go to a second repository, <account>/anazurie-hy-motion,
+because its licence applies only outside the EU, the UK and South Korea. Its page
+says so; who may use it is for each user to check.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+from huggingface_hub import CommitOperationAdd, CommitOperationCopy, HfApi
+
+ROOT = Path(__file__).resolve().parent.parent
+COMFY = ROOT / "models" / "comfy"
+TRELLIS = ("Comfy-Org/TRELLIS.2", "430a9d09b2416687018c8fe8edced2ad4858a439")
+ULTRATEX = ("Comfy-Org/UltraTex", "42368baa82740df7888146a94989eb9f566651bd")
+QWEN = ("Comfy-Org/Qwen-Image-2.1", "aacf31a6d48e707f352ecba714cee0680da3479b")
+KLEIN = ("Comfy-Org/Flux-2-Klein-4B", "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965")
+MOSS = ("Comfy-Org/MOSS-Image", "2929efe3cdd506c0a430bcfca70a9a8d805cc095")
+DIRECT3D = ("wushuang98/Direct3D-V3-1.1", "3df0baaf29128ec512e878e4d630489aec72a85d")
+VECSHAPE = ("wushuang98/VecShape", "91ce3b055dd3564e5db9f519e5a63195ce640050")
+LATO = ("0x4c48/LATO.2", "c6d7893da011f279325d81d63ac30820f6706f80")
+SKIN = ("Aero-Ex/ComfyUI-SkinToken", "7dc9fa35c5255f485b3681e837d8dac827709cda")
+MOTION = ("Aero-Ex/Hy-Motion1.0", "7d81be2d8f85c06f60ca2f90fbbf6bff1db82b6a")
+KIMODO = ("nvidia/Kimodo-SOMA-RP-v1.2", "0e3c89024d896064b6851201373f7834784a386b")
+QWEN_SMALL = ("Qwen/Qwen3-Embedding-0.6B", "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3")
+ADAPTER = ("ubaada/kimodo-qwen3-0.6b-adapter", "96a6b9eb31a396d2c3600e874cada0a82a0ea94d")
+
+# folder: (title, licence, where it comes from, licence files {name in repo: name in the given folder},
+#          [(source repo and version, files; a name ending in / is a whole folder)], {name in repo: local file}, extra notice)
+FOLDERS: dict[str, tuple] = {
+    "birefnet": ("BiRefNet", "MIT", "ZhengPeng7/BiRefNet", {"LICENSE": "birefnet"},
+                 [(("Comfy-Org/BiRefNet", "884af709e9b795d89dafbf97f29c8d6a2386f5c6"), ["background_removal/birefnet.safetensors"]),
+                  (("ZhengPeng7/BiRefNet", "ee8863f3d5a45cee9a24359528309b5b8b8ced06"), ["BiRefNet_config.py", "birefnet.py", "config.json", "model.safetensors"])], {}, ""),
+    "dinov3": ("DINOv3", "DINOv3 License", "facebookresearch/dinov3", {"LICENSE.md": "dino.md"},
+               [(("VAST-AI/TripoSplat", "56a96e603204ec410c4da60c13ea4fa09a2169a9"), ["clip_vision/dino_v3_vit_h.safetensors"])],
+               {"vith16plus/config.json": ROOT / "models/dinov3-vith16plus/config.json", "vith16plus/model.safetensors": ROOT / "models/dinov3-vith16plus/model.safetensors"},
+               "vith16plus/ was converted by Anazurie from clip_vision/dino_v3_vit_h.safetensors to the layout of the transformers library; the values are unchanged."),
+    "trellis2": ("TRELLIS.2", "MIT; the image encoder in clip_vision/ is DINOv3, under the DINOv3 License", "microsoft/TRELLIS.2-4B",
+                 {"LICENSE": "trellis2", "LICENSE-DINOv3.md": "dino.md"},
+                 [(TRELLIS, ["diffusion_models/trellis_2_int8_convrot.safetensors", "vae/trellis_2_shape_vae_bf16.safetensors",
+                             "vae/trellis_2_texture_vae_bf16.safetensors", "clip_vision/dino_v3_vit_l.safetensors"])], {}, ""),
+    "pixal3d": ("Pixal3D", "MIT; the image encoder in clip_vision/ contains DINOv3, under the DINOv3 License", "TencentARC/Pixal3D",
+                {"LICENSE": "pixal3d", "NOTICE": "pixal3d.notice", "LICENSE-DINOv3.md": "dino.md"},
+                [(("Comfy-Org/Pixal3D", "18e1dedea2294d98e81a74897e6e760fb268ac07"),
+                  ["diffusion_models/pixal3d_multiview_int8_convrot.safetensors", "clip_vision/dino_v3_L_naf_fp32.safetensors"])], {}, ""),
+    "direct3d-v3": ("Direct3D-V3", "MIT", "wushuang98/Direct3D-V3-1.1", {}, [(DIRECT3D, ["LICENSE", "config.json", "model_index.json", "shape_transformers_512/",
+                    "shape_transformers_1024/", "shape_transformers_1536/", "*.json"])], {}, ""),
+    "vecshape": ("VecShape", "MIT", "wushuang98/VecShape", {}, [(VECSHAPE, ["LICENSE", "config.json", "model_index.json", "dit/", "vae_decoder/"])], {}, ""),
+    "hi3d": ("Hi3D, reduced to INT8", "Hi3D Open License Agreement 1.0; DINOv2 Apache-2.0; CLIP MIT", "hi3d-official/Hi3Dv1.0",
+             {"LICENSE": "hi3d.txt", "NOTICE": "hi3d.notice", "THIRD_PARTY_LICENSES.md": "hi3d.third", "LICENSE-DINOv2": "dinov2", "LICENSE-CLIP": "clip"},
+             [(("facebook/dinov2-large", "47b73eefe95e8d44ec3623f8890bd894b6ea2d6c"), ["model.safetensors=clip_vision/dinov2-large.safetensors"]),
+              (("openai/clip-vit-large-patch14", "32bd64288804d66eefd0ccbe215aa642df71cc41"), ["model.safetensors=clip_vision/clip-vit-large-patch14.safetensors"])],
+             {"checkpoints/hi3d_v1_int8.safetensors": COMFY / "checkpoints/hi3d_v1_int8.safetensors"},
+             "checkpoints/hi3d_v1_int8.safetensors is a MODIFIED version: the official Hi3D v1.0 weights, reduced to INT8 and put in one file with the converter of ComfyUI-Hi3D. "
+             "It is not an official Hi3D product. Use is subject to the Acceptable Use Policy in Schedule 1 of LICENSE."),
+    "ultratex": ("UltraTex on FLUX.2 klein base 9B", "FLUX Non-Commercial License v2.1 (the model and everything made from it); UltraTex's own work MIT",
+                 "black-forest-labs/FLUX.2-klein-base-9B and yiboz2001/UltraTex", {"LICENSE.md": "flux", "LICENSE-UltraTex": "ultratex"},
+                 [(ULTRATEX, ["diffusion_models/flux-2-klein-base-9b_int8_convrot.safetensors", "loras/", "embeddings/", "vae/ultratex_flux2_vae_fp32.safetensors"])], {},
+                 "This FLUX Model is licensed by Black Forest Labs Inc. under the FLUX Non-Commercial License. Copyright Black Forest Labs Inc. IN NO EVENT SHALL BLACK FOREST LABS INC. "
+                 "BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH USE OF THIS MODEL.\n\n"
+                 "The FLUX model here has been MODIFIED (reduced to INT8, and fine-tuned for texturing in the LoRA files) and is not an official product of Black Forest Labs. Any right to use it "
+                 "is granted to you directly by Black Forest Labs Inc. under that licence. NON-COMMERCIAL USE ONLY."),
+    "qwen-image": ("Qwen-Image 2.1", "Qwen Research License", "Qwen/Qwen-Image-2.1", {"LICENSE": "qwen.txt"},
+                   [(QWEN, ["diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors", "text_encoders/qwen3vl_8b_int8_convrot.safetensors", "vae/qwen_image_2.1_vae_bf16.safetensors"])], {},
+                   "Qwen is licensed under the Qwen RESEARCH LICENSE AGREEMENT, Copyright (c) 2026 Hangzhou Tongyi Laboratory Technology Co., Ltd. All Rights Reserved.\n\n"
+                   "These files were MODIFIED by Comfy-Org: reduced to INT8 and repackaged for ComfyUI. NON-COMMERCIAL USE ONLY."),
+    "flux-klein-4b": ("FLUX.2 klein 4B", "Apache-2.0", "black-forest-labs/FLUX.2-klein-4B", {"LICENSE.md": "klein4b"},
+                      [(("black-forest-labs/FLUX.2-klein-4b-fp8", "5b4408e59397a4a37ccb46afe426d8ed86379441"), ["flux-2-klein-4b-fp8.safetensors"]),
+                       (KLEIN, ["split_files/text_encoders/qwen_3_4b_fp4_flux2.safetensors", "split_files/vae/flux2-vae.safetensors"])], {}, ""),
+    "moss-image": ("MOSS-Image", "Apache-2.0", "OpenMOSS-Team/MOSS-Image-SFT", {"LICENSE": "moss"},
+                   [(MOSS, ["diffusion_models/moss_image_sft_int8_convrot.safetensors", "text_encoders/qwen3.5_9b_int8_convrot.safetensors", "vae/flux2-vae.safetensors"])], {}, ""),
+    "lato2": ("LATO.2", "MIT; DINOv2 Apache-2.0", "LoHhhha/LATO.2", {"LICENSE": "lato2", "LICENSE-DINOv2": "dinov2"},
+              [(LATO, ["vflow.pt", "vvae.pt", "offset_head.pt", "tflow.pt", "tvae.pt", "voxel_encoder.pt"])],
+              {"dinov2/dinov2_vitl14_reg4_pretrain.pth": ROOT / "models/lato2/dinov2/checkpoints/dinov2_vitl14_reg4_pretrain.pth"}, ""),
+    "skintokens": ("SkinTokens", "MIT", "VAST-AI/SkinTokens", {"LICENSE": "skintokens"},
+                   [(SKIN, ["checkpoints/skintokens_bf16.safetensors", "checkpoints/skintokens_int8_convrot.safetensors"])], {}, ""),
+    "hy-motion-text-encoders": ("Text encoders that HY-Motion uses (Qwen3-8B and CLIP)", "Apache-2.0 (Qwen3-8B); MIT (CLIP)", "Qwen/Qwen3-8B and openai/CLIP",
+                                {"LICENSE-Qwen3": "qwen3", "LICENSE-CLIP": "clip"},
+                                [(MOTION, ["text_encoders/Qwen3-8B_fp8.safetensors", "text_encoders/clip-vit-large-patch14.safetensors"])], {},
+                                "HY-Motion itself is in a repository of its own, anazurie-hy-motion, because its licence applies only outside the EU, the UK and South Korea."),
+    "kimodo": ("Kimodo-SOMA-RP v1.2", "NVIDIA Open Model License", "nvidia/Kimodo-SOMA-RP-v1.2", {},
+               [(KIMODO, ["LICENSE", "config.yaml", "model.safetensors", "stats/"])], {},
+               "Licensed by NVIDIA Corporation under the NVIDIA Open Model License"),
+    "kimodo-text-encoder": ("A small text encoder for Kimodo (Qwen3-Embedding-0.6B with an adapter)", "Apache-2.0", "Qwen/Qwen3-Embedding-0.6B and ubaada/kimodo-qwen3-0.6b-adapter",
+                            {"LICENSE": "qwen3"},
+                            [(QWEN_SMALL, [f"{n}=base/{n}" for n in ("config.json", "tokenizer_config.json", "tokenizer.json", "vocab.json", "merges.txt", "model.safetensors")]),
+                             (ADAPTER, ["config.json=adapter/config.json", "adapter.safetensors=adapter/adapter.safetensors"])], {}, ""),
+}
+
+HY_MOTION = ("tencent/HY-Motion-1.0", "620dd559f8d964aac2f82f1204fe6a35ad8ad14d", "HY-Motion-1.0/latest.ckpt")
+HY_NOTICE = """Tencent HY-MOTION 1.0 is licensed under the Tencent HY-MOTION 1.0 Community License Agreement, Copyright © 2025 Tencent. All Rights Reserved. The trademark rights of “Tencent HY” are owned by Tencent or its affiliate.
+
+Use of these files is subject to the restrictions in Sections 5(a) and 5(b) of that agreement and to its Acceptable Use Policy (see LICENSE.txt). They may not be used, copied, changed, passed on or displayed in the European Union, the United Kingdom or South Korea, and neither may what they make.
+"""
+HY_CARD = """---
+license: other
+license_name: tencent-hunyuan-community
+license_link: https://huggingface.co/{repo}/blob/main/LICENSE.txt
+tags:
+- mirror
+---
+
+# HY-Motion 1.0, for Anazurie
+
+An unchanged copy of `{file}` from [{source}](https://huggingface.co/{source}), kept so that [Anazurie](https://github.com/AEmotionStudio/Anazurie) goes on working if the original moves. We did not make this model, and Tencent does not endorse this copy. Please use the original where you can.
+
+**Not for use in the European Union, the United Kingdom or South Korea.** Tencent's licence (`LICENSE.txt`) does not apply there, so nobody there has permission to use this model or the animations it makes. Other limits are in the licence, among them a separate licence for very large products and a ban on using the model to improve other AI models.
+"""
+
+
+def card(repo: str, rows: list[str]) -> str:
+    return "\n".join([
+        "---", "license: other", "license_name: several-see-each-folder", f"license_link: https://huggingface.co/{repo}/blob/main/LICENSES.md", "tags:", "- mirror", "- 3d", "---", "",
+        "# Anazurie model mirror", "",
+        "Copies of the models that [Anazurie](https://github.com/AEmotionStudio/Anazurie) uses, kept so that it goes on working when an original moves or disappears. "
+        "We did not make these models, and their makers do not endorse this copy. Please get them from the original pages where you can.", "",
+        "**Each folder has its own licence, and you have to keep to it.** Two folders, `ultratex` and `qwen-image`, are for non-commercial use only. `LICENSES.md` has the same list.", "",
+        "| Folder | Model | Licence | Original |", "|---|---|---|---|", *rows, "",
+        f"HY-Motion is in [a repository of its own](https://huggingface.co/{repo.split('/')[0]}/anazurie-hy-motion), because its licence applies only outside the EU, the UK and South Korea.", "",
+        "The files are unchanged copies, except where a folder's `NOTICE` says otherwise. If you hold the rights to something here and want it removed, open a discussion on this page.", "",
+    ])
+
+
+def mirror_hy_motion(api: HfApi, repo: str, licence: bytes) -> dict:
+    """Fill the second repository and return its entry for stages/mirror.json."""
+    source, revision, file = HY_MOTION
+    if not api.repo_exists(repo):
+        api.create_repo(repo, repo_type="model", private=False)
+    operations: list = [
+        CommitOperationAdd("README.md", HY_CARD.format(repo=repo, source=source, file=file).encode()),
+        CommitOperationAdd("LICENSE.txt", licence),
+        CommitOperationAdd("NOTICE.txt", HY_NOTICE.encode()),
+    ]
+    if not api.file_exists(repo, file):
+        operations.append(CommitOperationCopy(file, file, src_revision=revision, src_repo_id=source, src_repo_type="model"))
+    api.create_commit(repo, operations, commit_message="Copy HY-Motion 1.0, with its licence")
+    info = api.model_info(repo, files_metadata=True)
+    copy = next(s for s in info.siblings if s.rfilename == file)
+    original = next(s for s in api.model_info(source, revision=revision, files_metadata=True).siblings if s.rfilename == file)
+    if copy.lfs.sha256 != original.lfs.sha256:
+        sys.exit(f"{repo}: the copy differs from the original")
+    return {"path": file, "size": copy.size, "sha256": copy.lfs.sha256, "from": {"repo": source, "revision": revision, "file": file}, "in": {"repo": repo, "revision": info.sha}}
+
+
+def main() -> None:
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    repo, texts = sys.argv[1], Path(sys.argv[2])
+    api = HfApi()
+    api.create_repo(repo, repo_type="model", private=False, exist_ok=True)
+    now = api.model_info(repo, files_metadata=True).siblings
+    have = {s.rfilename for s in now}
+    # Where a file's contents already are. The Hub refuses the same contents from a second repository,
+    # so later copies of a file are made from the mirror itself.
+    place = {s.lfs.sha256: s.rfilename for s in now if s.lfs}
+    sources: dict[str, dict] = {}
+    for folder, (title, licence, origin, licences, copies, local, notice) in FOLDERS.items():
+        operations: list = []
+        again: list = []
+        for (source, revision), wanted in copies:
+            found = {s.rfilename: s.lfs.sha256 if s.lfs else None for s in api.model_info(source, revision=revision, files_metadata=True).siblings}
+            listed = set(found)
+            for item in wanted:
+                name, _, renamed = item.partition("=")
+                names = sorted(n for n in listed if n.startswith(name)) if name.endswith("/") else \
+                    sorted(n for n in listed if "/" not in n and n.endswith(name[1:])) if name.startswith("*") else [name]
+                if not names or not listed.issuperset(names):
+                    sys.exit(f"{source} has no {item}")
+                for n in names:
+                    target = f"{folder}/{renamed or n}"
+                    if target in sources:
+                        continue
+                    sources[target] = {"repo": source, "revision": revision, "file": n}
+                    if target in have:
+                        continue
+                    if found[n] in place:
+                        again.append(CommitOperationCopy(place[found[n]], target))
+                    else:
+                        if found[n]:
+                            place[found[n]] = target
+                        operations.append(CommitOperationCopy(n, target, src_revision=revision, src_repo_id=source, src_repo_type="model"))
+        for target, path in local.items():
+            sources[f"{folder}/{target}"] = {}
+            if f"{folder}/{target}" not in have:
+                operations.append(CommitOperationAdd(f"{folder}/{target}", str(path.resolve(strict=True))))
+        for target, text in licences.items():
+            operations.append(CommitOperationAdd(f"{folder}/{target}", (texts / text).read_bytes()))
+        if "NOTICE" in licences and notice:
+            body = (texts / licences["NOTICE"]).read_text() + "\n\n" + notice + "\n"
+            operations = [o for o in operations if o.path_in_repo != f"{folder}/NOTICE"]
+            operations.append(CommitOperationAdd(f"{folder}/NOTICE", body.encode()))
+        elif notice:
+            operations.append(CommitOperationAdd(f"{folder}/NOTICE", (notice + "\n").encode()))
+        print(f"{folder}: {sum(isinstance(o, CommitOperationCopy) for o in operations)} copied, {len(operations)} in all", flush=True)
+        api.create_commit(repo, operations, commit_message=f"Add {title}")
+        if again:
+            api.create_commit(repo, again, commit_message=f"Add {title}: files that are here already")
+    rows = [f"| `{f}` | {t} | {lic} | {o} |" for f, (t, lic, o, *_) in FOLDERS.items()]
+    api.create_commit(repo, [CommitOperationAdd("README.md", card(repo, rows).encode()),
+                             CommitOperationAdd("LICENSES.md", "\n".join(["# Licences", "", "| Folder | Model | Licence | Original |", "|---|---|---|---|", *rows, ""]).encode())],
+                      commit_message="Describe the mirror")
+
+    info = api.model_info(repo, files_metadata=True)
+    files = []
+    for s in info.siblings:
+        if s.rfilename in sources:
+            files.append({"path": s.rfilename, "size": s.size, **({"sha256": s.lfs.sha256} if s.lfs else {}), **({"from": sources[s.rfilename]} if sources[s.rfilename] else {})})
+    missing = set(sources) - {f["path"] for f in files}
+    if missing:
+        sys.exit(f"not in the mirror: {sorted(missing)}")
+    files.append(mirror_hy_motion(api, f"{repo.split('/')[0]}/anazurie-hy-motion", (texts / "hy-motion").read_bytes()))
+    (ROOT / "stages" / "mirror.json").write_text(json.dumps({"repo": repo, "revision": info.sha, "files": files}, indent=1) + "\n")
+    print(f"{len(files)} files, {sum(f['size'] for f in files) / 1e9:.1f} GB; wrote stages/mirror.json")
+
+
+if __name__ == "__main__":
+    main()

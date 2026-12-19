@@ -128,7 +128,7 @@ id = "hi3d"
 title = "Hi3D 1.0"
 use = "Another model for the fine surface detail"
 group = "detail"
-size_gb = 10.7
+size_gb = 7.3
 licence = "Hi3D Open License 1.0"
 url = "https://huggingface.co/hi3d-official/Hi3Dv1.0"
 terms = "conditions"
@@ -139,7 +139,7 @@ files = [
   "models/comfy/clip_vision/dinov2-large.safetensors",
   "models/comfy/clip_vision/clip-vit-large-patch14.safetensors",
 ]
-run = ["scripts/setup-hi3d.sh --drop-source"]
+run = ["scripts/setup-hi3d.sh"]
 
 [[model]]
 id = "ultratex"
@@ -314,3 +314,20 @@ files = [
   "stages/animate/vendor/comfy_models/text_encoders/Qwen3-8B_fp8.safetensors",
 ]
 run = ["scripts/setup-animate.sh"]
+
+[[model]]
+id = "kimodo"
+title = "Kimodo"
+use = "Writes animation clips from a description; small and fast"
+size_gb = 2.5
+licence = "NVIDIA Open Model License; its text reader Apache-2.0"
+url = "https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2"
+terms = "open"
+sets = ["commercial", "best"]
+files = [
+  "stages/animate/vendor/kimodo/kimodo/model/kimodo_model.py",
+  "stages/animate/vendor/kimodo_models/Kimodo-SOMA-RP-v1.2/model.safetensors",
+  "stages/animate/vendor/kimodo_models/Qwen3-Embedding-0.6B/model.safetensors",
+  "stages/animate/vendor/kimodo_models/text-adapter/adapter.safetensors",
+]
+run = ["scripts/setup-kimodo.sh"]

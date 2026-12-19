@@ -7,12 +7,14 @@
 # stages/geometry/vendor/comfy_nodes and handed to ComfyUI by the geometry
 # stage; nothing is added to the ComfyUI folder or its Python environment.
 #
-# The INT8 weights (4.3 GB) are made here, from the official release, with the
-# pack's own converter. That needs the official weights once (7.7 GB download)
-# and a few GB of free graphics memory for under a minute.
+# The INT8 weights (4.3 GB) come ready-made from our mirror. They were made from
+# the official release with the pack's own converter; --convert does that here
+# instead, which needs the official weights once (7.7 GB download) and a few GB of
+# free graphics memory for under a minute. It is also done when the mirror fails.
 #
-#   scripts/setup-hi3d.sh               # keep the official weights afterwards
-#   scripts/setup-hi3d.sh --drop-source # delete them once the INT8 file is written
+#   scripts/setup-hi3d.sh               # ready-made
+#   scripts/setup-hi3d.sh --convert     # make them here and keep the official weights
+#   scripts/setup-hi3d.sh --drop-source # delete the official weights if they are there
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -35,6 +37,8 @@ HI3D_REVISION=23d1bace196f618265b4b0b9c90d95fa9a9b1df5
 
 DROP_SOURCE=0
 [ "${1:-}" = "--drop-source" ] && DROP_SOURCE=1
+CONVERT=0
+[ "${1:-}" = "--convert" ] && CONVERT=1
 
 say() { printf '\n== %s\n' "$*"; }
 
@@ -58,7 +62,7 @@ say "Live progress for the geometry stage"
 
 # Print the local path of one file of a Hub repository, downloading it if needed.
 hub_file() {  # <repo> <file> [revision]
-  "$COMFY_PY" -c 'import sys; from huggingface_hub import hf_hub_download as get; print(get(sys.argv[1], sys.argv[2], revision=sys.argv[3] or None))' "$1" "$2" "${3:-}"
+  "$COMFY_PY" "$ROOT/scripts/fetch.py" "$@"
 }
 
 say "Image encoders"
@@ -75,6 +79,9 @@ link_encoder openai/clip-vit-large-patch14 clip-vit-large-patch14.safetensors
 say "INT8 weights"
 if [ -f "$CHECKPOINT" ]; then
   echo "already there: $CHECKPOINT"
+elif [ "$CONVERT" = 0 ] && READY=$("$COMFY_PY" "$ROOT/scripts/fetch.py" --mirror hi3d/checkpoints/hi3d_v1_int8.safetensors); then
+  ln -sfn "$READY" "$CHECKPOINT"
+  echo "$CHECKPOINT"
 else
   for part in transformer_512 transformer_1024 vae; do
     SOURCE=$(dirname "$(dirname "$(hub_file "$HI3D_REPO" "$part/model.safetensors" "$HI3D_REVISION")")")

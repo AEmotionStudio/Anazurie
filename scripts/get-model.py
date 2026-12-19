@@ -5,12 +5,12 @@
 Refuses a model whose licence has not been accepted (models/accepted.json,
 written by `studio models`). Files that are already in one of the ComfyUI model
 folders are not fetched again, and a stopped download goes on where it was.
+scripts/fetch.py does the downloading, and turns to our mirror when an original is gone.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
 import shlex
 import subprocess
@@ -21,7 +21,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MODELS = ROOT / "models" / "comfy"
 MODEL_PATHS = ROOT / "stages" / "texture" / "extra_model_paths.yaml"
-os.environ.setdefault("HF_HUB_CACHE", str(ROOT / "models" / "hf" / "hub"))
+sys.path.insert(0, str(ROOT / "scripts"))
+from fetch import get, get_repository  # noqa: E402
 
 
 def in_comfy_folders(folder_and_name: str) -> bool:
@@ -32,11 +33,9 @@ def in_comfy_folders(folder_and_name: str) -> bool:
 
 
 def fetch(item: dict) -> None:
-    from huggingface_hub import hf_hub_download, snapshot_download
-
     if item["to"] == "cache":
         print(f"{item['repo']}", flush=True)
-        snapshot_download(item["repo"], revision=item.get("revision"), allow_patterns=item.get("patterns"))
+        get_repository(item["repo"], item.get("patterns"))
         return
     name = Path(item["file"]).name
     other = item.get("instead_of")
@@ -44,7 +43,7 @@ def fetch(item: dict) -> None:
         print(f"already there: {name}", flush=True)
         return
     print(f"{item['repo']}: {name}", flush=True)
-    got = hf_hub_download(item["repo"], item["file"], revision=item.get("revision"))
+    got = get(item["repo"], item["file"], item.get("revision"))
     target = MODELS / item["to"] / name
     target.parent.mkdir(parents=True, exist_ok=True)
     target.unlink(missing_ok=True)  # only a dead link can be here: a file would have been found above

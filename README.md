@@ -18,11 +18,13 @@ scripts/studio.sh
 
 The first start asks which models to use, because Anazurie comes without any:
 
-- **Commercial-friendly** (59 GB): only models whose licences allow commercial use.
-- **Best quality** (86 GB): the sharpest texture and more, but some of these models are for non-commercial use only, or not for every country.
+- **Commercial-friendly** (62 GB): only models whose licences allow commercial use.
+- **Best quality** (88 GB): the sharpest texture and more, but some of these models are for non-commercial use only, or not for every country.
 - **Pick your own**, or **Decide later**.
 
 Each model is listed with its size, its licence, a link and a plain warning where there is one. Nothing is downloaded until you have accepted the licences, which are between you and each model's publisher. Your answers stay on this computer, in `models/accepted.json`. Jobs use only the models you chose and never download anything themselves. `scripts/studio.sh models` asks again.
+
+Models come from their original pages, at fixed versions, and the files in [stages/mirror.json](stages/mirror.json) are checked against known checksums. When an original is gone or has changed, the same file is fetched from [our mirror](https://huggingface.co/AEmotionStudio/anazurie-models). The licences are the same wherever a file comes from. HY-Motion has [a mirror of its own](https://huggingface.co/AEmotionStudio/anazurie-hy-motion), because its licence applies only outside the EU, the UK and South Korea.
 
 After that, the same command builds anything that is out of date, then shows the start-up screen and a link such as `http://127.0.0.1:7860/?token=…`. Open it in a browser. The link carries a one-session key; without it the server refuses requests. Stop with Ctrl-C.
 
@@ -54,7 +56,7 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 - **Low-poly UVs** follows by itself whenever a low-poly mesh was made: it lays the mesh out flat in a few large islands, all at the same texel density, on the CPU in 10 to 30 seconds (up to a minute and a half on some meshes). **Low-poly UVs** above the viewer shows the mesh with a checker pattern, and **UV layout** the islands. The islands are packed by [foil](https://github.com/codepawl/foil). Under Low-poly UVs the method can be switched to foil's own unwrapping, which takes about a second but cuts the mesh into more pieces, or to xatlas.
 - **Low-poly textures** follows the UVs: the low-poly mesh gets the detailed model's colour, surface detail (as a normal map), metallic and roughness, plus an ambient occlusion map, all at 2048 by default. It takes about a minute on the CPU and needs no graphics memory. **Game model** above the viewer shows the result, and **Detailed vs game model** shows the two side by side under the same light.
 - **Rig the model** (Rig settings, or the **Game character** preset) gives the game model a skeleton and skin weights with SkinTokens. It makes four tries with different seeds, a few seconds each, measures how each one bends and keeps the best, then tidies its weights. A two-legged character gets Mixamo bone names by default; other shapes, such as a four-legged animal, get a skeleton too, but the names then mean little. **Skeleton** and **Pose test** above the viewer show the result; the pose test marks in red the faces that tore when the model was bent. Needs SkinTokens among your models, takes about 25 seconds and about 2.2 GB of graphics memory.
-- **Animate the model** (Animate settings, or the **Animated character** preset) writes motion clips from lines of text and fits them to the rigged model. In **Clips**, write one clip per part between semicolons, as `Name: what the person does`; the default is an idle, a walk and a run. The motion comes from HY-Motion 1.0, which only knows how people move, so this works for two-legged characters and is skipped for anything else. Where a motion repeats, the stage keeps one stretch of it and closes it into a loop that stays on the spot; feet that stand on the ground are held still. **Animated** above the viewer plays the clips (pick one in the corner of the view; **Bones** draws the skeleton), and **Clips** shows six moments of each. Needs HY-Motion among your models (15 GB), takes about 40 seconds a clip plus 20 to start, about 5.5 GB of graphics memory and about 17 GB of system memory. HY-Motion's licence does not allow use in the EU, the UK or South Korea; read it before using the clips.
+- **Animate the model** (Animate settings, or the **Animated character** preset) writes motion clips from lines of text and fits them to the rigged model. In **Clips**, write one clip per part between semicolons, as `Name: what the person does`; the default is an idle, a walk and a run. **Motion model** picks what makes the motion. **Kimodo** is free to use commercially in every country, small (2.5 GB) and quick: a few seconds a clip, 2.5 GB of graphics memory. **HY-Motion 1.0** is livelier in big moves such as punches and dancing, but takes 15 GB of disk, about 45 seconds a clip, about 5.5 GB of graphics memory and 17 GB of system memory, and its licence does not allow use in the EU, the UK or South Korea; read it before using the clips. Both only know how people move, so this works for two-legged characters and is skipped for anything else. Where a motion repeats, the stage keeps one stretch of it and closes it into a loop that stays on the spot; feet that stand on the ground are held still. **Animated** above the viewer plays the clips (pick one in the corner of the view; **Bones** draws the skeleton), and **Clips** shows six moments of each.
 - **Optional extras** take your own clay render or normal map, or your own rough mesh (GLB, OBJ or PLY). A rough mesh of your own skips the rough-shape model. They also take photos of the back, sides, top and bottom for the texture; without them the unseen sides are made up from the front photo.
 - **Other formats** (under the viewer, on a finished job) writes the model for use elsewhere. **Model** picks which one: the most finished the job has (animated, else rigged, else the game model, else the detailed model), the game model, or the detailed model. **Height** is how tall it is in FBX, GLB and the engine packages, where it stands on the floor.
   - **OBJ**: OBJ, MTL and separate texture files in a zip, at the pipeline's own size.
@@ -123,7 +125,7 @@ A job passes through fourteen stages, one at a time. Each stage is a separate pr
 | Low-poly UVs | `stages/unwrap` | UV islands for the low-poly mesh: our own seams and flattening, packed into one square; skipped when there is no low-poly mesh | 10–30 s |
 | Low-poly textures | `stages/lowbake` | Colour, normal, and occlusion-roughness-metallic maps for the low-poly mesh, taken from the textured model; skipped when there is no low-poly mesh | about 1 min |
 | Rig | `stages/rig` | A skeleton and skin weights for the game model, from SkinTokens; the best of several tries. Off unless asked for | about 25 s |
-| Animate | `stages/animate` | Motion clips from text (HY-Motion 1.0), fitted to the rig, looped and with feet held on the ground. Off unless asked for | about 140 s for three clips |
+| Animate | `stages/animate` | Motion clips from text (HY-Motion 1.0 or Kimodo), fitted to the rig, looped and with feet held on the ground. Off unless asked for | three clips: about 170 s with HY-Motion, 30 s with Kimodo |
 | Export (optional) | `stages/export` | OBJ, FBX and GLB with skeleton and clips, packages for Godot, Unity and Unreal, STL, 3MF | 3 s; about 15 s with print files |
 
 Other folders:
@@ -132,7 +134,7 @@ Other folders:
 - `app/ui` — the browser page (Svelte, TypeScript, Three.js).
 - `scripts/` — setup scripts, the launcher, and `capped.sh`, which runs every stage under a memory limit so a runaway stage is stopped without taking the desktop down.
 - `stages/models.toml` — every model, with its licence, size and source.
-- `models/` — downloaded weights (about 59 GB or 86 GB for the two ready-made choices) and your answers about licences. `jobs/` — one folder per job. Neither is tracked by git.
+- `models/` — downloaded weights (about 62 GB or 88 GB for the two ready-made choices) and your answers about licences. `jobs/` — one folder per job. Neither is tracked by git.
 - `docs/img/anazurie-logo.svg` and `docs/img/anazurie-mark.svg` — the logo, with and without the name; `scripts/make-logo.py` draws both.
 - `docs/build-plan.md` — the build log: decisions, measurements and open items.
 - `docs/model-catalogue.md` — the models and tools considered for each step, with licences.
@@ -158,11 +160,11 @@ scripts/studio.sh
 
 The first start asks for the models, then sets up the Python environments and downloads what you chose. Building the geometry stage's CUDA extensions is slow the first time. A download that was stopped goes on where it was when you run `scripts/studio.sh models` again, and files already in a ComfyUI models folder are not fetched twice.
 
-The setup scripts can still be run by hand; each one says at its top what it does. `setup-geometry.sh`, `setup-bridge.sh` and `setup-texture.sh` install programs only. The others (`setup-trellis.sh`, `setup-pixal3d.sh`, `setup-hi3d.sh`, `setup-retopo.sh`, `setup-rig.sh`, `setup-animate.sh`) also download models, under the licences in the table above, without asking.
+The setup scripts can still be run by hand; each one says at its top what it does. `setup-geometry.sh`, `setup-bridge.sh` and `setup-texture.sh` install programs only. The others (`setup-trellis.sh`, `setup-pixal3d.sh`, `setup-hi3d.sh`, `setup-retopo.sh`, `setup-rig.sh`, `setup-animate.sh`, `setup-kimodo.sh`) also download models, under the licences in the table above, without asking.
 
 LATO.2's code and the `sakalond/ComfyUI-LATO2` runners that start it are kept in `stages/retopo/vendor` at pinned commits; the runners replace LATO.2's compiled extensions with plain Python and rebuild its faces into one closed surface. Weights go to `models/lato2`.
 
-Hi3D runs on the private ComfyUI described below, through the `Aero-Ex/ComfyUI-Hi3D` node pack, which is kept in `stages/geometry/vendor/comfy_nodes` at a pinned commit. The script downloads the official weights (7.7 GB), turns them into one INT8 file (4.3 GB, under a minute on the graphics card) and, with `--drop-source`, deletes the download. Two image encoders add 3 GB.
+Hi3D runs on the private ComfyUI described below, through the `Aero-Ex/ComfyUI-Hi3D` node pack, which is kept in `stages/geometry/vendor/comfy_nodes` at a pinned commit. The script downloads one INT8 file (4.3 GB) that we made from the official weights; with `--convert` it makes that file here from the official weights instead (7.7 GB more to download, under a minute on the graphics card). Two image encoders add 3 GB.
 
 TRELLIS.2 runs on the same private ComfyUI with ComfyUI's own nodes, so `scripts/setup-trellis.sh` only fetches weights: the INT8 model (5.3 GB), its shape decoder (1.1 GB) and the DINOv3 ViT-L image encoder (1.2 GB). It needs about 10 GB of free graphics memory while it runs.
 
@@ -187,7 +189,7 @@ Each stage's full output is in `jobs/<job>/logs/<stage>.log`.
 
 **Anazurie** is free software under the [GNU General Public License, version 3](LICENSE). You may use, change, share and sell it; if you pass on a copy, changed or not, you pass on its source under the same licence. The models you make with it are yours as far as Anazurie is concerned. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists the work of others it includes or downloads.
 
-**The models are not part of Anazurie.** You choose them at the first start, accept each licence and download them from their publishers, so it is up to you to keep to their terms. **For commercial work, choose Commercial-friendly.** Every model in it allows commercial use as we read its licence; **Best quality** includes models that do not, above all the one that paints the texture.
+**The models are not part of Anazurie.** You choose them at the first start, accept each licence and download them from their publishers or from our mirror, so it is up to you to keep to their terms. **For commercial work, choose Commercial-friendly.** Every model in it allows commercial use as we read its licence; **Best quality** includes models that do not, above all the one that paints the texture.
 
 | Model | Used for | Licence | Worth knowing |
 |---|---|---|---|
@@ -204,6 +206,7 @@ Each stage's full output is in `jobs/<job>/logs/<stage>.log`.
 | [Hi3D 1.0](https://huggingface.co/hi3d-official/Hi3Dv1.0) | Optional detail | Hi3D Open License 1.0 | A commercial product must show "Powered by Hi3D 1.0"; above 200,000 monthly users or USD 1,000,000 monthly revenue it needs a separate licence. |
 | [LATO.2](https://github.com/LoHhhha/LATO.2) and [DINOv2](https://github.com/facebookresearch/dinov2) | Optional low-poly mesh | MIT; Apache-2.0 | |
 | [SkinTokens](https://huggingface.co/VAST-AI/SkinTokens) | Optional rig | MIT | |
+| [Kimodo](https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2) | Optional animation | NVIDIA Open Model License; its text reader ([Qwen3-Embedding-0.6B](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B) with [an adapter](https://huggingface.co/ubaada/kimodo-qwen3-0.6b-adapter)) Apache-2.0 | |
 | [HY-Motion 1.0](https://huggingface.co/tencent/HY-Motion-1.0) | Optional animation | Tencent HY-Motion Community License | Neither the model nor the clips it makes may be used in the EU, the UK or South Korea. |
 
 Read on 2026-12-19. This is a summary, not legal advice; the licences themselves are what counts, and they can change.

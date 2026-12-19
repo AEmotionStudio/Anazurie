@@ -37,6 +37,7 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 - **A photo with a transparent background** is used as it is: your own cut-out replaces the automatic one.
 - **Enhance** (off by default) first turns the photo into a normal map, and the detail pass follows that instead of the photo. It gives crisper surface detail and adds about a minute. It can change small features such as eyes; look at **Detail reference** to see what it made.
 - **Rough-shape model** (Geometry settings) switches the rough shape from TRELLIS.2 to VecShape. TRELLIS.2, the default, takes about a minute against two, gives a cleaner shape with no tears, and was the better base on the three photos it was tried on. It may turn the object to face its own way rather than the photo's, and it needs the cut-out stage left on (or a photo with a transparent background). VecShape is the model Direct3D-V3 was published with and works without a cut-out.
+- **Turnaround** (off by default) draws the object from the front, left, back and right with Qwen-Image 2.1 (about a minute and a half), and **Rough-shape model: Pixal3D** (Geometry settings) builds the rough shape from those four views instead of the photo alone. Turn both on together. On the frog test it gave a shape about as good as TRELLIS.2's, with the back following the drawn back; on the axe the drawn side views were wrong and so was the shape. Tick the check box to see the four views first: **Draw another turnaround** tries a new seed. Works best on characters and creatures. Needs `scripts/setup-pixal3d.sh` run once.
 - **Detail model** (Geometry settings) switches the detail pass from Direct3D-V3 to Hi3D v1.0. Both build on the same rough shape, so it is a second opinion when the first result is not what you wanted: tick the rough-shape check, or use **Run again from here** on Geometry. Hi3D needs `scripts/setup-hi3d.sh` run once. At the default 1024 it takes about two minutes; at 1536, about five.
 - **Make a low-poly mesh** (Low-poly mesh settings, or the **Game character** preset) rebuilds the prepared mesh as a light game mesh with LATO.2: about 4,000 vertices and 8,000 triangles by default, 5,000 vertices at most, closed and in one piece where the model is. It appears as **Low-poly** above the viewer; use Wireframe to see the layout. Needs `scripts/setup-retopo.sh` run once, takes about a minute and about 6.5 GB of graphics memory.
 - **Low-poly UVs** follows by itself whenever a low-poly mesh was made: it lays the mesh out flat in a few large islands, all at the same texel density, on the CPU in 10 to 30 seconds (up to a minute and a half on some meshes). **Low-poly UVs** above the viewer shows the mesh with a checker pattern, and **UV layout** the islands. The method can be switched to xatlas under Low-poly UVs.
@@ -148,6 +149,12 @@ Hi3D is optional and set up separately, after the texture stage:
 scripts/setup-hi3d.sh --drop-source   # about ten minutes, mostly downloading
 ```
 
+Pixal3D, the rough-shape model for jobs with a turnaround, is optional too, after TRELLIS.2:
+
+```sh
+scripts/setup-pixal3d.sh   # 6.8 GB: the INT8 multi-view model and DINOv3 with its NAF upsampler
+```
+
 The low-poly mesh stage is optional too, and has its own environment:
 
 ```sh
@@ -166,7 +173,7 @@ Enhance needs four Qwen-Image 2.1 files from `Comfy-Org/Qwen-Image-2.1`: the INT
 
 ### The other ComfyUI
 
-The texture, enhance and concept stages, and Hi3D and TRELLIS.2 in the geometry stage, run a private, headless ComfyUI in `stages/texture/ComfyUI`, started for each job and stopped after it. If you have a main ComfyUI at `~/ComfyUI`, its `models/` folder is read so weights are not downloaded twice. Nothing is ever written there.
+The texture, enhance, concept and turnaround stages, and Hi3D, TRELLIS.2 and Pixal3D in the geometry stage, run a private, headless ComfyUI in `stages/texture/ComfyUI`, started for each job and stopped after it. If you have a main ComfyUI at `~/ComfyUI`, its `models/` folder is read so weights are not downloaded twice. Nothing is ever written there.
 
 ## When something goes wrong
 

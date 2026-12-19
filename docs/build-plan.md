@@ -811,3 +811,45 @@ The export stage now writes the game character, not only the detailed model, and
 - **On the page** (headless Chromium): one photo shows a large preview with "1024 × 1024 · 1 MB"; three show as a grid, and ✕ removes one. **From a description** changes the check-box label, hides the extras, and shows only framing, size, seed and time limit under Picture from text settings (none of them in photo mode). Starting the owl job stopped at the picture, with its thumbnail on the card and **Drawn picture** above the viewer; **Try another picture** drew a different owl. A photo job's card leaves out the picture row. No page errors.
 
 **Not checked:** a whole description job to the end (stages after the rough shape are the photo pipeline unchanged); `framing` off; picture sizes other than 1024.
+
+## Turnaround and Pixal3D multi-view (2026-12-15)
+
+**Question.** Does TRELLIS.2 get better from several views of the object instead of one photo? TRELLIS.2 itself has no multi-view input; that was the original TRELLIS. The multi-view route for it is **Pixal3D**, a TRELLIS.2 fine-tune whose multi-view model takes front, left, back and right views 90° apart. ComfyUI v0.48.2, which the project already runs, ships its node (`Pixal3DMultiViewConditioning`). So the work was a way to get the views, and the rough-shape step wired to that node.
+
+**Getting the views: Qwen-Image 2.1, not Edit-2511.** The catalogue's pick is Qwen-Image-Edit-2511 with the fal Multiple-Angles LoRA. It would need about 20 GB more disk (the 20B model in fp8 plus its own text encoder), and `/home` had 30 GB free. Qwen-Image 2.1, which Enhance already uses, edits from reference images, so it was tried first. Four ways, on the frog and the axe:
+
+| Way | Frog | Axe |
+|---|---|---|
+| One edit per view ("turn the camera 90°") | Back right; "sides" were three-quarter fronts | All three views were copies of the photo |
+| Photo in panel 1 of a wide sheet, "fill the sheet" | Real left, back and right, but laid out as 3 figures | Real edge-on and mirrored views, 3 figures |
+| Blank 4:1 sheet as image 1 (it sets the output size), photo as image 2 | 4 clean figures on 3 of 3 seeds, consistent views | 4 figures, but the side views were mirrored faces, not edges |
+| The same, with a prompt that spells out what a side view of a thin object looks like | Unchanged, good | Edge-on side views appear, but no seed gave a consistent orbit (a front drawn edge-on, a back that repeats the front) |
+
+![Turnaround sheets for the frog and the axe, seed 2026](img/turnaround-sheets.png)
+
+The last way is the stage. Qwen-Image 2.1 does characters well and thin hard-surface objects badly; Edit-2511 with the angles LoRA may do better there and is untried.
+
+**What was added.**
+- `stages/turnaround` (order 0, off by default, texture stage's environment). It draws the sheet at 3072×768 (Turbo, 8 steps) and splits it at empty columns. A loose part such as a sword tip is joined to its nearest neighbour. When the split does not give four figures it draws again with the next seed, up to `tries`. Each figure is cut out with ComfyUI's BiRefNet node and all four are framed at one scale on a common ground line. That is the rig Pixal3D's node expects: the widest extent of any view spans 1/1.1 of the frame, field of view 20°. `front = drawn` (default) keeps the drawn front; `front = photo` puts the cut-out there, scaled to the drawn front's height. It has a pause with **Draw another turnaround**.
+- `geometry.rough_model = pixal3d`: the `coarse_trellis` step with `Pixal3DMultiViewConditioning` and `pixal3d_multiview_int8_convrot` in place of TRELLIS.2's conditioning and weights. It uses the same steps, guidance and remesh as ComfyUI's "Pixal3D: Multi Views to 3D" template, except that it upsamples to 1024 (the template uses 1536), as our TRELLIS.2 path does. The views go on black. Without a turnaround the stage stops and says so.
+- `scripts/setup-pixal3d.sh`: two files from `Comfy-Org/Pixal3D` at a pinned revision (6.8 GB). The shape decoder is TRELLIS.2's. MIT licence on both model cards.
+- **Turnaround** above the viewer in the page.
+
+**Measured (RTX 4070), whole stage runs.** Turnaround 84–86 s for one sheet; 114 s through the server. Pixal3D rough shape 44–60 s, TRELLIS.2 on the same cut-outs 41–55 s, 2.1M triangles extracted on the frog, reduced to 1M. Direct3D-V3 at 1024 on the frog: 217 s on the Pixal3D base against 224 s on TRELLIS.2's, both with a 7.4 GB peak.
+
+**Compared.** Frog and axe, seed 2026, rough shape only, all from the same cut-out. Jobs `jobs/mv-{frog,axe}-{trellis,pix-photo,pix-drawn}`. Each row shows the shape from 0°, 90°, 180° and 270°, then the four views Pixal3D was given.
+
+![Rough shapes: TRELLIS.2 from the photo, Pixal3D with the photo as front, Pixal3D with the drawn front; frog above, axe below](img/pixal3d-turnaround-frog-axe.png)
+
+- **Frog, Pixal3D with the photo as front:** the front matches the photo best, but side-on the head and body are flattened into a crest. The photo is a three-quarter view, and the rig treats it as square-on, so it disagrees with the drawn sides.
+- **Frog, Pixal3D with the drawn front:** right volume side-on, and the cape's back follows the drawn back. Against TRELLIS.2 it is about level. It is a little smoother, with less of the shield emblem, and after Direct3D-V3 a little thinner in profile. Not clearly better or worse.
+- **Axe, TRELLIS.2:** clean and right.
+- **Axe, Pixal3D:** wrong both ways. With the photo front the blade becomes slabs. With the drawn front, drawn edge-on, the axe becomes double-bladed. The shape is only as good as the views.
+
+So TRELLIS.2 from the photo stays the default, and the turnaround's front defaults to `drawn`. The page's check before going on is how to use it: look at the four views, redraw until they agree, then build.
+
+**Checked.** The comparison jobs ran stage by stage. One whole job ran through the server in a scratch project folder: the frog photo with `--review --set turnaround.enabled=true --set geometry.rough_model=pixal3d`. It stopped at the cut-out, at the turnaround (sheet and four views listed), and at the rough shape. Then it finished: geometry 3 min 40 s, texture 1 min 20 s, bake 8 s. A coloured render of `bake/final.glb` has the texture on the right faces from all four sides. The stage list shows the new stage and models. Server tests (24) and the UI type-check pass.
+
+**Not checked.** The page itself (the new viewer button, the pause buttons) in a browser. **Draw another turnaround** from the page. A sheet that never splits into four. `front = photo` on a photo taken square-on. Edit-2511 for the views. Other photos and seeds: one seed per object.
+
+**Next.** Pass the turnaround's back and side views to the texture stage when the user gives none. The Pixal3D frog's texture has an invented eye on the back of the head, which the drawn back view would fix. Before that, check whether drawn views streak the texture, as the stand-in views did on the sword.

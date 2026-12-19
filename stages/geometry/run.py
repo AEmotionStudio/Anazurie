@@ -1,4 +1,4 @@
-"""Geometry stage: photo -> rough mesh (TRELLIS.2 or VecShape) -> detailed mesh (Direct3D-V3 or Hi3D).
+"""Geometry stage: photo -> rough mesh (TRELLIS.2, Pixal3D or VecShape) -> detailed mesh (Direct3D-V3 or Hi3D).
 
 Upstream's infer.py loads VecShape, Qwen-Image and all Direct3D-V3 stages onto
 the GPU together. That does not suit a 12 GB card, so this entry point runs
@@ -12,7 +12,8 @@ STUDIO_GEOMETRY_STEP set.
 Hi3D, the optional second detail model, runs as INT8 weights on the project's
 private ComfyUI (the one the texture stage uses), through a vendored node pack
 (scripts/setup-hi3d.sh). TRELLIS.2, the default rough-mesh model, runs
-on the same ComfyUI with its built-in nodes (scripts/setup-trellis.sh).
+on the same ComfyUI with its built-in nodes (scripts/setup-trellis.sh). So does Pixal3D,
+its multi-view fine-tune, from the turnaround stage's views (scripts/setup-pixal3d.sh).
 """
 
 from __future__ import annotations
@@ -41,6 +42,13 @@ TRELLIS_FILES = {
     "the TRELLIS.2 shape decoder": ("vae", "trellis_2_shape_vae_bf16.safetensors"),
     "the DINOv3 image encoder": ("clip_vision", "dino_v3_vit_l.safetensors"),
 }
+PIXAL3D_FILES = {
+    "the Pixal3D multi-view INT8 weights": ("diffusion_models", "pixal3d_multiview_int8_convrot.safetensors"),
+    "the DINOv3 encoder with NAF": ("clip_vision", "dino_v3_L_naf_fp32.safetensors"),
+    "the TRELLIS.2 shape decoder": ("vae", "trellis_2_shape_vae_bf16.safetensors"),
+}
+PIXAL3D_VIEWS = ("front", "left", "back", "right")
+PIXAL3D_FOV = 20.0  # the turnaround stage frames its views like ComfyUI's rig renders
 TRELLIS_FACES = 1_000_000  # the rough mesh is reduced to this; VecShape's are about this size
 STEP_ENV = "STUDIO_GEOMETRY_STEP"
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
@@ -179,12 +187,12 @@ def step_coarse(stage: Stage) -> None:
     write_step_report(stage, "coarse", started, faces=faces[0], candidates=count, seeds=[seed + i for i in range(count)])
 
 
-def trellis_missing() -> str | None:
-    """What is not there yet for TRELLIS.2, or None when everything is."""
+def trellis_missing(files: dict = TRELLIS_FILES) -> str | None:
+    """What is not there yet for TRELLIS.2 (or Pixal3D, given its files), or None when everything is."""
     needed = {
         "the private ComfyUI (scripts/setup-texture.sh)": COMFY_PYTHON,
         "its model paths file (scripts/setup-texture.sh)": COMFY_MODEL_PATHS,
-        **{what: COMFY_MODELS / folder / name for what, (folder, name) in TRELLIS_FILES.items()},
+        **{what: COMFY_MODELS / folder / name for what, (folder, name) in files.items()},
     }
     missing = [what for what, path in needed.items() if not path.is_file()]
     return ", ".join(missing) if missing else None
@@ -210,8 +218,33 @@ def trellis_frame(path: Path, size: int = 1024):
     return black.resize((size, size), Image.LANCZOS)
 
 
-def trellis_workflow(seed: int) -> tuple[dict, dict, dict]:
-    """The shape half of ComfyUI's own TRELLIS.2 template, with its remesh step: one closed mesh."""
+def turnaround_views(stage: Stage) -> dict[str, Path]:
+    """The turnaround stage's framed views, front first; stops with a plain message when there are none."""
+    result = stage.job_dir / "turnaround" / "result.json"
+    made = json.loads(result.read_text()).get("outputs", {}) if result.is_file() else {}
+    views = {view: stage.job_path(made[f"view_{view}"]) for view in PIXAL3D_VIEWS if made.get(f"view_{view}")}
+    if "front" not in views or len(views) < 2 or not all(path.is_file() for path in views.values()):
+        raise SystemExit("geometry: Pixal3D builds the rough shape from a turnaround, and this job has none. "
+                         "Switch the Turnaround stage on, or set the rough-shape model to TRELLIS.2.")
+    return views
+
+
+def on_black(path: Path, size: int = 1024):
+    """A framed view with transparency, laid on black as Pixal3D was trained."""
+    from PIL import Image
+
+    with Image.open(path) as opened:
+        rgba = opened.convert("RGBA")
+    black = Image.new("RGB", rgba.size, (0, 0, 0))
+    black.paste(rgba, (0, 0), rgba)
+    return black.resize((size, size), Image.LANCZOS) if black.size != (size, size) else black
+
+
+def trellis_workflow(seed: int, views: tuple[str, ...] = ()) -> tuple[dict, dict, dict]:
+    """The shape half of ComfyUI's own TRELLIS.2 template, with its remesh step: one closed mesh.
+
+    With ``views``, the same graph as ComfyUI's "Pixal3D: Multi Views to 3D" template instead: the
+    Pixal3D multi-view model, conditioned on view_<name>.png for each view, at the same steps."""
     graph: dict[str, dict] = {}
 
     def node(key: str, kind: str, **inputs) -> list:
@@ -222,10 +255,16 @@ def trellis_workflow(seed: int) -> tuple[dict, dict, dict]:
         return node(key, "KSampler", model=model, seed=seed, steps=steps, cfg=7.5, sampler_name="euler", scheduler=scheduler,
                     positive=[source, 0], negative=[source, 1], latent_image=latent, denoise=1.0)
 
-    unet = node("unet", "UNETLoader", unet_name=TRELLIS_FILES["the TRELLIS.2 INT8 weights"][1], weight_dtype="default")
     vae = node("vae", "VAELoader", vae_name=TRELLIS_FILES["the TRELLIS.2 shape decoder"][1])
-    dino = node("dino", "CLIPVisionLoader", clip_name=TRELLIS_FILES["the DINOv3 image encoder"][1])
-    node("cond", "Trellis2Conditioning", clip_vision_model=dino, image=node("image", "LoadImage", image="reference.png"))
+    if views:
+        unet = node("unet", "UNETLoader", unet_name=PIXAL3D_FILES["the Pixal3D multi-view INT8 weights"][1], weight_dtype="default")
+        dino = node("dino", "CLIPVisionLoader", clip_name=PIXAL3D_FILES["the DINOv3 encoder with NAF"][1])
+        node("cond", "Pixal3DMultiViewConditioning", clip_vision_model=dino, fov=PIXAL3D_FOV,
+             **{view: node(f"image_{view}", "LoadImage", image=f"view_{view}.png") for view in views})
+    else:
+        unet = node("unet", "UNETLoader", unet_name=TRELLIS_FILES["the TRELLIS.2 INT8 weights"][1], weight_dtype="default")
+        dino = node("dino", "CLIPVisionLoader", clip_name=TRELLIS_FILES["the DINOv3 image encoder"][1])
+        node("cond", "Trellis2Conditioning", clip_vision_model=dino, image=node("image", "LoadImage", image="reference.png"))
     # Guidance is switched off for the last part of each run and rescaled, as the original pipeline does.
     first = node("first_cfg", "CFGOverride", model=unet, cfg=1.0, start_percent=0.667, end_percent=1.0)
     first = node("first_rescale", "RescaleCFG", model=first, multiplier=0.7)
@@ -253,7 +292,7 @@ def trellis_workflow(seed: int) -> tuple[dict, dict, dict]:
 
 
 def step_coarse_trellis(stage: Stage) -> None:
-    """TRELLIS.2 (INT8, on the private ComfyUI): cut-out -> rough mesh."""
+    """TRELLIS.2 (INT8, on the private ComfyUI): cut-out -> rough mesh. Or Pixal3D: turnaround views -> rough mesh."""
     started = time.monotonic()
     import shutil
 
@@ -262,9 +301,16 @@ def step_coarse_trellis(stage: Stage) -> None:
     import trimesh
     from comfylib import Comfy, newest
 
-    source = cutout_image(stage) or find_image(stage)
-    stage.log(f"TRELLIS.2 from {stage.relative(source)}")
-    framed = trellis_frame(source)
+    pixal3d = stage.params["rough_model"] == "pixal3d"
+    if pixal3d:
+        views = turnaround_views(stage)
+        stage.log("Pixal3D from " + ", ".join(stage.relative(path) for path in views.values()))
+        inputs = {f"view_{view}.png": on_black(path) for view, path in views.items()}
+    else:
+        source = cutout_image(stage) or find_image(stage)
+        stage.log(f"TRELLIS.2 from {stage.relative(source)}")
+        inputs = {"reference.png": trellis_frame(source)}
+    model_name = "Pixal3D" if pixal3d else "TRELLIS.2"
     for old in stage.out_dir.glob("coarse*.glb"):
         old.unlink()
     count = max(1, int(stage.params["candidates"]))
@@ -277,20 +323,21 @@ def step_coarse_trellis(stage: Stage) -> None:
     model_paths.write_text(COMFY_MODEL_PATHS.read_text() + f"trellis:\n  base_path: {COMFY_MODELS}\n  clip_vision: clip_vision\n")
 
     faces, extracted = [], []
-    stage.progress("coarse", 0.02, "Starting TRELLIS.2")
+    stage.progress("coarse", 0.02, f"Starting {model_name}")
     progress = ComfyProgress(stage, "coarse", 0.04, 0.34 / count)
     comfy = Comfy(progress, work, stage.out_dir / "comfy.log", python=str(COMFY_PYTHON), model_paths=model_paths)
     try:
-        framed.save(comfy.dirs["input"] / "reference.png")
+        for name, image in inputs.items():
+            image.save(comfy.dirs["input"] / name)
         comfy.wait_ready()
         for number in range(1, count + 1):
             progress.low = 0.04 + 0.34 * (number - 1) / count
             progress.prefix = "" if count == 1 else f"Rough shape {number} of {count}: "
-            graph, labels, weights = trellis_workflow(seed + number - 1)
+            graph, labels, weights = trellis_workflow(seed + number - 1, tuple(views) if pixal3d else ())
             comfy.run(graph, labels, weights, timeout_minutes=20, expected_seconds=60.0)
             made = newest(comfy.dirs["output"], "trellis", ".glb")
             if made is None:
-                raise SystemExit("geometry: TRELLIS.2 finished without writing a mesh; see geometry/comfy.log")
+                raise SystemExit(f"geometry: {model_name} finished without writing a mesh; see geometry/comfy.log")
             mesh = trimesh.load(made, force="mesh", process=False)
             made.unlink()
             extracted.append(int(len(mesh.faces)))
@@ -308,7 +355,10 @@ def step_coarse_trellis(stage: Stage) -> None:
         comfy.stop()
     shutil.rmtree(work, ignore_errors=True)
     report = {"seconds": round(time.monotonic() - started, 1), "faces": faces[0], "faces_extracted": extracted[0],
-              "candidates": count, "seeds": [seed + i for i in range(count)], "model": "trellis2-int8"}
+              "candidates": count, "seeds": [seed + i for i in range(count)],
+              "model": "pixal3d-multiview-int8" if pixal3d else "trellis2-int8"}
+    if pixal3d:
+        report["views"] = list(views)
     (stage.out_dir / "coarse.json").write_text(json.dumps(report, indent=2))
 
 
@@ -601,7 +651,7 @@ def plan_steps(stage: Stage) -> list[str]:
     own_coarse = bool(p.get("coarse_mesh"))
     steps: list[str] = []
     if want in ("all", "coarse") and not own_coarse:
-        steps.append("coarse_trellis" if p["rough_model"] == "trellis2" else "coarse")
+        steps.append("coarse_trellis" if p["rough_model"] in ("trellis2", "pixal3d") else "coarse")
     if want in ("all", "refine"):
         if p["enhance"] and not p.get("clay_image"):
             steps.append("enhance")
@@ -619,7 +669,12 @@ def orchestrate(stage: Stage) -> None:
     if "refine_hi3d" in steps and (missing := hi3d_missing()):
         raise SystemExit(f"geometry: Hi3D is not set up ({missing} not found). Run scripts/setup-hi3d.sh, "
                          "or set the detail model back to Direct3D-V3.")
-    if "coarse_trellis" in steps and (missing := trellis_missing()):
+    if "coarse_trellis" in steps and stage.params["rough_model"] == "pixal3d":
+        if missing := trellis_missing(PIXAL3D_FILES):
+            raise SystemExit(f"geometry: Pixal3D is not set up ({missing} not found). Run scripts/setup-trellis.sh "
+                             "and scripts/setup-pixal3d.sh, or set the rough-shape model to TRELLIS.2.")
+        turnaround_views(stage)
+    elif "coarse_trellis" in steps and (missing := trellis_missing()):
         raise SystemExit(f"geometry: TRELLIS.2 is not set up ({missing} not found). Run scripts/setup-trellis.sh, "
                          "or set the rough-shape model to VecShape.")
     for step in steps:

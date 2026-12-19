@@ -79,7 +79,7 @@ No dedicated T-pose LoRA was found; 2511 + AnyPose is the route.
 
 ## 4. Image → 3D geometry
 
-**Best pick:** TRELLIS.2 rough shape → Direct3D-V3 detail (our current default), with Pixal3D multi-view worth adding. **Best open pick:** the same.
+**Best pick:** TRELLIS.2 rough shape → Direct3D-V3 detail (our current default). Pixal3D multi-view is in as an option; on two photos it did not beat TRELLIS.2 (see below). **Best open pick:** the same.
 
 | Model | Role | Code / weights | Class | Size and memory (claimed) | Notes |
 |---|---|---|---|---|---|
@@ -88,7 +88,7 @@ No dedicated T-pose LoRA was found; 2511 + AnyPose is the route.
 | [Hi3D v1.0](https://github.com/hi3d-official/Hi3Dv1.0) | Detail refiner (ex-Sparc3D) | Hi3D Open License 1.0 | Open+ (V) | ~3.7 GB per transformer; fp8 ~2 GB | In 3DStudio. Needs "Powered by Hi3D 1.0" branding; 200k MAU / USD 1M monthly revenue threshold |
 | [VecShape](https://github.com/DreamTechAI/VecShape) | Rough shape | MIT, with two files under Tencent FlashVDM licence | Territory in part (V, NOTICE) | not stated | In 3DStudio. `decoder.py` region attention and `mesh.py` grid evaluation carry the Tencent terms; rewriting those two would make it fully open |
 | [TRELLIS (v1) text-large / text-xlarge](https://github.com/microsoft/TRELLIS) | Text → 3D, CLIP-conditioned | MIT / MIT | Open (V) | 1.1B / 2B | **Not used.** TRELLIS.2 dropped text input; Microsoft's own notes rate the v1 text models below its image route. 3DStudio does text with Qwen-Image 2.1 → TRELLIS.2 instead (`concept` stage) |
-| [Pixal3D](https://github.com/TencentARC/Pixal3D) | Pixel-aligned shape, multi-view mode | MIT code; weights unstated | Open / Unstated (V code) | low-memory mode at 1024 | **Add:** best likeness to the input; feed it the turnaround views to fix invented backs |
+| [Pixal3D](https://github.com/TencentARC/Pixal3D) | Pixel-aligned shape, multi-view mode | MIT / MIT (model card, V) | Open (V) | INT8 multi-view 5.6 GB ([Comfy-Org repack](https://huggingface.co/Comfy-Org/Pixal3D)); 51 s, about as much memory as TRELLIS.2 | In 3DStudio as an option (`rough_model = pixal3d`, from the `turnaround` stage). Frog: level with TRELLIS.2. Axe: worse, because the drawn side views were wrong. Only as good as its views |
 | [Hunyuan3D 2.1](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1) | Shape + PBR paint | Tencent community licence | Territory (V) | 10 GB shape, 29 GB with paint | Excludes EU, UK, South Korea; 1M MAU |
 | [UltraShape 1.0](https://huggingface.co/infinith/UltraShape) | Refiner | Apache tag; fine-tune of Hunyuan3D 2.1 | Territory likely | 7.4 GB | Superseded by Direct3D-V3 and Hi3D |
 | [TripoSG](https://github.com/VAST-AI-Research/TripoSG) | Light generator | MIT code; weights unstated | Open (V code) | 1.5B; 8 GB+ | Mid quality, light fallback |
@@ -417,8 +417,8 @@ No controlled quality-loss measurements were found for any of these.
 
 | Stage | Best pick | Best open pick | Own work needed |
 |---|---|---|---|
-| Concept / turnaround | Qwen-Image 2.1 + Edit-2511 | Edit-2511 + klein 4B | A-pose step; turnaround views into geometry |
-| Geometry | TRELLIS.2 → Direct3D-V3 (current) | same | Add Pixal3D multi-view; separate-head/part stage |
+| Concept / turnaround | Qwen-Image 2.1 + Edit-2511 | Edit-2511 + klein 4B | A-pose step; turnaround views into texture. Turnaround now runs on Qwen-Image 2.1 (no download); Edit-2511 untried here (about 20 GB more disk) |
+| Geometry | TRELLIS.2 → Direct3D-V3 (current) | same | Pixal3D multi-view added (option); better turnaround views; separate-head/part stage |
 | Texture | UltraTex on klein 9B (current; decided) | UltraTex on klein 4B, if we retrain the LoRAs | Delight / material pass (Marigold IID) |
 | Retopology | LATO.2 (best in the video's shape and bend tests) | same; AutoRemesher, QuadWild-BiMDF, QuadriFlow as alternates to test | Repair pass; our own bend test; joint loops |
 | UVs | Own chart script + xatlas, no Blender | same | Seam generator / chart script |

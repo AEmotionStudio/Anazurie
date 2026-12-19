@@ -2,6 +2,16 @@
 
 What changed in 3DStudio, newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-15: a turnaround, and Pixal3D
+
+### Added
+
+- **Turnaround** (`turnaround`, off by default): draws the object from the front, left, back and right with Qwen-Image 2.1, which is already on disk for Enhance, so there is nothing new to download. It cuts each view out with BiRefNet and frames all four at one scale. About a minute and a half. It pauses for checking with the check box ticked; **Draw another turnaround** tries a new seed. The front view is the drawn one by default (`front = drawn`); `photo` puts the cut-out there instead.
+- **Pixal3D** as a third rough-shape model (`geometry.rough_model = pixal3d`): a TRELLIS.2 fine-tune that builds the shape from the four turnaround views. It runs the same graph as TRELLIS.2 on the private ComfyUI and takes about 50 s. `scripts/setup-pixal3d.sh` fetches its weights (6.8 GB).
+- **Turnaround** above the viewer shows the four-view sheet.
+
+TRELLIS.2 from the photo stays the default. On the frog, Pixal3D from a drawn turnaround was about as good. On the axe it was worse, because the drawn side views were wrong. See `docs/build-plan.md`.
+
 ## 2026-12-15: models from a description, and a look at the photo
 
 ### Added

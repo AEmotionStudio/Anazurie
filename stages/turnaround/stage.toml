@@ -1,0 +1,100 @@
+name = "turnaround"
+title = "Turnaround"
+description = "Optional. Draws the object from the front, left, back and right with Qwen-Image 2.1, so the rough shape can be built from four views instead of one (rough-shape model Pixal3D)."
+order = 0
+command = [".venv/bin/python", "run.py"]
+
+[[outputs]]
+key = "sheet"
+file = "sheet.png"
+description = "The four views as drawn, side by side"
+
+[[outputs]]
+key = "view_front"
+file = "view_front.png"
+description = "Front view, cut out and framed for Pixal3D"
+
+[[outputs]]
+key = "view_left"
+file = "view_left.png"
+description = "The object's left side, cut out and framed"
+
+[[outputs]]
+key = "view_back"
+file = "view_back.png"
+description = "Back view, cut out and framed"
+
+[[outputs]]
+key = "view_right"
+file = "view_right.png"
+description = "The object's right side, cut out and framed"
+
+[[settings]]
+key = "enabled"
+type = "bool"
+default = false
+label = "Draw the other sides"
+help = "Draws a four-view turnaround from the cut-out. Needed by the Pixal3D rough-shape model. Works well on characters and creatures; on flat or thin objects (an axe, a shield) the side views are often wrong, so check the sheet before going on. Uses the Qwen-Image 2.1 files in your ComfyUI models folder (non-commercial licence)."
+
+[[settings]]
+key = "front"
+type = "string"
+default = "drawn"
+choices = ["drawn", "photo"]
+label = "Front view"
+help = "drawn: the front view drawn with the others. photo: the cut-out itself, scaled to stand where the drawn front stands. Drawn is better unless the photo is taken square-on: a photo at an angle disagrees with the drawn sides, and on the frog test it flattened the head and body front to back."
+
+[[settings]]
+key = "resolution"
+type = "int"
+default = 1536
+choices = [1024, 1536]
+label = "Sheet size"
+help = "The sheet has about as many pixels as a square this many on a side, laid out four times as wide as it is high: 1536 gives each view about 768 pixels, 1024 about 512 and is a little faster."
+
+[[settings]]
+key = "seed"
+type = "int"
+default = 2026
+min = 0
+max = 2147483647
+label = "Seed"
+
+[[settings]]
+key = "tries"
+type = "int"
+default = 3
+min = 1
+max = 8
+label = "Tries"
+help = "When a sheet does not come out as four separate views, it is drawn again with the next seed, up to this many times."
+
+[[settings]]
+key = "timeout_minutes"
+type = "int"
+default = 20
+min = 1
+max = 240
+label = "Give up after (minutes)"
+
+# The sheet is cheap to redraw and decides the shape, so it can be checked first.
+[pause]
+label = "Check the turnaround before building the shape"
+message = "The four views are ready. The rough shape is built from all of them, so a wrong side view gives a wrong shape: look at each one now."
+accept = "Looks right, build the shape"
+retry = "Draw another turnaround"
+
+# What has to be on disk for this stage to run; the start-up screen checks it.
+[[requires]]
+name = "Qwen-Image 2.1"
+files = [
+  "comfy:diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors | comfy:diffusion_models/qwen_image_2.1_int8_convrot.safetensors + comfy:loras/qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors",
+  "comfy:text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+  "comfy:vae/qwen_image_2.1_vae_bf16.safetensors",
+]
+setup = "Comfy-Org/Qwen-Image-2.1 on Hugging Face, into a ComfyUI models folder"
+
+[[requires]]
+name = "BiRefNet (ComfyUI)"
+files = ["comfy:background_removal/birefnet.safetensors"]
+setup = "Comfy-Org/BiRefNet on Hugging Face, into a ComfyUI models folder"

@@ -89,6 +89,7 @@
     { key: "lowbake.comparison", label: "Detailed vs game model" },
     { key: "unwrap.layout", label: "UV layout" },
     { key: "enhance.reference", label: "Detail reference" },
+    { key: "turnaround.sheet", label: "Turnaround" },
     { key: "cutout.cutout", label: "Cut-out" },
     { key: "concept.image", label: "Drawn picture" },
   ];
@@ -125,6 +126,7 @@
     available.find((c) => c.key === pick) ??
       available.find((c) => !c.image && c.key !== "geometry.mesh") ??
       available.find((c) => c.key === "enhance.reference") ??
+      available.find((c) => c.key === "turnaround.sheet") ??
       available.find((c) => c.key === "cutout.cutout") ??
       available.find((c) => c.key === "concept.image") ??
       null,

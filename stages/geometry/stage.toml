@@ -1,6 +1,6 @@
 name = "geometry"
 title = "Geometry"
-description = "Builds a rough mesh from the photo with TRELLIS.2 or VecShape, then adds detail with Direct3D-V3 or Hi3D."
+description = "Builds a rough mesh from the photo with TRELLIS.2 or VecShape, or from a turnaround with Pixal3D, then adds detail with Direct3D-V3 or Hi3D."
 order = 1
 command = [".venv/bin/python", "run.py"]
 
@@ -42,9 +42,9 @@ help = "Optional OBJ, GLB or PLY aligned with the photo. Skips the rough-shape m
 key = "rough_model"
 type = "string"
 default = "trellis2"
-choices = ["trellis2", "vecshape"]
+choices = ["trellis2", "pixal3d", "vecshape"]
 label = "Rough-shape model"
-help = "Which model makes the rough shape from the photo. TRELLIS.2 takes about a minute and gives a clean shape with no tears; in testing it was the better base on three photos. It may turn the object to face its own way rather than the photo's. It runs as INT8 weights on the same private ComfyUI as the texture stage, needs the object cut out, about 10 GB of graphics memory, and scripts/setup-trellis.sh run once. VecShape, the model Direct3D-V3 was published with, takes about two minutes and works without a cut-out."
+help = "Which model makes the rough shape from the photo. TRELLIS.2 takes about a minute and gives a clean shape with no tears; in testing it was the better base on three photos. It may turn the object to face its own way rather than the photo's. It runs as INT8 weights on the same private ComfyUI as the texture stage, needs the object cut out, about 10 GB of graphics memory, and scripts/setup-trellis.sh run once. Pixal3D, a TRELLIS.2 fine-tune, builds it from the four views the Turnaround stage draws instead of the photo alone, so the sides and back are seen rather than guessed; it needs that stage switched on and scripts/setup-pixal3d.sh run once. VecShape, the model Direct3D-V3 was published with, takes about two minutes and works without a cut-out."
 
 [[settings]]
 key = "detail_model"
@@ -166,6 +166,17 @@ files = [
   "models/comfy/clip_vision/dino_v3_vit_l.safetensors",
 ]
 setup = "scripts/setup-trellis.sh"
+
+[[requires]]
+name = "Pixal3D multi-view"
+when = "rough_model=pixal3d"
+files = [
+  "stages/texture/ComfyUI/main.py",
+  "models/comfy/diffusion_models/pixal3d_multiview_int8_convrot.safetensors",
+  "models/comfy/vae/trellis_2_shape_vae_bf16.safetensors",
+  "models/comfy/clip_vision/dino_v3_L_naf_fp32.safetensors",
+]
+setup = "scripts/setup-pixal3d.sh"
 
 [[requires]]
 name = "VecShape"

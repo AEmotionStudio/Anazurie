@@ -3,6 +3,7 @@ name = "studio"
 version = "0.1.0"
 edition = "2024"
 description = "Anazurie: runs the pipeline stages and serves the local UI"
+license = "GPL-3.0-only"
 publish = false
 
 [dependencies]

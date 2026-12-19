@@ -8,6 +8,7 @@ name = "flash-attn"
 # satisfies "flash-attn>=2.7,<3"; the local label marks it as the shim.
 version = "2.8.3+studio.torch"
 description = "PyTorch-native stand-in for the FlashAttention 2 functions used by Direct3D-V3 and VecShape (inference only)"
+license = { text = "GPL-3.0-only" }
 requires-python = ">=3.11"
 
 [tool.setuptools]

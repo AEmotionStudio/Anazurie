@@ -2,6 +2,7 @@
 name = "studio-stage-bridge"
 version = "0.1.0"
 description = "Anazurie mesh preparation stage"
+license = { text = "GPL-3.0-only" }
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "numpy>=2.0",

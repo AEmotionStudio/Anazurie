@@ -197,4 +197,23 @@ Each stage's full output is in `jobs/<job>/logs/<stage>.log`.
 
 ## Licences
 
-The models have their own terms; check them before commercial use. In particular DINOv3 is under Meta's DINOv3 License, and Qwen-Image 2.1 Turbo is released for non-commercial use. TRELLIS.2 is under the MIT licence, and its image encoder is DINOv3. Hi3D is under the Hi3D Open License Agreement 1.0: commercial use is allowed, a commercial product built on it must show "Powered by Hi3D 1.0", and above 200,000 monthly users or USD 1,000,000 monthly revenue a separate licence is needed. LATO.2's code and weights are under the MIT licence; the ComfyUI-LATO2 runners the low-poly stage starts are under GPL-3.0, and DINOv2 is under Apache-2.0.
+**Anazurie** is free software under the [GNU General Public License, version 3](LICENSE). You may use, change, share and sell it; if you pass on a copy, changed or not, you pass on its source under the same licence. The models you make with it are yours as far as Anazurie is concerned. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists the work of others it includes or downloads.
+
+**The models are not part of Anazurie.** The setup scripts and first job download them, and each has its own terms, which you accept by using it. **The standard pipeline is not cleared for commercial use as it stands:** the texture stage, which every normal job runs, uses FLUX.2 klein, and its licence allows non-commercial use only.
+
+| Model | Used for | Licence | Worth knowing |
+|---|---|---|---|
+| [FLUX.2 klein 9B](https://huggingface.co/black-forest-labs/FLUX.2-klein-base-9B), with the [UltraTex](https://huggingface.co/Comfy-Org/UltraTex) add-ons | Texture: every normal job | FLUX Non-Commercial License | The model may only be used non-commercially; paid work needs a licence from Black Forest Labs. The licence lets you use the results for any purpose, but not to train a competing model, and asks for content filtering or a review of results before they are shared. |
+| [DINOv3](https://github.com/facebookresearch/dinov3) | Geometry (TRELLIS.2, Pixal3D and Direct3D-V3 read the picture with it) | DINOv3 License | Meta's own terms. |
+| [TRELLIS.2](https://huggingface.co/Comfy-Org/TRELLIS.2) | Rough shape (default) | MIT | |
+| [Direct3D-V3](https://huggingface.co/wushuang98/Direct3D-V3-1.1) | Detail (default) | MIT | |
+| [BiRefNet](https://huggingface.co/ZhengPeng7/BiRefNet) | Cut-out | MIT | |
+| [Qwen-Image 2.1](https://huggingface.co/Qwen/Qwen-Image-2.1) | Optional: From a description, Enhance, Turnaround | Qwen Research License | Research or evaluation only; commercial use needs a licence from Qwen. |
+| [Pixal3D](https://huggingface.co/Comfy-Org/Pixal3D) | Optional rough shape | MIT | Needs Turnaround, so Qwen-Image 2.1 as well. |
+| [VecShape](https://github.com/DreamTechAI/VecShape) | Optional rough shape | MIT, with parts under Tencent's FlashVDM licence | The Tencent parts are not licensed for the EU, the UK or South Korea. The code is installed with the geometry stage but runs only when chosen. |
+| [Hi3D 1.0](https://huggingface.co/hi3d-official/Hi3Dv1.0) | Optional detail | Hi3D Open License 1.0 | A commercial product must show "Powered by Hi3D 1.0"; above 200,000 monthly users or USD 1,000,000 monthly revenue it needs a separate licence. |
+| [LATO.2](https://github.com/LoHhhha/LATO.2) and [DINOv2](https://github.com/facebookresearch/dinov2) | Optional low-poly mesh | MIT; Apache-2.0 | |
+| [SkinTokens](https://huggingface.co/VAST-AI/SkinTokens) | Optional rig | MIT | |
+| [HY-Motion 1.0](https://huggingface.co/tencent/HY-Motion-1.0) | Optional animation | Tencent HY-Motion Community License | Neither the model nor the clips it makes may be used in the EU, the UK or South Korea. |
+
+Read on 2026-12-19. This is a summary, not legal advice; the licences themselves are what counts, and they can change.

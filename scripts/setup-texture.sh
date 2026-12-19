@@ -5,6 +5,9 @@
 #
 #   scripts/setup-texture.sh              environment only
 #   scripts/setup-texture.sh --models     also download the UltraTex weights
+#
+# The weights include FLUX.2 klein 9B, under the FLUX Non-Commercial License:
+# https://huggingface.co/black-forest-labs/FLUX.2-klein-base-9B
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

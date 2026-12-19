@@ -1,6 +1,6 @@
 name = "texture"
 title = "Texture"
-description = "Paints the model from the picture, and makes the maps that say where it is metallic, shiny or rough."
+description = "Paints the model from the picture, and makes the maps that say where it is metallic, shiny or rough. Uses FLUX.2 klein with UltraTex (non-commercial licence)."
 order = 3
 command = [".venv/bin/python", "run.py"]
 

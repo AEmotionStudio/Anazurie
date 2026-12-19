@@ -4,6 +4,10 @@ What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No ve
 
 ## 2026-12-19: a new name, clearer settings, and cut-outs of drawn pictures
 
+### Added
+
+- **Licence:** Anazurie is under the GNU General Public License, version 3. `THIRD-PARTY-NOTICES.md` credits the work of others that it includes, and the README now lists every model's licence, including FLUX.2 klein (non-commercial), which the texture stage uses and the README had not mentioned.
+
 ### Changed
 
 - **3DStudio is now Anazurie**, with a logo: an A cut from blue crystal (azurite) with a fleck of gold. The page, the terminal and exported files carry the new name, and the page has a deeper blue look. The `studio` command, `scripts/studio.sh` and the `STUDIO_*` variables keep their names. `scripts/make-logo.py` draws the logo.

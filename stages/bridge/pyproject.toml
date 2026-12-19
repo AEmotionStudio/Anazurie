@@ -1,7 +1,7 @@
 [project]
 name = "studio-stage-bridge"
 version = "0.1.0"
-description = "3DStudio mesh preparation stage"
+description = "Anazurie mesh preparation stage"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "numpy>=2.0",

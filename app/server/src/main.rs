@@ -1,4 +1,4 @@
-//! `studio`: runs the 3DStudio pipeline from the command line or serves the local UI.
+//! `studio`: runs the Anazurie pipeline from the command line or serves the local UI.
 
 mod console;
 mod http;
@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 use jobs::{Hub, Status, Upload};
 
 #[derive(Parser)]
-#[command(name = "studio", version, about = "3DStudio: photo to textured 3D model, on this machine")]
+#[command(name = "studio", version, about = "Anazurie: photo to textured 3D model, on this machine")]
 struct Cli {
     /// Project folder (the one containing stages/). Found automatically when omitted.
     #[arg(long, env = "STUDIO_ROOT", global = true)]
@@ -113,7 +113,7 @@ enum Cmd {
 fn find_root(given: Option<PathBuf>) -> Result<PathBuf, String> {
     let is_root = |p: &Path| p.join("stages").join("stagelib.py").is_file();
     if let Some(root) = given {
-        return if is_root(&root) { Ok(root) } else { Err(format!("{} is not a 3DStudio folder", root.display())) };
+        return if is_root(&root) { Ok(root) } else { Err(format!("{} is not an Anazurie folder", root.display())) };
     }
     let starts = [std::env::current_dir().ok(), std::env::current_exe().ok()];
     for start in starts.into_iter().flatten() {
@@ -121,7 +121,7 @@ fn find_root(given: Option<PathBuf>) -> Result<PathBuf, String> {
             return Ok(found.to_path_buf());
         }
     }
-    Err("could not find the 3DStudio folder; run from inside it or pass --root".into())
+    Err("could not find the Anazurie folder; run from inside it or pass --root".into())
 }
 
 /// Parse `stage.key=value` pairs into `{stage: {key: value}}`.
@@ -276,7 +276,7 @@ async fn serve(hub: Arc<Hub>, port: u16) -> Result<(), String> {
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     watcher.abort();
     term::clear_status();
-    term::print(&term::dim("3DStudio stopped."));
+    term::print(&term::dim("Anazurie stopped."));
     result
 }
 
@@ -388,7 +388,7 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
         }
         Cmd::Rerun { job, from, set } => {
             if hub.get(&job).is_none() {
-                return Err(format!("no job {job:?} (only jobs created by studio can be run again)"));
+                return Err(format!("no job {job:?} (only jobs created by Anazurie can be run again)"));
             }
             if let Value::Object(by_stage) = parse_sets(&set)? {
                 for (stage, settings) in &by_stage {

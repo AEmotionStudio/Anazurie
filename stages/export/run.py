@@ -107,7 +107,7 @@ def export_obj(character: Character, target: Path) -> dict:
     pictures.update({f"{key}.png": png(image) for key, image in channels(character).items()})
     names = {Path(name).stem: name for name in pictures}
 
-    mtl = ["newmtl studio", "Ka 1 1 1", "Kd 1 1 1", "Ks 0 0 0", "illum 2"]
+    mtl = ["newmtl anazurie", "Ka 1 1 1", "Kd 1 1 1", "Ks 0 0 0", "illum 2"]
     if "albedo" in names:
         mtl.append(f"map_Kd {names['albedo']}")
     if "roughness" in names:
@@ -120,13 +120,13 @@ def export_obj(character: Character, target: Path) -> dict:
         mtl += [f"map_Bump -bm 1.0 {names['normal']}", f"norm {names['normal']}"]
 
     obj = io.BytesIO()
-    obj.write(b"# 3DStudio export. Y up, front +Z. Textures: see model.mtl\nmtllib model.mtl\no model\n")
+    obj.write(b"# Anazurie export. Y up, front +Z. Textures: see model.mtl\nmtllib model.mtl\no model\n")
     obj.write(lines("v %.6f %.6f %.6f", character.positions))
     if uv is not None:
         obj.write(lines("vt %.6f %.6f", np.column_stack([uv[:, 0], 1.0 - uv[:, 1]])))  # OBJ counts V from the bottom
     if normals is not None:
         obj.write(lines("vn %.5f %.5f %.5f", normals))
-    obj.write(b"usemtl studio\ns 1\n")
+    obj.write(b"usemtl anazurie\ns 1\n")
     corner = "%d" + ("/%d" if uv is not None else "/" if normals is not None else "") + ("/%d" if normals is not None else "")
     repeat = 1 + (uv is not None) + (normals is not None)
     obj.write(lines("f " + " ".join([corner] * 3), np.repeat(faces, repeat, axis=1)))

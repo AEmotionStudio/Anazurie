@@ -1,4 +1,4 @@
-# 3DStudio — Architecture & Stack Decision Brief (for independent review)
+# Anazurie — Architecture & Stack Decision Brief (for independent review)
 
 > **Superseded on 2026-12-13 by [build-plan.md](build-plan.md).** Kept for the record. Corrections found when the sources were re-checked:
 >

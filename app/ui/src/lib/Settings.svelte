@@ -146,7 +146,7 @@
   .warning {
     margin-top: 0.5rem;
     padding: 0.6rem 0.75rem;
-    border: 1px solid #b98a2f;
+    border: 1px solid var(--gold);
     border-radius: var(--radius);
     font-size: 0.82rem;
   }

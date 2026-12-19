@@ -260,7 +260,7 @@ def main() -> None:
 
     stage.progress("write", 0.98, "Writing low-poly mesh")
     material = trimesh.visual.material.PBRMaterial(
-        name="studio", baseColorFactor=[200, 200, 200, 255], metallicFactor=0.0, roughnessFactor=0.8
+        name="anazurie", baseColorFactor=[200, 200, 200, 255], metallicFactor=0.0, roughnessFactor=0.8
     )
     low = trimesh.Trimesh(
         vertices=np.asarray(mesh.vertices), faces=np.asarray(mesh.faces),

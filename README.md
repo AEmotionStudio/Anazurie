@@ -1,8 +1,10 @@
-# 3DStudio
+<p align="center"><img src="docs/img/anazurie-logo.svg" alt="Anazurie" width="560"></p>
 
-Turns a photo into a textured 3D model on your own machine, and on from there to a rigged, animated game character. Drop a photo in the browser page, wait about six minutes, and download a GLB with colour, metallic, roughness and normal maps. With the **Animated character** preset the job goes on for about five more minutes: a low-poly mesh, UVs, baked textures, a skeleton with skin weights, and idle, walk and run clips, exported as GLB or FBX or as a package for Godot, Unity or Unreal.
+# Anazurie
 
-Geometry comes from TRELLIS.2 (rough shape) and Direct3D-V3 (detail), with VecShape as a second rough-shape model and Hi3D as an optional second detail model. Texture comes from UltraTex. The game mesh comes from LATO.2, the rig from SkinTokens and the motion from HY-Motion 1.0; the UV unwrap, texture baking, motion fitting and the GLB and FBX writers are 3DStudio's own. Everything runs locally; the page is served to this machine only, and no step needs Blender.
+Anazurie (an-AZH-uh-ree) turns a photo into a textured 3D model on your own machine, and on from there to a rigged, animated game character. Drop a photo in the browser page, wait about six minutes, and download a GLB with colour, metallic, roughness and normal maps. With the **Animated character** preset the job goes on for about five more minutes: a low-poly mesh, UVs, baked textures, a skeleton with skin weights, and idle, walk and run clips, exported as GLB or FBX or as a package for Godot, Unity or Unreal.
+
+Geometry comes from TRELLIS.2 (rough shape) and Direct3D-V3 (detail), with VecShape as a second rough-shape model and Hi3D as an optional second detail model. Texture comes from UltraTex. The game mesh comes from LATO.2, the rig from SkinTokens and the motion from HY-Motion 1.0; the UV unwrap, texture baking, motion fitting and the GLB and FBX writers are Anazurie's own. Everything runs locally; the page is served to this machine only, and no step needs Blender.
 
 The character stages are new and have been measured on two characters only; [CHANGELOG.md](CHANGELOG.md) says what changed and [docs/build-plan.md](docs/build-plan.md) what was and was not checked.
 
@@ -47,7 +49,7 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 - **Optional extras** take your own clay render or normal map, or your own rough mesh (GLB, OBJ or PLY). A rough mesh of your own skips the rough-shape model. They also take photos of the back, sides, top and bottom for the texture; without them the unseen sides are made up from the front photo.
 - **Other formats** (under the viewer, on a finished job) writes the model for use elsewhere. **Model** picks which one: the most finished the job has (animated, else rigged, else the game model, else the detailed model), the game model, or the detailed model. **Height** is how tall it is in FBX, GLB and the engine packages, where it stands on the floor.
   - **OBJ**: OBJ, MTL and separate texture files in a zip, at the pipeline's own size.
-  - **FBX**: binary FBX with the colour and normal pictures embedded and, when the model has them, its skeleton, skin weights and animation clips. 3DStudio writes it itself; Blender is not needed. FBX has no place for metallic and roughness, so use GLB or an engine package when those matter.
+  - **FBX**: binary FBX with the colour and normal pictures embedded and, when the model has them, its skeleton, skin weights and animation clips. Anazurie writes it itself; Blender is not needed. FBX has no place for metallic and roughness, so use GLB or an engine package when those matter.
   - **GLB**: the same model as a GLB in metres.
   - **Godot**, **Unity**, **Unreal**: a zip for that engine with a note on importing. Godot gets a GLB whose repeating clips are named so that Godot loops them. Unity gets an FBX with metallic and smoothness in one picture and occlusion in another. Unreal gets an FBX with Unreal's bone names under a root bone, an occlusion-roughness-metallic picture and a normal map with green flipped.
   - **STL**, **3MF**: the shape only, for 3D printing, from the full-detail mesh, 100 mm on the longest side, standing upright.
@@ -57,6 +59,8 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 - **Run again from here** and **…with a new seed** on each stage row redo that stage and the ones after it, keeping earlier results.
 
 ## Command line
+
+The command is called `studio`; `scripts/studio.sh` builds it when needed and passes on whatever follows.
 
 ```sh
 scripts/studio.sh run photo.png                       # one model, wait for it
@@ -91,13 +95,15 @@ Results land in `jobs/<job>/`: `bake/final.glb` is the finished model, `texture/
 
 ## How it is put together
 
-A job passes through twelve stages, one at a time. Each stage is a separate program in its own folder with its own Python environment, so they cannot break each other.
+A job passes through fourteen stages, one at a time. Each stage is a separate program in its own folder with its own Python environment, so they cannot break each other.
 
 | Stage | Folder | What it does | Typical time |
 |---|---|---|---|
+| Picture from text (optional) | `stages/concept` | Draws a picture from a description, with Qwen-Image 2.1 | about 30 s |
 | Cut-out | `stages/cutout` | Removes the photo's background once, for every later stage | 8 s |
 | Enhance (optional) | `stages/enhance` | Photo → normal map or clay render, with Qwen-Image 2.1 | 50–80 s |
-| Geometry | `stages/geometry` | TRELLIS.2 (or VecShape) rough mesh, then Direct3D-V3 (or Hi3D) detail | 4–5 min |
+| Turnaround (optional) | `stages/turnaround` | Front, left, back and right views for the Pixal3D rough shape, with Qwen-Image 2.1 | about 90 s |
+| Geometry | `stages/geometry` | TRELLIS.2 (or Pixal3D, or VecShape) rough mesh, then Direct3D-V3 (or Hi3D) detail | 4–5 min |
 | Mesh preparation | `stages/bridge` | Weld, reduce to 300k faces, drop loose bits, normalise size | 5–10 s |
 | Texture | `stages/texture` | UV unwrap on the GPU, UltraTex painting, PBR maps | 75–90 s |
 | Detail bake | `stages/bake` | Normal map from the full-detail mesh, on the CPU | about 10 s |
@@ -114,6 +120,7 @@ Other folders:
 - `app/ui` — the browser page (Svelte, TypeScript, Three.js).
 - `scripts/` — setup scripts, the launcher, and `capped.sh`, which runs every stage under a memory limit so a runaway stage is stopped without taking the desktop down.
 - `models/` — downloaded weights (about 45 GB, and about 21 GB more with the three character stages). `jobs/` — one folder per job. Neither is tracked by git.
+- `docs/img/anazurie-logo.svg` and `docs/img/anazurie-mark.svg` — the logo, with and without the name; `scripts/make-logo.py` draws both.
 - `docs/build-plan.md` — the build log: decisions, measurements and open items.
 - `docs/model-catalogue.md` — the models and tools considered for each step, with licences.
 - `CHANGELOG.md` — what changed, newest first.
@@ -178,11 +185,11 @@ The texture, enhance, concept and turnaround stages, and Hi3D, TRELLIS.2 and Pix
 ## When something goes wrong
 
 - **"another program is using the graphics card"** — a stage checks for about 9.5 GB of free graphics memory before it starts. Close the other program (a second ComfyUI, a game, a local LLM) and use **Run again from here**. If another program takes the card while a stage is running, that stage fails with an out-of-memory message; the fix is the same.
-- **Dents or dark specks on thin parts of a low-poly model** (a sword blade, for example) — 20,000 triangles is too few for that part. Raise the face budget under Mesh preparation and use **Run again from here**.
+- **Dents or dark specks on thin parts of a low-poly model** (a sword blade, for example) — 20,000 triangles is too few for that part. Raise **Triangles** under Mesh preparation and use **Run again from here**.
 - **Loose fragments or a wrong shape** — run Geometry again with a new seed, or turn on the rough-shape check and retry until the shape is right.
 - **Dark or streaky texture** — run Texture again with a new seed. It takes about 80 seconds and keeps the mesh.
 - **A stage was stopped for using too much memory** — the limit is 20 GB of RAM plus 4 GB of swap per stage. Raise it with `STUDIO_MEM_MAX=24G scripts/studio.sh` if the machine has room.
-- **"3DStudio is already running here"** — only one copy runs jobs at a time. Use the page that is already open, or stop the other one (Ctrl-C in its terminal) first.
+- **"Anazurie is already running here"** — only one copy runs jobs at a time. Use the page that is already open, or stop the other one (Ctrl-C in its terminal) first.
 - **"the full-detail mesh is gone"** — Free space removed it. Use **Run again from here** on Geometry to rebuild it.
 - **The page says "Open the link printed in the terminal…"** — open the full link the server printed, including `?token=…`. A new key is made each time the server starts.
 

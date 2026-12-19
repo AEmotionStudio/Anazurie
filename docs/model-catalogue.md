@@ -1,10 +1,10 @@
 # Model catalogue: image → animated character pipeline
 
-Researched 2026-12-14. A reference list of models and tools for extending 3DStudio from "photo → textured model" to "photo → rigged, animated, game-ready character".
+Researched 2026-12-14. A reference list of models and tools for extending Anazurie from "photo → textured model" to "photo → rigged, animated, game-ready character".
 
 ## 1. How to read this
 
-**Ranking rule.** Every category is ranked by quality first. Licence does not disqualify anything: 3DStudio never ships weights. Users press a download button, accept each model's terms and choose for themselves. Each category gives a **Best pick** (quality only) and a **Best open pick** (an alternate with open code and weights).
+**Ranking rule.** Every category is ranked by quality first. Licence does not disqualify anything: Anazurie never ships weights. Users press a download button, accept each model's terms and choose for themselves. Each category gives a **Best pick** (quality only) and a **Best open pick** (an alternate with open code and weights).
 
 **Licence classes**
 
@@ -83,12 +83,12 @@ No dedicated T-pose LoRA was found; 2511 + AnyPose is the route.
 
 | Model | Role | Code / weights | Class | Size and memory (claimed) | Notes |
 |---|---|---|---|---|---|
-| [TRELLIS.2-4B](https://github.com/microsoft/TRELLIS.2) | Rough shape, native PBR | MIT / MIT | Open (V) | 4B; 24 GB official; GGUF Q4–Q8 claimed 6–8 GB | In 3DStudio. Deps include nvdiffrast, CuMesh, flash-attn, DINOv3 |
-| [Direct3D-V3 / 1.1](https://github.com/DreamTechAI/Direct3D-V3) | Detail refiner, up to 1536 | MIT / MIT | Open (V) | 3.04 GB per stage bf16; int8 1.58 GB; ~5–6 GB peak claimed | In 3DStudio. Best open detail. [int8 build](https://huggingface.co/MostAadTech/Direct3D-V3-int8) |
-| [Hi3D v1.0](https://github.com/hi3d-official/Hi3Dv1.0) | Detail refiner (ex-Sparc3D) | Hi3D Open License 1.0 | Open+ (V) | ~3.7 GB per transformer; fp8 ~2 GB | In 3DStudio. Needs "Powered by Hi3D 1.0" branding; 200k MAU / USD 1M monthly revenue threshold |
-| [VecShape](https://github.com/DreamTechAI/VecShape) | Rough shape | MIT, with two files under Tencent FlashVDM licence | Territory in part (V, NOTICE) | not stated | In 3DStudio. `decoder.py` region attention and `mesh.py` grid evaluation carry the Tencent terms; rewriting those two would make it fully open |
-| [TRELLIS (v1) text-large / text-xlarge](https://github.com/microsoft/TRELLIS) | Text → 3D, CLIP-conditioned | MIT / MIT | Open (V) | 1.1B / 2B | **Not used.** TRELLIS.2 dropped text input; Microsoft's own notes rate the v1 text models below its image route. 3DStudio does text with Qwen-Image 2.1 → TRELLIS.2 instead (`concept` stage) |
-| [Pixal3D](https://github.com/TencentARC/Pixal3D) | Pixel-aligned shape, multi-view mode | MIT / MIT (model card, V) | Open (V) | INT8 multi-view 5.6 GB ([Comfy-Org repack](https://huggingface.co/Comfy-Org/Pixal3D)); 51 s, about as much memory as TRELLIS.2 | In 3DStudio as an option (`rough_model = pixal3d`, from the `turnaround` stage). Frog: level with TRELLIS.2. Axe: worse, because the drawn side views were wrong. Only as good as its views |
+| [TRELLIS.2-4B](https://github.com/microsoft/TRELLIS.2) | Rough shape, native PBR | MIT / MIT | Open (V) | 4B; 24 GB official; GGUF Q4–Q8 claimed 6–8 GB | In Anazurie. Deps include nvdiffrast, CuMesh, flash-attn, DINOv3 |
+| [Direct3D-V3 / 1.1](https://github.com/DreamTechAI/Direct3D-V3) | Detail refiner, up to 1536 | MIT / MIT | Open (V) | 3.04 GB per stage bf16; int8 1.58 GB; ~5–6 GB peak claimed | In Anazurie. Best open detail. [int8 build](https://huggingface.co/MostAadTech/Direct3D-V3-int8) |
+| [Hi3D v1.0](https://github.com/hi3d-official/Hi3Dv1.0) | Detail refiner (ex-Sparc3D) | Hi3D Open License 1.0 | Open+ (V) | ~3.7 GB per transformer; fp8 ~2 GB | In Anazurie. Needs "Powered by Hi3D 1.0" branding; 200k MAU / USD 1M monthly revenue threshold |
+| [VecShape](https://github.com/DreamTechAI/VecShape) | Rough shape | MIT, with two files under Tencent FlashVDM licence | Territory in part (V, NOTICE) | not stated | In Anazurie. `decoder.py` region attention and `mesh.py` grid evaluation carry the Tencent terms; rewriting those two would make it fully open |
+| [TRELLIS (v1) text-large / text-xlarge](https://github.com/microsoft/TRELLIS) | Text → 3D, CLIP-conditioned | MIT / MIT | Open (V) | 1.1B / 2B | **Not used.** TRELLIS.2 dropped text input; Microsoft's own notes rate the v1 text models below its image route. Anazurie does text with Qwen-Image 2.1 → TRELLIS.2 instead (`concept` stage) |
+| [Pixal3D](https://github.com/TencentARC/Pixal3D) | Pixel-aligned shape, multi-view mode | MIT / MIT (model card, V) | Open (V) | INT8 multi-view 5.6 GB ([Comfy-Org repack](https://huggingface.co/Comfy-Org/Pixal3D)); 51 s, about as much memory as TRELLIS.2 | In Anazurie as an option (`rough_model = pixal3d`, from the `turnaround` stage). Frog: level with TRELLIS.2. Axe: worse, because the drawn side views were wrong. Only as good as its views |
 | [Hunyuan3D 2.1](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1) | Shape + PBR paint | Tencent community licence | Territory (V) | 10 GB shape, 29 GB with paint | Excludes EU, UK, South Korea; 1M MAU |
 | [UltraShape 1.0](https://huggingface.co/infinith/UltraShape) | Refiner | Apache tag; fine-tune of Hunyuan3D 2.1 | Territory likely | 7.4 GB | Superseded by Direct3D-V3 and Hi3D |
 | [TripoSG](https://github.com/VAST-AI-Research/TripoSG) | Light generator | MIT code; weights unstated | Open (V code) | 1.5B; 8 GB+ | Mid quality, light fallback |
@@ -131,7 +131,7 @@ For the low-poly character, UltraTex paints the 300k mesh as today and the resul
 
 | Model | What it does | Code / weights | Class | Memory and speed (claimed) | Notes |
 |---|---|---|---|---|---|
-| [UltraTex](https://github.com/yiboz2001/UltraTex) | Multi-view texture painting; albedo and metallic-roughness LoRAs | MIT code; weights unstated; backbone NC | NC via backbone (V) | fp8 on a 16 GB card: ~2.3 min at 1024, ~9.6 min at 2048. Video: 4K pass ~15 GB, 21 min | In 3DStudio. Best open-source quality. A klein 4B config and training scripts exist (S) |
+| [UltraTex](https://github.com/yiboz2001/UltraTex) | Multi-view texture painting; albedo and metallic-roughness LoRAs | MIT code; weights unstated; backbone NC | NC via backbone (V) | fp8 on a 16 GB card: ~2.3 min at 1024, ~9.6 min at 2048. Video: 4K pass ~15 GB, 21 min | In Anazurie. Best open-source quality. A klein 4B config and training scripts exist (S) |
 | [ComfyUI-UltraTex](https://github.com/visualbruno/ComfyUI-UltraTex), [Mstafa-awad nodes](https://github.com/Mstafa-awad/UltraTex-ComfyUI-nodes) | Node packs | — | — | — | Unseen texels filled by harmonic fill, no generative inpainting |
 | Hunyuan3D-Paint 2.1 / [MaterialMVP](https://github.com/ZebinHe/MaterialMVP) | PBR texture painting | no LICENSE in repo; Tencent weights | Territory likely | 29 GB with shape | Strong PBR alternative |
 | TRELLIS.2 native PBR | Material from the shape run | MIT | Open (V) | included | Lower resolution |
@@ -208,7 +208,7 @@ No tool, neural or classical, places edge loops at joints automatically ("neithe
 
 ## 9. UV unwrapping
 
-**Best pick:** our own chart script with a minimum-stretch unwrap, inside 3DStudio. **Built as the `unwrap` stage (2026-12-14):** seams from facing direction, islands joined while they still flatten within a stretch limit, LSCM then as-rigid-as-possible flattening, and our own packer. On the lion and frog at 4,000 vertices it gave 66 and 178 islands (59 and 170 since the retopo stage repairs winding) against xatlas's 209 and 260, with every island at the same texel density and none mirrored; figures in `docs/build-plan.md`. Seams along the symmetry plane and limb rings are not built yet; limb rings need the skeleton. xatlas (already in the bridge stage) stays as the never-fails fallback and as a setting. Its packing of ready-made islands was tried and dropped: it scaled the two axes differently and mirrored islands. Blender is not needed here.
+**Best pick:** our own chart script with a minimum-stretch unwrap, inside Anazurie. **Built as the `unwrap` stage (2026-12-14):** seams from facing direction, islands joined while they still flatten within a stretch limit, LSCM then as-rigid-as-possible flattening, and our own packer. On the lion and frog at 4,000 vertices it gave 66 and 178 islands (59 and 170 since the retopo stage repairs winding) against xatlas's 209 and 260, with every island at the same texel density and none mirrored; figures in `docs/build-plan.md`. Seams along the symmetry plane and limb rings are not built yet; limb rings need the skeleton. xatlas (already in the bridge stage) stays as the never-fails fallback and as a setting. Its packing of ready-made islands was tried and dropped: it scaled the two axes differently and mirrored islands. Blender is not needed here.
 
 | Tool | Licence | Class | Notes |
 |---|---|---|---|
@@ -226,7 +226,7 @@ ArtUV, SeamGPT and Hunyuan UV are not released. The video's 56-island chart scri
 
 ## 10. Baking high → low
 
-**Best pick: our own baker inside 3DStudio, no Blender.** Decision 2026-12-14: baking should not leave 3DStudio.
+**Best pick: our own baker inside Anazurie, no Blender.** Decision 2026-12-14: baking should not leave Anazurie.
 
 **Built as the `lowbake` stage (2026-12-14):** colour, normal, roughness, metallic and ambient occlusion onto the low-poly UVs, about a minute on the CPU at 2048, 2.7 GB of RAM. It matches by nearest surface point (a KD-tree over 8.5 million points sampled from the textured model), not by rays, and measures occlusion from depth pictures of the same points. On the lion and frog the game model's pictures differ from the detailed model's by 2.9 % and 2.0 %. Not yet seen in a real renderer. Figures in `docs/build-plan.md`. The notes below are the plan as written before the build; ray casting stays the upgrade if a low-poly mesh sits far from the detailed one.
 
@@ -244,7 +244,7 @@ None of this needs a differentiable rasteriser, so nvdiffrast is not involved. T
 | Blender Cycles bake (headless) | Normal, colour, AO, roughness, emission; metallic via emission | GPL | Open | Reference only. Cages, GPU |
 | ComfyUI built-in bakers | Normal, AO, texture from views/voxels | GPL-3.0 | Open (S) | Pure torch rasteriser and BVH, no nvdiffrast |
 | [LODTailor Bake Forger](https://github.com/Mstafa-awad/LODTailor-Bake-Forger) v1.2 | Colour, normal, roughness, metallic, emission, AO | GPL-3.0+ | Open (S) | A wrapper around background Blender; AO was black in the video |
-| 3DStudio `stages/bake/run.py` (today) | Tangent-space normal | ours | — | CPU, KD-tree nearest vertex |
+| Anazurie `stages/bake/run.py` (today) | Tangent-space normal | ours | — | CPU, KD-tree nearest vertex |
 
 ### Where else Blender appears, and what replaces it
 
@@ -278,7 +278,7 @@ No step of the pipeline needs Blender now. It is used here only as one of the pr
 | fbxsdkpy | Autodesk FBX SDK | Unstated | Needed by some motion ports; Blender's FBX exporter avoids it |
 | SMPL / SMPL-H / SMPL-X, MANO | research-only body models | NC (S) | Behind many motion and capture models |
 
-3DStudio's own stages currently use none of nvdiffrast, pytorch3d, pymeshlab or cumesh directly (vendored model code not searched).
+Anazurie's own stages currently use none of nvdiffrast, pytorch3d, pymeshlab or cumesh directly (vendored model code not searched).
 
 ---
 
@@ -427,11 +427,11 @@ No controlled quality-loss measurements were found for any of these.
 | Animation | HY-Motion | Kimodo; GEM-X for video | Retargeter, foot lock, loop closer, root motion |
 | Export | Own GLB and FBX writers with skin and clips; packages for Godot, Unity and Unreal | same | Built as the `export` stage; engine imports still to be tried by hand |
 
-**Build order:** retopology → UVs → low-poly bake → rig → animation and retargeting → engine export. The pipeline stays inside 3DStudio with no Blender step.
+**Build order:** retopology → UVs → low-poly bake → rig → animation and retargeting → engine export. The pipeline stays inside Anazurie with no Blender step.
 
 ---
 
-## 16. Fit with 3DStudio's stage system
+## 16. Fit with Anazurie's stage system
 
 - A stage is a folder with `stage.toml` and `run.py`, found by `load_all` in `app/server/src/manifest.rs` and sorted by `order`. `export` (order 5) must be renumbered to make room.
 - Stage contract and helpers are in `stages/stagelib.py` (`previous_result`, `finish`, `require_free_gpu`).

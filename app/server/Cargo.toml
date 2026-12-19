@@ -2,7 +2,7 @@
 name = "studio"
 version = "0.1.0"
 edition = "2024"
-description = "3DStudio: runs the pipeline stages and serves the local UI"
+description = "Anazurie: runs the pipeline stages and serves the local UI"
 publish = false
 
 [dependencies]

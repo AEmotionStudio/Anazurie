@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build what is missing, then start 3DStudio.
+# Build what is missing, then start Anazurie.
 #
 #   scripts/studio.sh                 serve the browser UI (default)
 #   scripts/studio.sh run photo.png   make one model from the command line

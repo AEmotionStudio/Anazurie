@@ -1,11 +1,12 @@
 # Changelog
 
-What changed in 3DStudio, newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
+What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
-## 2026-12-19: clearer settings, and cut-outs of drawn pictures
+## 2026-12-19: a new name, clearer settings, and cut-outs of drawn pictures
 
 ### Changed
 
+- **3DStudio is now Anazurie**, with a logo: an A cut from blue crystal (azurite) with a fleck of gold. The page, the terminal and exported files carry the new name, and the page has a deeper blue look. The `studio` command, `scripts/studio.sh` and the `STUDIO_*` variables keep their names. `scripts/make-logo.py` draws the logo.
 - Choosing the **Pixal3D** rough-shape model in the page switches **Turnaround** on, and choosing another switches it off. The page warns, with a button to put it right, when one is on without the other.
 - Every settings panel starts with what the stage is for, and the explanations are rewritten in plainer words, one line per choice. They no longer refer to our own test objects.
 

@@ -1,4 +1,4 @@
-//! What 3DStudio shows in its terminal: the start-up screen (logo, system,
+//! What Anazurie shows in its terminal: the start-up screen (logo, system,
 //! settings, installed models, jobs, warnings, link) and, while it runs, one
 //! line per event above a status area showing the job in progress.
 
@@ -67,8 +67,8 @@ fn wrap(parts: &[String], first: usize, indent: usize) -> Vec<String> {
 /// The logo with the wordmark beside it, stacked, or text only, to fit `cols`.
 pub fn header(cols: usize) -> Vec<String> {
     let version = env!("CARGO_PKG_VERSION");
-    let word = |i: usize| format!("{}  {}", term::accent(logo::WORD_3D[i]), term::bold(logo::WORD_STUDIO[i]));
-    let word_width = logo::WORD_3D[0].chars().count() + 2 + logo::WORD_STUDIO[0].chars().count();
+    let word = |i: usize| term::accent(logo::WORDMARK[i]);
+    let word_width = logo::WORDMARK.iter().map(|l| l.chars().count()).max().unwrap_or(0);
     let logo_width = logo::LOGO.iter().map(|l| l.chars().count()).max().unwrap_or(0);
     let text = [
         term::dim("photo → textured, rigged, animated model"),
@@ -81,7 +81,7 @@ pub fn header(cols: usize) -> Vec<String> {
     if cols >= 2 + logo_width + 3 + right_width {
         // Logo on the left; wordmark and text beside it, centred on it.
         let mut right: Vec<String> = vec![String::new(); 2];
-        right.extend((0..logo::WORD_3D.len()).map(word));
+        right.extend((0..logo::WORDMARK.len()).map(word));
         right.push(String::new());
         right.extend(text);
         let top = (logo::LOGO.len().saturating_sub(right.len())) / 2;
@@ -93,14 +93,14 @@ pub fn header(cols: usize) -> Vec<String> {
         out.extend(logo::LOGO.iter().map(|l| format!("  {}", term::bold(l))));
         out.push(String::new());
         if cols >= word_width + 2 {
-            out.extend((0..logo::WORD_3D.len()).map(|i| format!("  {}", word(i))));
+            out.extend((0..logo::WORDMARK.len()).map(|i| format!("  {}", word(i))));
         } else {
-            out.push(format!("  {}{}", term::accent("3D"), term::bold("Studio")));
+            out.push(format!("  {}", term::accent("Anazurie")));
         }
         out.push(String::new());
         out.extend(text.iter().filter(|t| !t.is_empty()).map(|t| format!("  {t}")));
     } else {
-        out.push(format!("  {}{} {}", term::accent("3D"), term::bold("Studio"), term::dim(&format!("v{version}"))));
+        out.push(format!("  {} {}", term::accent("Anazurie"), term::dim(&format!("v{version}"))));
         out.push(format!("  {} {}", term::dim("made by"), term::bold("Æmotion Studio")));
     }
     out
@@ -130,7 +130,7 @@ fn memory_line(m: &Memory) -> String {
     line
 }
 
-/// Environment variables 3DStudio or its stages read, as `NAME=value`.
+/// Environment variables Anazurie or its stages read, as `NAME=value`.
 fn knobs() -> Vec<String> {
     const OTHERS: [&str; 5] = ["HF_HUB_CACHE", "MAIN_COMFY_MODELS", "CUDA_VISIBLE_DEVICES", "PYTORCH_CUDA_ALLOC_CONF", "NO_COLOR"];
     let mut found: Vec<String> = std::env::vars()

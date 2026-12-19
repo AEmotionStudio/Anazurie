@@ -396,7 +396,7 @@ def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: 
     stamp = header.add("CreationTimeStamp")
     for key, value in (("Version", 1000), ("Year", 1970), ("Month", 1), ("Day", 1), ("Hour", 10), ("Minute", 0), ("Second", 0), ("Millisecond", 0)):
         stamp.add(key, value)
-    header.add("Creator", "3DStudio")
+    header.add("Creator", "Anazurie")
     info = header.add("SceneInfo", named("GlobalInfo", "SceneInfo"), "UserData")
     info.add("Type", "UserData")
     info.add("Version", 100)
@@ -404,8 +404,8 @@ def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: 
     for key, value in (("Version", 100), ("Title", ""), ("Subject", ""), ("Author", ""), ("Keywords", ""), ("Revision", ""), ("Comment", "")):
         meta.add(key, value)
     info.children.append(properties(("DocumentUrl", "url", path.name), ("SrcDocumentUrl", "url", path.name),
-                                    ("Original|ApplicationName", "string", "3DStudio"),
-                                    ("LastSaved|ApplicationName", "string", "3DStudio")))
+                                    ("Original|ApplicationName", "string", "Anazurie"),
+                                    ("LastSaved|ApplicationName", "string", "Anazurie")))
 
     settings = Node("GlobalSettings")
     settings.add("Version", 1000)
@@ -434,7 +434,7 @@ def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: 
         definitions.add("ObjectType", kind).add("Count", count)
 
     write_nodes(path, [
-        header, Node("FileId", FILE_ID), Node("CreationTime", STAMP), Node("Creator", "3DStudio"),
+        header, Node("FileId", FILE_ID), Node("CreationTime", STAMP), Node("Creator", "Anazurie"),
         settings, documents, Node("References"), definitions, objects, links, takes,
     ])
     return counts

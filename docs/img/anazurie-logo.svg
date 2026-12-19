@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1038 256" role="img" aria-label="Anazurie">
+<g transform="scale(.5)">
+<path d="M256 18L152 232L256 190Z" fill="#8fd0ff" stroke="#8fd0ff" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M152 232L204 312L256 190Z" fill="#4f9cf5" stroke="#4f9cf5" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M152 232L44 436L204 312Z" fill="#2f7ce6" stroke="#2f7ce6" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M44 436L172 396L204 312Z" fill="#1f5fc9" stroke="#1f5fc9" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M44 436L122 490L172 396Z" fill="#5fb0fb" stroke="#5fb0fb" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M256 18L360 232L256 190Z" fill="#3d8cee" stroke="#3d8cee" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M360 232L308 312L256 190Z" fill="#2460c4" stroke="#2460c4" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M360 232L468 436L308 312Z" fill="#1b4ea8" stroke="#1b4ea8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M468 436L340 396L308 312Z" fill="#2f73d6" stroke="#2f73d6" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M468 436L390 490L340 396Z" fill="#163f8c" stroke="#163f8c" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M204 312L172 396L256 432Z" fill="#3a87ea" stroke="#3a87ea" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M204 312L308 312L256 432Z" fill="#74bffd" stroke="#74bffd" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M308 312L340 396L256 432Z" fill="#1d55b5" stroke="#1d55b5" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M256 232L234 266L256 296Z" fill="#ffd978" stroke="#ffd978" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M256 232L278 266L256 296Z" fill="#d99a2b" stroke="#d99a2b" stroke-width="1.5" stroke-linejoin="round"/>
+</g>
+<g transform="translate(280 88)"><clipPath id="level"><path d="M-20 -7H762V107H-20Z"/></clipPath><path clip-path="url(#level)" d="M-5 112L42 0L89 112M17 66L67 66M118 112L118 -12M188 112L188 -12M115 -12L191 112M217 112L264 0L311 112M239 66L289 66M340 0L408 0L340 100L408 100M442 -12L442 76L464 100L488 100L510 76L510 -12M544 112L544 0L588 0L606 16L606 40L588 56L544 56M578 56L614 112M640 -12L640 112M728 0L674 0L674 100L728 100M674 50L720 50" fill="none" stroke="#3b86dc" stroke-width="14" stroke-linejoin="miter" stroke-miterlimit="3"/></g>
+</svg>

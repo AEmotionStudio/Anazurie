@@ -446,7 +446,7 @@ def main() -> None:
 
     # -- the model -------------------------------------------------------------------
     doc: dict = {
-        "asset": {"version": "2.0", "generator": "3DStudio"},
+        "asset": {"version": "2.0", "generator": "Anazurie"},
         "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "name": "model"}],
         "bufferViews": [], "accessors": [],
     }

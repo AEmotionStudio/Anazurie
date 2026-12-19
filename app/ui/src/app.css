@@ -1,12 +1,13 @@
 :root {
   color-scheme: dark;
-  --bg: #15171a;
-  --panel: #1e2125;
-  --line: #30343a;
+  --bg: #10141c;
+  --panel: #181f2b;
+  --line: #2b3547;
   --text: #e8eaed;
-  --muted: #9aa1ab;
-  --accent: #7cc4ff;
-  --accent-soft: #1d3345;
+  --muted: #98a4b8;
+  --accent: #6bb5ff;
+  --accent-soft: #17335a;
+  --gold: #d99a2b;
   --radius: 10px;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 15px;
@@ -35,11 +36,11 @@ button {
   padding: 0.35rem 0.8rem;
   border: 1px solid var(--line);
   border-radius: 7px;
-  background: #272b30;
+  background: #222b3a;
   cursor: pointer;
 }
 button:hover:not(:disabled) {
-  border-color: #4a5058;
+  border-color: #465673;
 }
 button:disabled {
   opacity: 0.5;
@@ -72,7 +73,7 @@ select {
   padding: 0.3rem 0.5rem;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #15171a;
+  background: #10141c;
 }
 :focus-visible {
   outline: 2px solid var(--accent);

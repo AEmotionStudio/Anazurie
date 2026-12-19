@@ -151,7 +151,7 @@ def main() -> None:
     stage.progress("write", 0.95, "Writing prepared mesh")
     t = time.monotonic()
     material = trimesh.visual.material.PBRMaterial(
-        name="studio", baseColorFactor=[200, 200, 200, 255], metallicFactor=0.0, roughnessFactor=0.8
+        name="anazurie", baseColorFactor=[200, 200, 200, 255], metallicFactor=0.0, roughnessFactor=0.8
     )
     prepared = trimesh.Trimesh(
         vertices=vertices,

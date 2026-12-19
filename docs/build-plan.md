@@ -1,8 +1,10 @@
-# 3DStudio build plan
+# Anazurie build plan
+
+The project was called 3DStudio until 2026-12-19; the local folder and some paths below keep that name.
 
 ## Context
 
-3DStudio is a local, single-user tool that turns a photo into a textured 3D model using Direct3D-V3 (geometry) and UltraTex (texture) on an RTX 4070 with 12 GB VRAM and 32 GB RAM. The project folder holds only `docs/stack-decision-review.md`; nothing is built.
+Anazurie is a local, single-user tool that turns a photo into a textured 3D model using Direct3D-V3 (geometry) and UltraTex (texture) on an RTX 4070 with 12 GB VRAM and 32 GB RAM. The project folder holds only `docs/stack-decision-review.md`; nothing is built.
 
 Review of that doc, its sources, a walkthrough video and the community node repos changed the route:
 
@@ -20,14 +22,14 @@ Outcome wanted: a working photo → textured GLB pipeline first, proven on the c
 - **Contract:** each stage is `run.py --job <dir>`; it reads inputs from the job folder, writes outputs plus `result.json`, and prints JSON progress lines. Each stage has a `stage.toml` describing command, inputs, outputs and settings; the UI builds its forms from it.
 - **Mesh handoff:** GLB, Y-up, centred, normalised to a unit box. Front axis to be fixed in Phase 3 against what UltraTex expects.
 - **Same torch pin in both torch venvs** (Python 3.12, torch 2.14.1 + cu130) so uv stores it once on btrfs.
-- **Existing `~/ComfyUI` is never modified.** The texture stage only reads its `models/` folder (it already has `birefnet.safetensors`); new weights go in `3DStudio/models/`.
+- **Existing `~/ComfyUI` is never modified.** The texture stage only reads its `models/` folder (it already has `birefnet.safetensors`); new weights go in `Anazurie/models/`.
 - **App:** Rust (axum + tokio) server; TypeScript + Svelte + Vite + Three.js (WebGL) UI in a normal browser.
 - **First version scope:** one photo per model, batch of photos, optional user-supplied clay/normal image, optional own coarse mesh. No multi-view geometry.
 
 ## Folder layout
 
 ```
-3DStudio/
+Anazurie/
   docs/build-plan.md            # this plan, kept current
   docs/stack-decision-review.md # marked superseded, corrections noted
   stages/geometry/              # stage.toml, run.py, pyproject.toml, vendor/Direct3D-V3 (pinned), wheels/
@@ -52,7 +54,7 @@ Each phase ends at a gate. Phases 1–3 are the proof; no server or UI work star
 ### Phase 1 — Geometry stage
 - `scripts/setup-geometry.sh`: uv venv (Python 3.12, uv downloads it); torch 2.14.1 / torchvision 0.29.1 from the cu130 index; clone Direct3D-V3 at a recorded commit; `requirements.txt`; build flash-attn at commit `edb5c76e…` with `CXXFLAGS=-std=c++20`, `MAX_JOBS=2`; build `third_party/voxelization` and `fill_holes`; install VecShape pinned to a recorded commit. Save built wheels to `stages/geometry/wheels/`.
 - Build fallback order if nvcc 13.5 rejects GCC 16.2: (1) older GCC via `CC`/`CXX`/`CUDAHOSTCXX` — needs a system package, ask first; (2) build wheels in a CUDA 13.0 container — needs podman, ask first.
-- `HF_HOME=3DStudio/models/hf`. An HF token file already exists; DINOv3 is gated, so access must be approved on the owner's account before the first run.
+- `HF_HOME=Anazurie/models/hf`. An HF token file already exists; DINOv3 is gated, so access must be approved on the owner's account before the first run.
 - `run.py` wraps the official `infer.py`: `--image`, `--resolution`, `--max-tokens`, `--steps`, `--cfg`, `--seed`, `--no-enhance`, `--coarse-mesh`, `--target-faces`.
 - First run: resolution 1024 (cascade 512 → 1024), `--max-tokens 120000`, `--no-enhance`. Then repeat with enhance on, and with a hand-supplied clay image, to compare.
 - Record: peak VRAM and RAM per sub-step, time, face count, whether the GLB has UVs, mesh axes and scale.
@@ -65,7 +67,7 @@ Each phase ends at a gate. Phases 1–3 are the proof; no server or UI work star
 - Later addition (after Gate 3): bake a normal map from the raw mesh onto the reduced one.
 
 ### Phase 3 — Texture stage
-- `scripts/setup-texture.sh`: clone ComfyUI at the latest tag (≥ 0.46), uv venv with the same torch pin, core requirements only, no custom nodes. `extra_model_paths.yaml` points at `3DStudio/models/comfy` and, read-only, `~/ComfyUI/models`.
+- `scripts/setup-texture.sh`: clone ComfyUI at the latest tag (≥ 0.46), uv venv with the same torch pin, core requirements only, no custom nodes. `extra_model_paths.yaml` points at `Anazurie/models/comfy` and, read-only, `~/ComfyUI/models`.
 - Download the six missing UltraTex files (about 12.7 GB) from `Comfy-Org/UltraTex` into `models/comfy`.
 - Export the core UltraTex template to API-format JSON in `stages/texture/workflow/`; find how the Load 3D node stores the front camera so it can be set without the UI.
 - `run.py`: start ComfyUI on `127.0.0.1:8189`, wait for ready, submit the workflow with mesh, reference image and texture size, poll to completion, copy the GLB and PNG maps into the job folder, stop the process.

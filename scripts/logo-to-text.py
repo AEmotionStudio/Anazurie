@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the Æmotion Studio logo and the 3DStudio wordmark as terminal text.
+"""Draw the Æmotion Studio logo and the Anazurie wordmark as terminal text.
 
     python3 scripts/logo-to-text.py [logo.png] [width]
 
@@ -17,13 +17,13 @@ ROOT = Path(__file__).resolve().parent.parent
 # The wordmark, drawn by hand on an 8-pixel-high grid with strokes two pixels
 # thick, so the letters are as bold as the logo.
 GLYPHS = {
-    "3": ["####.", "#####", "...##", ".####", ".####", "...##", "#####", "####."],
-    "D": ["####.", "#####", "##.##", "##.##", "##.##", "##.##", "#####", "####."],
-    "S": [".####", "#####", "##...", "####.", ".####", "...##", "#####", "####."],
-    "T": ["######", "######", "..##..", "..##..", "..##..", "..##..", "..##..", "..##.."],
+    "A": [".###.", "#####", "##.##", "##.##", "#####", "#####", "##.##", "##.##"],
+    "N": ["##..##", "###.##", "###.##", "######", "######", "##.###", "##.###", "##..##"],
+    "Z": ["#####", "#####", "...##", "..###", ".###.", "###..", "#####", "#####"],
     "U": ["##.##", "##.##", "##.##", "##.##", "##.##", "##.##", "#####", ".###."],
+    "R": ["####.", "#####", "##.##", "#####", "####.", "#####", "##.##", "##.##"],
     "I": ["##"] * 8,
-    "O": [".###.", "#####", "##.##", "##.##", "##.##", "##.##", "#####", ".###."],
+    "E": ["#####", "#####", "##...", "####.", "####.", "##...", "#####", "#####"],
 }
 
 
@@ -59,9 +59,7 @@ def main() -> None:
     width = int(sys.argv[2]) if len(sys.argv) > 2 else 28
     print("\n".join(logo(path, width)))
     print()
-    print("\n".join(wordmark("3D")))
-    print()
-    print("\n".join(wordmark("STUDIO")))
+    print("\n".join(wordmark("ANAZURIE")))
 
 
 if __name__ == "__main__":

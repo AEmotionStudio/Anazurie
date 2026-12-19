@@ -837,7 +837,7 @@ def main() -> None:
     layout_path = stage.out_dir / "uv_layout.png"
     layout_picture(uv, faces, island).save(layout_path)
     material = trimesh.visual.material.PBRMaterial(
-        name="studio", baseColorTexture=checker(), baseColorFactor=[255, 255, 255, 255], metallicFactor=0.0, roughnessFactor=0.8
+        name="anazurie", baseColorTexture=checker(), baseColorFactor=[255, 255, 255, 255], metallicFactor=0.0, roughnessFactor=0.8
     )
     out = trimesh.Trimesh(
         vertices=s.v[vertex], faces=faces, vertex_normals=smooth_normals(s)[vertex],

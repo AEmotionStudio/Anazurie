@@ -94,7 +94,7 @@ pub fn refusal(headers: &HeaderMap, port: u16, token: &str) -> Option<(StatusCod
         .and_then(|v| v.strip_prefix("Bearer "));
     let presented = bearer.or_else(|| cookie_value(headers, COOKIE)).unwrap_or("");
     if !constant_time_eq(presented.as_bytes(), token.as_bytes()) {
-        return Some((StatusCode::UNAUTHORIZED, "Open the link printed in the terminal where the studio was started."));
+        return Some((StatusCode::UNAUTHORIZED, "Open the link printed in the terminal where Anazurie was started."));
     }
     None
 }
@@ -436,7 +436,7 @@ async fn static_file(State(app): Shared, request: Request) -> Response {
         Ok(response) => response,
         Err(_) if path == "index.html" => (
             StatusCode::OK,
-            "3DStudio server is running, but the UI has not been built yet (app/ui/dist is missing).",
+            "Anazurie server is running, but the UI has not been built yet (app/ui/dist is missing).",
         )
             .into_response(),
         Err(e) => e.into_response(),

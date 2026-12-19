@@ -241,7 +241,7 @@ impl Hub {
         let presets = manifest::load_presets(&root, &manifests)?;
         let jobs_dir = root.join("jobs");
         std::fs::create_dir_all(&jobs_dir).map_err(|e| format!("{}: {e}", jobs_dir.display()))?;
-        // One 3DStudio at a time: a second one would run its own queue and
+        // One Anazurie at a time: a second one would run its own queue and
         // fight the first for the graphics card.
         let lock_path = jobs_dir.join(".lock");
         let lock = std::fs::OpenOptions::new()
@@ -251,7 +251,7 @@ impl Hub {
             .open(&lock_path)
             .map_err(|e| format!("{}: {e}", lock_path.display()))?;
         if lock.try_lock().is_err() {
-            return Err("3DStudio is already running here (the page's server, or another command). \
+            return Err("Anazurie is already running here (the page's server, or another command). \
                         Use the page, or stop the other one first."
                 .into());
         }

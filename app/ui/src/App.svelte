@@ -18,6 +18,7 @@
     type Params,
     type Preset,
   } from "./lib/api";
+  import logo from "./lib/logo.svg";
   import JobCard from "./lib/JobCard.svelte";
   import Settings from "./lib/Settings.svelte";
   import Viewer, { type Light, type Mode } from "./lib/Viewer.svelte";
@@ -284,7 +285,7 @@
 
 <div class="layout">
   <section class="left">
-    <h1>3DStudio</h1>
+    <h1><img src={logo} alt="" />Anazurie</h1>
 
     {#if canDescribe}
       <div class="group source" role="group" aria-label="Start from">
@@ -593,8 +594,15 @@
     overflow-y: auto;
   }
   h1 {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
     margin: 0 0 0.75rem;
     font-size: 1.25rem;
+  }
+  h1 img {
+    width: 2rem;
+    height: 2rem;
   }
   h2 {
     margin: 0 0 0.6rem;

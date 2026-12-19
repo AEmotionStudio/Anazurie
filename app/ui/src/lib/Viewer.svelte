@@ -366,7 +366,7 @@
     height: 100%;
     min-height: 320px;
     border-radius: var(--radius);
-    background: radial-gradient(circle at 50% 35%, #3a3f47, #1b1d21 75%);
+    background: radial-gradient(circle at 50% 35%, #33405a, #141a25 75%);
     overflow: hidden;
   }
   .viewer :global(canvas) {

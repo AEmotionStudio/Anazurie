@@ -20,6 +20,8 @@ export interface Manifest {
   order: number;
   settings: Setting[];
   outputs: { key: string; file: string; description?: string }[];
+  /** `setting=value` choices that cannot be used on this computer (no model for them), and why. */
+  unavailable?: Record<string, string>;
   /** Present when the stage can stop halfway for the user to check its result. */
   pause?: { setting?: string; label?: string; message?: string; accept?: string; retry?: string };
 }

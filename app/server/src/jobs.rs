@@ -16,7 +16,9 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{Notify, broadcast};
 
+use crate::console::runs_in;
 use crate::manifest::{self, Manifest};
+use crate::models::{self, Model, Shelf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -102,6 +104,7 @@ struct Inner {
 pub struct Hub {
     pub root: PathBuf,
     pub manifests: Vec<Manifest>,
+    pub models: Vec<Model>,
     pub presets: Vec<manifest::Preset>,
     /// Held for as long as this process lives, so two never run jobs at once.
     _lock: std::fs::File,
@@ -238,6 +241,7 @@ impl Upload {
 impl Hub {
     pub fn open(root: PathBuf) -> Result<Arc<Hub>, String> {
         let manifests = manifest::load_all(&root)?;
+        let models = models::load(&root)?;
         let presets = manifest::load_presets(&root, &manifests)?;
         let jobs_dir = root.join("jobs");
         std::fs::create_dir_all(&jobs_dir).map_err(|e| format!("{}: {e}", jobs_dir.display()))?;
@@ -279,6 +283,7 @@ impl Hub {
         let hub = Hub {
             root,
             manifests,
+            models,
             presets,
             _lock: lock,
             inner: Mutex::new(Inner { jobs, queue: VecDeque::new(), running: None }),
@@ -456,6 +461,14 @@ impl Hub {
             None => 0,
             Some(name) => self.manifests.iter().position(|m| m.name == name).ok_or_else(|| format!("unknown stage {name:?}"))?,
         };
+        // Said now rather than minutes into the job.
+        if let Some(job) = self.get(id) {
+            let shelf = Shelf::open(&self.root, &self.models);
+            for m in self.manifests[start..].iter().filter(|m| runs_in(&job, m)) {
+                let given = job.params.get(&m.name).and_then(Value::as_object).cloned().unwrap_or_default();
+                shelf.resolve(m, &given)?;
+            }
+        }
         let mut resume = resume;
         // A pause that comes after a finished stage: that stage stays as it is.
         let mut kept: Option<String> = None;
@@ -733,6 +746,14 @@ impl Hub {
         if let (Some((key, value)), Some(obj)) = (&step.force, params.as_object_mut()) {
             obj.insert(key.clone(), value.clone());
         }
+        // "auto" becomes the model that will be used, so the stage's params.json says which one it was.
+        if self.get(id).is_some_and(|j| runs_in(&j, m))
+            && let Some(given) = params.as_object() {
+                match Shelf::open(&self.root, &self.models).resolve(m, given) {
+                    Ok(resolved) => params = Value::Object(resolved),
+                    Err(why) => return fail(self, why),
+                }
+            }
         let finished = if step.pause { Status::Review } else { Status::Done };
         let prepared = async {
             tokio::fs::create_dir_all(&out_dir).await?;

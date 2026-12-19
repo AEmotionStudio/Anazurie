@@ -24,6 +24,7 @@ IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 OWN_TRANSPARENCY_SHARE = 0.01
 
 os.environ.setdefault("HF_HUB_CACHE", str(ROOT / "models" / "hf" / "hub"))
+os.environ.setdefault("HF_HUB_OFFLINE", "1")  # nothing is downloaded during a job
 
 sys.path.insert(0, str(STAGE_DIR.parent))
 from stagelib import Stage  # noqa: E402

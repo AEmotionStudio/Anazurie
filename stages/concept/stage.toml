@@ -14,7 +14,7 @@ key = "enabled"
 type = "bool"
 default = false
 label = "Draw the picture from a description"
-help = "Switched on for you when a job starts from a description instead of a photo. Uses the Qwen-Image 2.1 files in your ComfyUI models folder (non-commercial licence)."
+help = "Switched on for you when a job starts from a description instead of a photo."
 
 [[settings]]
 key = "prompt"
@@ -22,6 +22,18 @@ type = "string"
 default = ""
 label = "Description"
 help = "What to make, in a sentence or two. Set for you when a job is started from a description."
+
+[[settings]]
+key = "model"
+type = "string"
+default = "auto"
+choices = ["auto", "qwen-image", "moss-image", "flux-klein-4b"]
+label = "Drawing model"
+help = """
+auto: the first of these that you have set up.
+qwen-image: Qwen-Image 2.1. Not for commercial use.
+moss-image: MOSS-Image. Free to use commercially, with rich detail.
+flux-klein-4b: FLUX.2 klein 4B. Free to use commercially, the fastest, with simpler designs."""
 
 [[settings]]
 key = "framing"
@@ -67,10 +79,18 @@ retry = "Try another picture"
 
 # What has to be on disk for this stage to run; the start-up screen checks it.
 [[requires]]
-name = "Qwen-Image 2.1"
-files = [
-  "comfy:diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors | comfy:diffusion_models/qwen_image_2.1_int8_convrot.safetensors + comfy:loras/qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors",
-  "comfy:text_encoders/qwen3vl_8b_int8_convrot.safetensors",
-  "comfy:vae/qwen_image_2.1_vae_bf16.safetensors",
-]
-setup = "Comfy-Org/Qwen-Image-2.1 on Hugging Face, into a ComfyUI models folder"
+name = "ComfyUI (private copy)"
+files = ["stages/texture/ComfyUI/main.py", "stages/texture/extra_model_paths.yaml"]
+setup = "scripts/setup-texture.sh"
+
+[[requires]]
+model = "qwen-image"
+when = "model=qwen-image"
+
+[[requires]]
+model = "moss-image"
+when = "model=moss-image"
+
+[[requires]]
+model = "flux-klein-4b"
+when = "model=flux-klein-4b"

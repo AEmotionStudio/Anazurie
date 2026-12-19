@@ -39,6 +39,4 @@ accept = "Looks right, continue"
 
 # What has to be on disk for this stage to run; the start-up screen checks it.
 [[requires]]
-name = "BiRefNet"
-files = ["hf:ZhengPeng7/BiRefNet"]
-setup = "downloaded by the first job"
+model = "birefnet"

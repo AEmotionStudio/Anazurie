@@ -5,6 +5,7 @@ mod http;
 mod jobs;
 mod logo;
 mod manifest;
+mod models;
 mod sysinfo;
 mod term;
 
@@ -38,6 +39,11 @@ enum Cmd {
     Stages,
     /// List the presets and what each one changes.
     Presets,
+    /// Choose which models to use, accept their licences and download them.
+    Models {
+        #[command(subcommand)]
+        action: Option<ModelsCmd>,
+    },
     /// Turn one photo, or a description, into a textured model and wait for it.
     #[command(group(clap::ArgGroup::new("source").required(true).args(["image", "prompt"])))]
     Run {
@@ -107,6 +113,17 @@ enum Cmd {
     Serve {
         #[arg(long, default_value_t = 7860)]
         port: u16,
+    },
+}
+
+#[derive(Subcommand)]
+enum ModelsCmd {
+    /// List every model with its licence and size.
+    List,
+    /// Add models by id, for example `studio models add hi3d`.
+    Add {
+        #[arg(required = true)]
+        ids: Vec<String>,
     },
 }
 
@@ -286,14 +303,16 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
     if matches!(cli.command, Cmd::Stages | Cmd::Presets) {
         let manifests = manifest::load_all(&root)?;
         if matches!(cli.command, Cmd::Stages) {
+            let list = models::load(&root)?;
+            let shelf = models::Shelf::open(&root, &list);
             for m in &manifests {
-                let found = m.check_installed(&root);
+                let found = m.check_installed(&shelf);
                 let ready = m.program().exists() && found.iter().all(|f| f.ok() || !f.by_default);
                 let mark = if ready { term::green("✓") } else { term::red("✗ not set up") };
                 println!("{} {} {}\n  {}", term::accent(&m.name), term::bold(&format!("— {}", m.title)), mark, term::dim(&m.description));
                 for f in &found {
                     let when = f.when.as_deref().map(|w| term::dim(&format!(" (when {w})"))).unwrap_or_default();
-                    let state = if f.ok() { term::green("installed") } else { term::yellow(&format!("missing → {}", f.setup.as_deref().unwrap_or("?"))) };
+                    let state = if f.ok() { term::green("installed") } else { term::yellow(&format!("{} → {}", f.problem.as_deref().unwrap_or("missing"), f.setup.as_deref().unwrap_or("?"))) };
                     println!("    {} {}{when}: {state}", term::magenta("model"), f.name);
                 }
                 for s in &m.settings {
@@ -319,9 +338,22 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
         }
         return Ok(ExitCode::SUCCESS);
     }
+    if let Cmd::Models { action } = &cli.command {
+        let list = models::load(&root)?;
+        match action {
+            Some(ModelsCmd::List) => models::print_list(&root, &list)?,
+            _ if !models::can_ask() => return Err("the licences have to be accepted by a person; run this in a terminal".into()),
+            Some(ModelsCmd::Add { ids }) => models::add(&root, &list, ids)?,
+            None => models::choose(&root, &list)?,
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    if matches!(cli.command, Cmd::Serve { .. }) && models::can_ask() && models::Accepted::read(&root)?.is_none() {
+        models::choose(&root, &models::load(&root)?)?;
+    }
     let hub = Hub::open(root)?;
     match cli.command {
-        Cmd::Stages | Cmd::Presets => Ok(ExitCode::SUCCESS),
+        Cmd::Stages | Cmd::Presets | Cmd::Models { .. } => Ok(ExitCode::SUCCESS),
         Cmd::Slim { job } => {
             let ids = match job {
                 Some(id) => vec![id],

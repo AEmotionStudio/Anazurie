@@ -337,8 +337,7 @@ def main() -> None:
         return
     checkpoint = CHECKPOINTS[params["weights"]]
     if not (NODES / "ComfyUI-SkinTokens" / "nodes_skintokens.py").is_file() or not (COMFY_MODELS / "checkpoints" / checkpoint).exists():
-        flag = " --int8" if params["weights"] == "int8" else ""
-        raise SystemExit(f"rig: SkinTokens is not set up; run scripts/setup-rig.sh{flag}")
+        raise SystemExit("rig: SkinTokens is not set up; run `scripts/studio.sh models`")
     stage.require_free_gpu("rig", 3000)
 
     started = time.monotonic()

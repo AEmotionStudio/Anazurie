@@ -1,8 +1,8 @@
-"""Concept stage: a description -> a picture (Qwen-Image 2.1 on the project's ComfyUI).
+"""Concept stage: a description -> a picture (Qwen-Image 2.1, MOSS-Image or FLUX.2 klein 4B on the project's ComfyUI).
 
 TRELLIS.2, the rough-shape model, takes only an image. A job started from words
-gets its image here, and every later stage treats it like a photo. The graph is
-the enhance stage's Qwen-Image 2.1 Turbo graph with no reference image: the
+gets its image here, and every later stage treats it like a photo. Qwen-Image's
+graph is the enhance stage's Qwen-Image 2.1 Turbo graph with no reference image: the
 text encoder then hands back an empty latent of the size asked for.
 
 Uses the texture stage's ComfyUI and Python environment (.venv is a link to it).
@@ -18,6 +18,7 @@ from pathlib import Path
 STAGE_DIR = Path(__file__).resolve().parent
 
 sys.path.insert(0, str(STAGE_DIR.parent))
+import drawlib  # noqa: E402
 from comfylib import Comfy, find_model, need_model, newest  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
@@ -34,14 +35,14 @@ FRAMING = ("Shown as one whole object, centred and fully in frame, seen from the
            "background, in soft even light with no cast shadows. No text, no other objects.")
 
 LABELS = {
-    "unet": "Loading Qwen-Image",
+    "unet": "Loading the drawing model",
     "clip": "Loading the text encoder",
     "encode": "Reading the description",
     "sample": "Drawing the picture",
     "decode": "Decoding the picture",
     "save": "Saving the picture",
 }
-WEIGHTS = {"UNETLoader": 4.0, "CLIPLoader": 4.0, "TextEncodeQwenImage21": 3.0, "VAEDecode": 1.0}
+WEIGHTS = {"UNETLoader": 4.0, "CLIPLoader": 4.0, "TextEncodeQwenImage21": 3.0, "CLIPTextEncode": 2.0, "VAEDecode": 1.0}
 
 
 def full_prompt(p: dict) -> str:
@@ -93,14 +94,23 @@ def main() -> None:
     from PIL import Image
 
     prompt = full_prompt(p)
-    models = {"clip": need_model("concept", "text_encoders", TEXT_ENCODER, SOURCE),
-              "vae": need_model("concept", "vae", VAE, SOURCE)}
-    turbo = find_model("diffusion_models", TURBO_UNET)
-    if turbo:
-        models["unet"] = turbo
+    choice = stage.model_choice("model")
+    if choice == "moss-image":
+        models = drawlib.moss_models("concept")
+        workflow = drawlib.moss_workflow(models, prompt, int(p["seed"]), int(p["resolution"]), "concept")
+    elif choice == "flux-klein-4b":
+        models = drawlib.klein_models("concept")
+        workflow = drawlib.klein_workflow(models, prompt, int(p["seed"]), int(p["resolution"]), "concept")
     else:
-        models["unet"] = need_model("concept", "diffusion_models", BASE_UNET, SOURCE)
-        models["lora"] = need_model("concept", "loras", TURBO_LORA, SOURCE)
+        models = {"clip": need_model("concept", "text_encoders", TEXT_ENCODER, SOURCE),
+                  "vae": need_model("concept", "vae", VAE, SOURCE)}
+        turbo = find_model("diffusion_models", TURBO_UNET)
+        if turbo:
+            models["unet"] = turbo
+        else:
+            models["unet"] = need_model("concept", "diffusion_models", BASE_UNET, SOURCE)
+            models["lora"] = need_model("concept", "loras", TURBO_LORA, SOURCE)
+        workflow = build_workflow(p, prompt, models)
     stage.log(f"models: {models}")
     stage.log(f"prompt: {prompt}")
     stage.require_free_gpu("start")
@@ -111,7 +121,6 @@ def main() -> None:
     comfy = Comfy(stage, work, stage.out_dir / "comfy.log")
     try:
         comfy.wait_ready()
-        workflow = build_workflow(p, prompt, models)
         (stage.out_dir / "workflow.json").write_text(json.dumps(workflow, indent=2))
         stage.progress("queue", 0.03, "Submitting workflow")
         comfy.run(workflow, LABELS, WEIGHTS, int(p["timeout_minutes"]), expected_seconds=60.0)
@@ -128,7 +137,7 @@ def main() -> None:
     finally:
         comfy.stop()
     shutil.rmtree(work, ignore_errors=True)
-    stage.finish({"image": stage.relative(out_path)}, {"prompt": prompt, "seed": int(p["seed"]), "models": models})
+    stage.finish({"image": stage.relative(out_path)}, {"prompt": prompt, "seed": int(p["seed"]), "model": choice, "models": models})
 
 
 if __name__ == "__main__":

@@ -26,6 +26,7 @@ use tokio_util::io::ReaderStream;
 
 use crate::jobs::{self, Hub, Job, Upload};
 use crate::manifest::is_safe_relative;
+use crate::models::Shelf;
 
 pub struct App {
     pub hub: Arc<Hub>,
@@ -138,7 +139,13 @@ fn not_found() -> ApiError {
 }
 
 async fn stages(State(app): Shared) -> Json<Value> {
-    Json(json!(app.hub.manifests))
+    // With each stage, the choices that cannot be used on this computer right now, and why.
+    let shelf = Shelf::open(&app.hub.root, &app.hub.models);
+    Json(app.hub.manifests.iter().map(|m| {
+        let mut v = json!(m);
+        v["unavailable"] = json!(shelf.unavailable(m));
+        v
+    }).collect())
 }
 
 async fn presets(State(app): Shared) -> Json<Value> {

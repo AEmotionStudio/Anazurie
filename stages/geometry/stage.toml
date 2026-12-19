@@ -47,7 +47,7 @@ label = "Rough-shape model"
 help = """
 Makes the overall form that the detail pass builds on.
 trellis2: TRELLIS.2, best for most things. Works from your one picture and guesses the sides and back. The model may not face the same way as in the picture. About a minute.
-pixal3d: Pixal3D, worth trying on a character when TRELLIS.2 gets the sides or back wrong. Works from four views, so Turnaround is switched on for you. About two and a half minutes with the drawing. Needs scripts/setup-pixal3d.sh run once.
+pixal3d: Pixal3D, worth trying on a character when TRELLIS.2 gets the sides or back wrong. Works from four views, so Turnaround is switched on for you. About two and a half minutes with the drawing. Needs to be among your models (scripts/studio.sh models).
 vecshape: VecShape, an older choice that also works with the cut-out stage off. About two minutes."""
 
 [[settings]]
@@ -59,7 +59,7 @@ label = "Detail model"
 help = """
 Adds the fine surface to the rough shape.
 direct3d-v3: Direct3D-V3, the usual choice.
-hi3d: Hi3D, a second opinion when you do not like the first result. It has not been tested together with Enhance. About two minutes at 1024. Needs scripts/setup-hi3d.sh run once."""
+hi3d: Hi3D, a second opinion when you do not like the first result. It has not been tested together with Enhance. About two minutes at 1024. Needs to be among your models (scripts/studio.sh models)."""
 
 [[settings]]
 key = "enhance"
@@ -170,52 +170,33 @@ retry = "Try another shape"
 
 # What has to be on disk for this stage to run; the start-up screen checks it.
 [[requires]]
-name = "TRELLIS.2"
+name = "ComfyUI (private copy)"
+files = ["stages/texture/ComfyUI/main.py", "stages/texture/extra_model_paths.yaml"]
+setup = "scripts/setup-texture.sh"
+
+[[requires]]
+model = "trellis2"
 when = "rough_model=trellis2"
-files = [
-  "stages/texture/ComfyUI/main.py",
-  "models/comfy/diffusion_models/trellis_2_int8_convrot.safetensors",
-  "models/comfy/vae/trellis_2_shape_vae_bf16.safetensors",
-  "models/comfy/clip_vision/dino_v3_vit_l.safetensors",
-]
-setup = "scripts/setup-trellis.sh"
+unless = "coarse_mesh"
 
 [[requires]]
-name = "Pixal3D multi-view"
+model = "pixal3d"
 when = "rough_model=pixal3d"
-files = [
-  "stages/texture/ComfyUI/main.py",
-  "models/comfy/diffusion_models/pixal3d_multiview_int8_convrot.safetensors",
-  "models/comfy/vae/trellis_2_shape_vae_bf16.safetensors",
-  "models/comfy/clip_vision/dino_v3_L_naf_fp32.safetensors",
-]
-setup = "scripts/setup-pixal3d.sh"
+unless = "coarse_mesh"
 
 [[requires]]
-name = "VecShape"
+model = "vecshape"
 when = "rough_model=vecshape"
-files = ["hf:wushuang98/VecShape"]
-setup = "downloaded by the first job that uses it"
+unless = "coarse_mesh"
 
 [[requires]]
-name = "Direct3D-V3"
+model = "direct3d-v3"
 when = "detail_model=direct3d-v3"
-files = ["hf:wushuang98/Direct3D-V3-1.1"]
-setup = "downloaded by the first job"
 
 [[requires]]
-name = "DINOv3 (local copy)"
-when = "detail_model=direct3d-v3"
-files = ["models/dinov3-vith16plus/config.json"]
-setup = "scripts/convert-dinov3.py"
+model = "direct3d-v3-1536"
+when = "detail_model=direct3d-v3 + resolution=1536"
 
 [[requires]]
-name = "Hi3D v1.0"
+model = "hi3d"
 when = "detail_model=hi3d"
-files = [
-  "stages/texture/ComfyUI/main.py",
-  "models/comfy/checkpoints/hi3d_v1_int8.safetensors",
-  "models/comfy/clip_vision/dinov2-large.safetensors",
-  "models/comfy/clip_vision/clip-vit-large-patch14.safetensors",
-]
-setup = "scripts/setup-hi3d.sh"

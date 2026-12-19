@@ -20,7 +20,7 @@ Researched 2026-12-14. A reference list of models and tools for extending Anazur
 
 **Caveats that apply to the whole document**
 
-- Nothing here was run on this machine. Every memory, speed and size figure is a claim from a paper, README or community port.
+- Except where an entry says it is in Anazurie or was tested, nothing here was run on this machine, and memory, speed and size figures are claims from a paper, README or community port.
 - The target machine is Linux, RTX 4070 12 GB, 32 GB RAM. "Fits 12 GB" means a source claims it; none was measured on a 4070.
 - This is not legal advice.
 - Anything we train, fine-tune or quantise ourselves and then host inherits its base model's terms. That affects what we can distribute, so it is noted per entry where relevant.
@@ -59,14 +59,19 @@ Takeaways for us: the head-as-its-own-part trick is cheap and effective; UVs and
 
 ## 3. Concept and turnaround images
 
-**Best pick:** Qwen-Image 2.1 for concepts, Qwen-Image-Edit-2511 for turnarounds. **Best open pick:** Qwen-Image-Edit-2511 + FLUX.2 klein 4B.
+**Best pick:** Qwen-Image 2.1 for concepts and turnarounds (in use); Qwen-Image-Edit-2511 untried here. **Best open pick (tested 2026-12-19, in use):** MOSS-Image for concepts, FLUX.2 klein 4B for turnarounds and clay references.
+
+Ideogram 4.5 is offered only as an online service, so a local pipeline cannot use it. Its open-weight relative is Ideogram 4.6-dev, below. Measurements are in [build-plan.md](build-plan.md), "Model chooser and commercial models".
 
 | Model | What it does | Code / weights | Class | Size and memory | Notes |
 |---|---|---|---|---|---|
 | [Qwen-Image 2.1](https://huggingface.co/Qwen/Qwen-Image-2.1) | Text/image → image, native RGBA, up to 10 references | Qwen Research License | NC (V, tag) | 7B | Already used by our enhance stage |
 | [Qwen-Image-Edit-2511](https://huggingface.co/Qwen/Qwen-Image-Edit-2511) | Editing, novel views, character consistency | Apache-2.0 | Open (V) | 20B; needs fp8/GGUF and offload on 12 GB | Best open editor; T-pose/A-pose conversion |
 | [FLUX.2 klein 9B / base 9B](https://huggingface.co/black-forest-labs/FLUX.2-klein-base-9B) | Image generation; UltraTex backbone | FLUX Non-Commercial | NC (V) | 9B, ~29 GB native; Q4 GGUF used in the video | Commercial use needs a paid BFL licence |
-| [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) | Smaller sibling | Apache-2.0 | Open (V) | 4B, ~13 GB native; fp8 fits 12 GB | UltraTex LoRAs are 9B-only today |
+| [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) | Smaller sibling | Apache-2.0 | Open (V) | 4B; fp8 4.1 GB plus a 3.8 GB text encoder | **In Anazurie.** Turnarounds are good one view at a time (about 6 s each); a four-view sheet mixes up the order. Clay references good, normal maps wrong. UltraTex LoRAs are 9B-only today |
+| [MOSS-Image](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT) | Text → image; editing through an add-on | Apache-2.0 | Open (V) | int8 5.4 GB; 20–32 s a picture on the 4070 | **In Anazurie** for pictures from text, where it matched or beat Qwen-Image 2.1 on our prompts. Its editing add-on was poor: two-faced side views, changed poses, invented ornaments |
+| Ideogram 4.6-dev | Text → image and editing | Non-commercial; behind a Hugging Face login | NC (S) | int8 9.6 GB | Not tested: the licence has to be accepted by whoever uses it |
+| Krea 2 | Text → image | not read | Unstated | 7.7–13.5 GB | Not tested |
 | [Z-Image / Turbo](https://github.com/Tongyi-MAI/Z-Image) | Text → image | Apache-2.0 | Open (V) | 6B | Edit variant not released yet |
 | [fal Multiple-Angles LoRA](https://huggingface.co/fal/Qwen-Image-Edit-2511-Multiple-Angles-LoRA) | Camera orbit views from one image | Apache-2.0 | Open (S) | LoRA | The turnaround method used in the video |
 | [Turnaround-sheet LoRA](https://huggingface.co/tarn59/character_turnaround_sheet_qwen_edit_2511) | Character sheet in one image | not checked | Unstated | LoRA | Author reports characters about 20 % too narrow |
@@ -125,7 +130,9 @@ Not checked: SAMPart3D, BANG, AutoPartGen, Make-A-Character, DrawingSpinUp. StdG
 
 ## 6. Texturing and materials
 
-**Decision (2026-12-14): UltraTex is the texturing model for this pipeline.** It looks better than TRELLIS.2's own PBR, which is listed below for reference only and is not a fallback we plan around. The open alternate, if ever wanted, is UltraTex itself with LoRAs retrained on klein 4B (own project).
+**Decision (2026-12-14): UltraTex is the texturing model for this pipeline.** It looks better than TRELLIS.2's own PBR.
+
+**Addition (2026-12-19): TRELLIS.2's texture model is the choice for commercial work**, because UltraTex needs FLUX.2 klein 9B, which is non-commercial. Compared on the same characters, TRELLIS.2 lines up with the mesh from every side but is clearly softer than UltraTex (faces, ornaments, sides and back) and makes mistakes: on one test it painted an eye on the back of the head. A sharp texture with an open licence would take UltraTex LoRAs retrained on klein 4B, which is a project of its own.
 
 For the low-poly character, UltraTex paints the 300k mesh as today and the result is baked down to the game mesh (section 10), as the video did.
 
@@ -417,9 +424,9 @@ No controlled quality-loss measurements were found for any of these.
 
 | Stage | Best pick | Best open pick | Own work needed |
 |---|---|---|---|
-| Concept / turnaround | Qwen-Image 2.1 + Edit-2511 | Edit-2511 + klein 4B | A-pose step; turnaround views into texture. Turnaround now runs on Qwen-Image 2.1 (no download); Edit-2511 untried here (about 20 GB more disk) |
+| Concept / turnaround | Qwen-Image 2.1 + Edit-2511 | MOSS-Image + klein 4B (in use) | A-pose step; turnaround views into texture. Turnaround now runs on Qwen-Image 2.1 (no download); Edit-2511 untried here (about 20 GB more disk) |
 | Geometry | TRELLIS.2 → Direct3D-V3 (current) | same | Pixal3D multi-view added (option); better turnaround views; separate-head/part stage |
-| Texture | UltraTex on klein 9B (current; decided) | UltraTex on klein 4B, if we retrain the LoRAs | Delight / material pass (Marigold IID) |
+| Texture | UltraTex on klein 9B (current; decided) | TRELLIS.2 texture (in use, softer); UltraTex on klein 4B, if we retrain the LoRAs | Delight / material pass (Marigold IID) |
 | Retopology | LATO.2 (best in the video's shape and bend tests) | same; AutoRemesher, QuadWild-BiMDF, QuadriFlow as alternates to test | Repair pass; our own bend test; joint loops |
 | UVs | Own chart script + xatlas, no Blender | same | Seam generator / chart script |
 | Low-poly bake | Own ray-cast baker in `stages/bake`, no Blender | same | Ray caster; colour, metallic, roughness, AO maps; cage measurement |

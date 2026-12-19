@@ -24,7 +24,7 @@ key = "enabled"
 type = "bool"
 default = false
 label = "Animate the model"
-help = "Needs a rigged model, so switch on the low-poly mesh and the rig as well. Skipped by itself when there is no rig, or when the model does not have two legs. Needs scripts/setup-animate.sh run once (15 GB)."
+help = "Needs a rigged model, so switch on the low-poly mesh and the rig as well. Skipped by itself when there is no rig, or when the model does not have two legs. Needs HY-Motion among your models (15 GB)."
 
 [[settings]]
 key = "clips"
@@ -99,12 +99,9 @@ help = "Keeps the motion from the last run and only fits it to the model again. 
 
 # What has to be on disk for this stage to run; the start-up screen checks it.
 [[requires]]
-name = "HY-Motion 1.0"
-files = [
-  "stages/texture/ComfyUI/main.py",
-  "stages/animate/vendor/comfy_nodes/ComfyUI-HyMotion/nodes_modular.py",
-  "stages/animate/vendor/comfy_models/hymotion/HY-Motion-1.0/latest.ckpt",
-  "stages/animate/vendor/comfy_models/text_encoders/clip-vit-large-patch14.safetensors",
-  "stages/animate/vendor/comfy_models/text_encoders/Qwen3-8B_fp8.safetensors",
-]
-setup = "scripts/setup-animate.sh"
+name = "ComfyUI (private copy)"
+files = ["stages/texture/ComfyUI/main.py", "stages/texture/extra_model_paths.yaml"]
+setup = "scripts/setup-texture.sh"
+
+[[requires]]
+model = "hy-motion"

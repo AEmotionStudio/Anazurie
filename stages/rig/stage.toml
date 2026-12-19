@@ -29,7 +29,7 @@ key = "enabled"
 type = "bool"
 default = false
 label = "Rig the model"
-help = "Needs a low-poly mesh, so switch that on as well; without one this stage is skipped. Needs scripts/setup-rig.sh run once."
+help = "Needs a low-poly mesh, so switch that on as well; without one this stage is skipped. Needs SkinTokens among your models."
 
 [[settings]]
 key = "tries"
@@ -91,25 +91,18 @@ label = "Rigging model size"
 help = """
 Which version of the rigging model to use.
 full: 1.0 GB.
-int8: smaller, 0.7 GB; fetch it with scripts/setup-rig.sh --int8."""
+int8: smaller, 0.7 GB; a separate download."""
 
 # What has to be on disk for this stage to run; the start-up screen checks it.
 [[requires]]
-name = "SkinTokens"
-when = "weights=full"
-files = [
-  "stages/texture/ComfyUI/main.py",
-  "stages/rig/vendor/comfy_nodes/ComfyUI-SkinTokens/nodes_skintokens.py",
-  "models/comfy/checkpoints/skintokens_bf16.safetensors",
-]
-setup = "scripts/setup-rig.sh"
+name = "ComfyUI (private copy)"
+files = ["stages/texture/ComfyUI/main.py", "stages/texture/extra_model_paths.yaml"]
+setup = "scripts/setup-texture.sh"
 
 [[requires]]
-name = "SkinTokens INT8"
+model = "skintokens"
+when = "weights=full"
+
+[[requires]]
+model = "skintokens-int8"
 when = "weights=int8"
-files = [
-  "stages/texture/ComfyUI/main.py",
-  "stages/rig/vendor/comfy_nodes/ComfyUI-SkinTokens/nodes_skintokens.py",
-  "models/comfy/checkpoints/skintokens_int8_convrot.safetensors",
-]
-setup = "scripts/setup-rig.sh --int8"

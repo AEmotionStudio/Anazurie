@@ -73,6 +73,13 @@ class Stage:
             resolved[key] = value
         return resolved
 
+    def model_choice(self, key: str) -> str:
+        """The model a setting names. The server replaces "auto" before it starts a stage; by hand it has to be named."""
+        if self.params[key] == "auto":
+            choices = next(s["choices"] for s in self.manifest["settings"] if s["key"] == key)
+            raise SystemExit(f"{self.name}: started by hand, the setting {key} must name a model: {', '.join(choices[1:])}")
+        return self.params[key]
+
     # -- reporting ---------------------------------------------------------
 
     def emit(self, event: str, **fields: Any) -> None:

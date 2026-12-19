@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use crate::jobs::{Hub, Job, Status};
 use crate::manifest::Manifest;
+use crate::models::{Model, Shelf};
 use crate::sysinfo::{self, Gpu, Memory};
 use crate::{logo, term};
 
@@ -142,12 +143,13 @@ fn knobs() -> Vec<String> {
 }
 
 /// One row per stage: is its environment there, and its models.
-fn stage_rows(root: &Path, manifests: &[Manifest], warnings: &mut Vec<String>) -> Vec<String> {
+fn stage_rows(root: &Path, manifests: &[Manifest], models: &[Model], warnings: &mut Vec<String>) -> Vec<String> {
     let mut out = Vec::new();
     let mut missing_default = Vec::new();
+    let shelf = Shelf::open(root, models);
     for m in manifests {
         let env_ok = m.program().exists();
-        let found = m.check_installed(root);
+        let found = m.check_installed(&shelf);
         let needed_missing = found.iter().any(|f| f.when_on && !f.ok());
         let symbol = if !env_ok || needed_missing {
             if m.on_by_default() { term::red("✗") } else { term::yellow("✗") }
@@ -169,7 +171,11 @@ fn stage_rows(root: &Path, manifests: &[Manifest], warnings: &mut Vec<String>) -
                 parts.push(if option { term::dim(&name) } else { name });
             } else {
                 let how = f.setup.as_deref().map(|s| format!(" → {s}")).unwrap_or_default();
-                let text = format!("✗ {name}{how}");
+                let why = match &f.problem {
+                    Some(p) if p.contains("accepted") => ": licence not accepted",
+                    _ => "",
+                };
+                let text = format!("✗ {name}{why}{how}");
                 parts.push(if f.by_default { term::red(&text) } else { term::yellow(&text) });
                 if f.by_default {
                     missing_default.push(f.name.clone());
@@ -320,7 +326,7 @@ pub async fn banner(hub: &Hub, port: u16, url: &str) {
     }
 
     out.push(section("Stages & models"));
-    out.extend(stage_rows(&hub.root, &hub.manifests, &mut warnings));
+    out.extend(stage_rows(&hub.root, &hub.manifests, &hub.models, &mut warnings));
 
     out.push(section("Jobs"));
     out.extend(jobs_summary(hub));

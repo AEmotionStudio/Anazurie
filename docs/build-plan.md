@@ -855,3 +855,40 @@ So TRELLIS.2 from the photo stays the default, and the turnaround's front defaul
 **Not checked.** The page itself (the new viewer button, the pause buttons) in a browser. **Draw another turnaround** from the page. A sheet that never splits into four. `front = photo` on a photo taken square-on. Edit-2511 for the views. Other photos and seeds: one seed per object.
 
 **Next.** Pass the turnaround's back and side views to the texture stage when the user gives none. The Pixal3D frog's texture has an invented eye on the back of the head, which the drawn back view would fix. Before that, check whether drawn views streak the texture, as the stand-in views did on the sword.
+
+## Model chooser and commercial models (2026-12-19)
+
+Anazurie ships no models, so the person who runs it chooses them, accepts each licence and downloads them. `stages/models.toml` lists the models; `[[requires]]` in `stage.toml` points at it; `models/accepted.json` records what was accepted and what is in use. A model is used only when it is accepted, in use and on disk. `auto` in a setting means the first such model in the order of `requires`.
+
+**Models compared on our own test characters (RTX 4070 12 GB)**
+
+| Model | Use | Result | Time |
+|---|---|---|---|
+| MOSS-Image int8 | Picture from text | Very good; on one prompt richer than Qwen-Image 2.1 | 20–32 s |
+| MOSS-Image with its editing add-on | Turnaround, normal map | Not usable: two-faced side views, changed poses, invented ornaments | |
+| FLUX.2 klein 4B fp8 | Turnaround, one view at a time | Good; the right view starts from the mirrored front | about 6 s a view |
+| FLUX.2 klein 4B fp8 | Four views on one sheet | Mixes up the order of the views | |
+| FLUX.2 klein 4B fp8 | Clay reference | Good | |
+| FLUX.2 klein 4B fp8 | Normal map | Wrong: colours whole parts | |
+| TRELLIS.2 texture | Texture | Lines up with the mesh (median distance about 0.003 to 0.004), but clearly softer than UltraTex, with mistakes: a smeared mouth and an eye on the back of the head on the wooden robot | 70–95 s |
+
+**Whole jobs**
+
+| Stage | Commercial-friendly, rat samurai | Best quality, wooden robot |
+|---|---|---|
+| Picture from text | 38 s (MOSS-Image) | 27 s (Qwen-Image) |
+| Cut-out | 12 s | 11 s |
+| Enhance | 23 s (klein 4B) | 41 s (Qwen-Image) |
+| Turnaround | 43 s (klein 4B) | 1 min 49 s (Qwen-Image) |
+| Geometry | 4 min 31 s (Pixal3D, detail at 1024) | 1 min 26 s (TRELLIS.2, detail at 512) |
+| Bridge | 8 s | 3 s |
+| Texture | 1 min 36 s (TRELLIS.2) | 1 min 15 s (UltraTex) |
+| Bake | 8 s | 6 s |
+
+The two geometry times use different settings and are not a comparison.
+
+**Checked:** the commercial set, the best set with some licences declined, "Pick your own", a real download (BiRefNet), refusal without a terminal, and refusal to download a model that was not accepted. In the page (headless Chromium), unusable models are greyed out and the warning names what is missing. Repainting the robot with TRELLIS.2 through `studio rerun`.
+
+**Known fault:** FLUX.2 klein 4B drew a second tail on the rat's side views, and the model has it too. Check the turnaround before going on.
+
+**Not checked:** a new computer from an empty folder to a finished job; downloading the larger models through the chooser; Krea 2 and Ideogram 4.6-dev.

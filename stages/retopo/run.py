@@ -45,7 +45,7 @@ def check_setup(models: Path) -> None:
     missing = [str(p) for p in (RUNNER, LATO / "scripts" / "e2e_inference.py") if not p.is_file()]
     missing += [str(models / name) for name in WEIGHTS if not (models / name).is_file()]
     if missing:
-        raise SystemExit("retopo: not set up (missing " + ", ".join(missing) + "). Run scripts/setup-retopo.sh once.")
+        raise SystemExit("retopo: not set up (missing " + ", ".join(missing) + "). Run `scripts/studio.sh models`.")
 
 
 def load_mesh(path: Path) -> trimesh.Trimesh:

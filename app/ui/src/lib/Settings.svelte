@@ -51,6 +51,24 @@
     return null;
   });
 
+  // Choices whose model was not chosen or downloaded; `studio models` changes that.
+  const blocked = (m: Manifest, s: Setting, value: unknown) => m.unavailable?.[`${s.key}=${value}`];
+  const runs = (m: Manifest) => {
+    const s = m.settings.find((s) => s.key === "enabled");
+    return !s || current(m.name, s) === true;
+  };
+  const gaps = $derived(
+    stages.filter(runs).flatMap((m) => {
+      const own = m.unavailable?.["enabled=true"];
+      const picked = m.settings
+        .filter((s) => s.choices && !(ownShape && s.key === "rough_model"))
+        .map((s) => blocked(m, s, current(m.name, s)))
+        .find(Boolean);
+      const why = own ?? picked;
+      return why ? [{ title: m.title, why }] : [];
+    }),
+  );
+
   const changed = (stage: string) => Object.keys(values[stage] ?? {}).length;
 </script>
 
@@ -85,7 +103,8 @@
               onchange={(e) => set(m.name, s, s.type === "string" ? e.currentTarget.value : Number(e.currentTarget.value))}
             >
               {#each s.choices as choice}
-                <option value={String(choice)}>{choice}</option>
+                {@const why = blocked(m, s, choice)}
+                <option value={String(choice)} disabled={!!why} title={why}>{choice}{why ? " (not set up)" : ""}</option>
               {/each}
             </select>
           {:else if s.type === "string"}
@@ -111,6 +130,16 @@
     </details>
   {/if}
 {/each}
+
+{#if gaps.length}
+  <div class="warning" role="status">
+    <p>A job with these settings cannot run:</p>
+    <ul>
+      {#each gaps as gap}<li><strong>{gap.title}:</strong> {gap.why}</li>{/each}
+    </ul>
+    <p>Choose and download models with <code>scripts/studio.sh models</code> in a terminal, then reload this page.</p>
+  </div>
+{/if}
 
 {#if problem}
   <div class="warning" role="status">
@@ -150,8 +179,15 @@
     border-radius: var(--radius);
     font-size: 0.82rem;
   }
+  .warning ul {
+    margin: 0 0 0.5rem;
+    padding-left: 1.1rem;
+  }
   .warning p {
     margin: 0 0 0.5rem;
+  }
+  .warning p:last-child {
+    margin-bottom: 0;
   }
   .stage {
     border: 1px solid var(--line);

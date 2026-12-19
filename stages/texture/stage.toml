@@ -1,6 +1,6 @@
 name = "texture"
 title = "Texture"
-description = "Paints the model from the picture, and makes the maps that say where it is metallic, shiny or rough. Uses FLUX.2 klein with UltraTex (non-commercial licence)."
+description = "Paints the model from the picture, and makes the maps that say where it is metallic, shiny or rough."
 order = 3
 command = [".venv/bin/python", "run.py"]
 
@@ -29,6 +29,17 @@ file = "roughness.png"
 [[outputs]]
 key = "metallic"
 file = "metallic.png"
+
+[[settings]]
+key = "painter"
+type = "string"
+default = "auto"
+choices = ["auto", "ultratex", "trellis2"]
+label = "Texture model"
+help = """
+auto: the first of these that you have set up.
+ultratex: UltraTex, on FLUX.2 klein 9B. The sharpest, and it keeps closest to your picture. Not for commercial use.
+trellis2: TRELLIS.2. Free to use commercially. Softer in faces and small patterns. It colours the shape it builds itself from your picture and carries that over, so it needs a model made from that picture. It only uses the texture size and UV settings below."""
 
 [[settings]]
 key = "input_mesh"
@@ -182,13 +193,9 @@ files = ["stages/texture/ComfyUI/main.py", "stages/texture/extra_model_paths.yam
 setup = "scripts/setup-texture.sh"
 
 [[requires]]
-name = "UltraTex"
-files = [
-  "comfy:diffusion_models/flux-2-klein-base-9b_int8_convrot.safetensors",
-  "comfy:loras/flux-2-klein-9b_distill_lora_avg_rank_345_bf16.safetensors",
-  "comfy:loras/ultratex_flux2_klein_9b_albedo_lora_bf16.safetensors",
-  "comfy:loras/ultratex_flux2_klein_9b_metallic_roughness_lora_bf16.safetensors",
-  "comfy:embeddings/flux-2-klein-9b_empty_prompt.safetensors",
-  "comfy:vae/ultratex_flux2_vae_fp32.safetensors",
-]
-setup = "scripts/setup-texture.sh --models"
+model = "ultratex"
+when = "painter=ultratex"
+
+[[requires]]
+model = "trellis2-texture"
+when = "painter=trellis2"

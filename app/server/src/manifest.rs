@@ -5,6 +5,8 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::models::{self, Shelf};
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Setting {
     pub key: String,
@@ -64,23 +66,55 @@ impl Pause {
 /// how each entry of `files` is spelled.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Requirement {
+    /// Filled in from the model's title when left out.
+    #[serde(default)]
     pub name: String,
+    /// Id of a model in `stages/models.toml`; its files are needed as well, and its licence must be accepted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     #[serde(default)]
     pub files: Vec<String>,
     /// How to get it: a setup script, or a note such as "downloaded by the first job".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<String>,
-    /// `setting=value`: needed only when the stage's setting has that value.
+    /// `setting=value`, or several joined by ` + `: needed only when the stage's settings have those values.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<String>,
+    /// Not needed when this setting (a file of the user's own) is filled in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unless: Option<String>,
+}
+
+impl Requirement {
+    fn conditions(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.when.iter().flat_map(|w| w.split(" + ")).filter_map(|c| c.split_once('='))
+    }
+
+    /// The value `when` asks of setting `key`, if it names that one.
+    pub fn when_value(&self, key: &str) -> Option<&str> {
+        self.conditions().find(|(k, _)| *k == key).map(|(_, v)| v)
+    }
+
+    /// True when a run of stage `m` with these settings (defaults for the rest) needs this.
+    pub fn applies(&self, m: &Manifest, params: &Map<String, Value>) -> bool {
+        let value = |key: &str| params.get(key).or_else(|| m.setting(key).and_then(|s| s.default.as_ref()));
+        let filled = self.unless.as_deref().and_then(value).and_then(Value::as_str).is_some_and(|v| !v.is_empty());
+        !filled
+            && self.conditions().all(|(key, wanted)| {
+                value(key).is_some_and(|v| match v {
+                    Value::String(text) => text == wanted,
+                    other => *other.to_string() == *wanted,
+                })
+            })
+    }
 }
 
 /// The result of checking one [`Requirement`].
 #[derive(Debug, Clone)]
 pub struct Installed {
     pub name: String,
-    /// Entries of `files` that were not found.
-    pub missing: Vec<String>,
+    /// Why it cannot be used: not downloaded, or its licence not accepted.
+    pub problem: Option<String>,
     pub setup: Option<String>,
     /// Needed with the stage's default settings (the stage is on by default,
     /// and `when` matches the default). Otherwise it is an option.
@@ -93,7 +127,7 @@ pub struct Installed {
 
 impl Installed {
     pub fn ok(&self) -> bool {
-        self.missing.is_empty()
+        self.problem.is_none()
     }
 }
 
@@ -215,11 +249,16 @@ impl Manifest {
             }
         }
         for r in &m.requires {
-            if let Some(when) = &r.when {
-                match when.split_once('=') {
-                    Some((key, _)) if m.settings.iter().any(|s| s.key == key) => {}
-                    _ => return Err(format!("requires {:?}: when must be setting=value with a known setting", r.name)),
-                }
+            let what = r.model.as_deref().unwrap_or(&r.name);
+            if what.is_empty() {
+                return Err("requires needs a name or a model".into());
+            }
+            let known = |key: &str| m.settings.iter().any(|s| s.key == key);
+            if r.when.iter().flat_map(|w| w.split(" + ")).any(|c| !c.split_once('=').is_some_and(|(key, _)| known(key))) {
+                return Err(format!("requires {what:?}: when must be setting=value with a known setting"));
+            }
+            if r.unless.as_deref().is_some_and(|key| !known(key)) {
+                return Err(format!("requires {what:?}: unless must name a known setting"));
             }
         }
         m.dir = dir.to_path_buf();
@@ -237,22 +276,19 @@ impl Manifest {
         self.dir.join(&self.command[0])
     }
 
-    /// Check every `[[requires]]` entry against the disk.
-    pub fn check_installed(&self, root: &Path) -> Vec<Installed> {
+    /// Check every `[[requires]]` entry against the disk and the accepted licences.
+    pub fn check_installed(&self, shelf: &Shelf) -> Vec<Installed> {
         let on = self.on_by_default();
+        // With "auto", the model that would be used is the one needed; without any, the first is.
+        let defaults = shelf.resolve_auto(self);
         self.requires
             .iter()
             .map(|r| {
-                let matches_default = r.when.as_deref().and_then(|w| w.split_once('=')).is_none_or(|(key, value)| {
-                    self.setting(key).and_then(|s| s.default.as_ref()).is_some_and(|d| match d {
-                        Value::String(text) => text == value,
-                        other => *other.to_string() == *value,
-                    })
-                });
+                let matches_default = r.applies(self, &defaults);
                 Installed {
                     name: r.name.clone(),
-                    missing: r.files.iter().filter(|f| !present(root, f)).cloned().collect(),
-                    setup: r.setup.clone(),
+                    problem: shelf.problem(r),
+                    setup: if r.model.is_some() { Some("studio models".into()) } else { r.setup.clone() },
                     by_default: on && matches_default,
                     when_on: matches_default,
                     when: r.when.clone(),
@@ -343,8 +379,8 @@ impl Manifest {
 /// - `comfy:folder/name`: a file named `name` anywhere under `folder` in one
 ///   of the ComfyUI model folders listed in `stages/texture/extra_model_paths.yaml`,
 ///   searched the way the stages search them.
-/// - `hf:org/name`: a downloaded Hugging Face repository in the project's cache
-///   (or `HF_HUB_CACHE`).
+/// - `hf:org/name`, `hf:org/name/path/file`: a downloaded Hugging Face
+///   repository, or one file of it, in the project's cache (or `HF_HUB_CACHE`).
 /// - `a | b + c`: `a`, or both `b` and `c`.
 pub fn present(root: &Path, spec: &str) -> bool {
     spec.split(" | ").any(|alternative| alternative.split(" + ").all(|item| present_one(root, item.trim())))
@@ -355,10 +391,14 @@ fn present_one(root: &Path, item: &str) -> bool {
         let Some((folder, name)) = rest.rsplit_once('/') else { return false };
         return comfy_model_bases(root).iter().any(|base| find_file(&base.join(folder), name, 4));
     }
-    if let Some(repo) = item.strip_prefix("hf:") {
+    if let Some(spec) = item.strip_prefix("hf:") {
+        let mut parts = spec.splitn(3, '/');
+        let repo = [parts.next().unwrap_or(""), parts.next().unwrap_or("")].join("/");
+        let file = parts.next();
         let hub = std::env::var_os("HF_HUB_CACHE").map_or_else(|| root.join("models/hf/hub"), PathBuf::from);
         let snapshots = hub.join(format!("models--{}", repo.replace('/', "--"))).join("snapshots");
-        return std::fs::read_dir(snapshots).is_ok_and(|mut entries| entries.next().is_some());
+        return std::fs::read_dir(snapshots)
+            .is_ok_and(|entries| entries.flatten().any(|e| file.is_none_or(|f| e.path().join(f).exists())));
     }
     let path = expand_env(item);
     let path = Path::new(&path);
@@ -416,6 +456,15 @@ pub fn load_all(root: &Path) -> Result<Vec<Manifest>, String> {
     }
     if found.is_empty() {
         return Err(format!("no stages found under {}", stages.display()));
+    }
+    let models = models::load(root)?;
+    for r in found.iter_mut().flat_map(|m| m.requires.iter_mut()) {
+        if let Some(id) = &r.model {
+            let model = models.iter().find(|m| &m.id == id).ok_or_else(|| format!("a stage asks for model {id:?}, which is not in stages/models.toml"))?;
+            if r.name.is_empty() {
+                r.name = model.title.clone();
+            }
+        }
     }
     found.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.name.cmp(&b.name)));
     Ok(found)
@@ -527,6 +576,8 @@ type = "bool"
         assert!(!present(&dir, "gone.txt"));
         assert!(present(&dir, "comfy:loras/a.safetensors"), "found in a subfolder");
         assert!(!present(&dir, "comfy:vae/a.safetensors"));
+        std::fs::write(dir.join("models/hf/hub/models--org--name/snapshots/abc/w.bin"), b"").unwrap();
+        assert!(present(&dir, "hf:org/name/w.bin") && !present(&dir, "hf:org/name/x/w.bin"));
         assert!(present(&dir, "hf:org/name") && !present(&dir, "hf:org/other"));
         assert!(present(&dir, "gone.txt | here.txt + comfy:loras/a.safetensors"));
         assert!(!present(&dir, "gone.txt | here.txt + gone.txt"));
@@ -537,10 +588,18 @@ type = "bool"
             Path::new("/x/stages/demo"),
         )
         .unwrap();
-        let found = m.check_installed(&dir);
+        let found = m.check_installed(&Shelf::open(&dir, &[]));
         assert!(found[0].ok() && found[0].by_default);
         assert!(!found[1].ok() && !found[1].by_default, "resolution has no default, so 512 is an option");
         assert!(found[2].by_default, "numbers compare by their text");
+        let two = Manifest::parse(
+            &format!("{SAMPLE}[[requires]]\nname = \"A\"\nwhen = \"faces=300000 + resolution=1024\"\nunless = \"mesh\"\n"),
+            Path::new("/x/stages/demo"),
+        )
+        .unwrap();
+        let applies = |v: Value| two.requires[0].applies(&two, v.as_object().unwrap());
+        assert!(applies(json!({"resolution": 1024})) && !applies(json!({})) && !applies(json!({"resolution": 1024, "faces": 5000})));
+        assert!(!applies(json!({"resolution": 1024, "mesh": "input/a.glb"})));
         let bad = format!("{SAMPLE}[[requires]]\nname = \"A\"\nwhen = \"nope=1\"\n");
         assert!(Manifest::parse(&bad, Path::new("/x/stages/demo")).is_err());
         let _ = std::fs::remove_dir_all(&dir);

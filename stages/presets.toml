@@ -31,7 +31,7 @@ size = 4096
 [[preset]]
 name = "game-character"
 title = "Game character"
-description = "Adds a low-poly game mesh of about 4,000 vertices, rebuilt by LATO.2, laid out with UVs and given the detailed model's colour, normal, roughness, metallic and occlusion maps, then rigged with a skeleton and skin weights by SkinTokens. Needs scripts/setup-retopo.sh and scripts/setup-rig.sh run once. About three minutes slower."
+description = "Adds a low-poly game mesh of about 4,000 vertices, rebuilt by LATO.2, laid out with UVs and given the detailed model's colour, normal, roughness, metallic and occlusion maps, then rigged with a skeleton and skin weights by SkinTokens. Needs LATO.2 and SkinTokens among your models. About three minutes slower."
 
 [preset.settings.retopo]
 enabled = true
@@ -42,7 +42,7 @@ enabled = true
 [[preset]]
 name = "animated-character"
 title = "Animated character"
-description = "The game character, plus animation clips written from text by HY-Motion and fitted to its skeleton: idle, walk and run unless the Animate settings say otherwise. For two-legged characters only. Needs scripts/setup-retopo.sh, scripts/setup-rig.sh and scripts/setup-animate.sh run once. About five to six minutes slower than a plain model."
+description = "The game character, plus animation clips written from text by HY-Motion and fitted to its skeleton: idle, walk and run unless the Animate settings say otherwise. For two-legged characters only. Needs LATO.2, SkinTokens and HY-Motion among your models. About five to six minutes slower than a plain model."
 
 [preset.settings.retopo]
 enabled = true

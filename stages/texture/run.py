@@ -1,4 +1,4 @@
-"""Texture stage: prepared mesh + reference photo -> textured PBR GLB (UltraTex).
+"""Texture stage: prepared mesh + reference photo -> textured PBR GLB (UltraTex or TRELLIS.2).
 
 Starts this stage's own ComfyUI (core nodes only) on a free local port for the
 length of the job, submits one workflow, collects the files and stops the
@@ -7,6 +7,8 @@ server again, so GPU and system memory are fully released afterwards.
 The workflow is ComfyUI's built-in UltraTex template rebuilt for headless use:
 the template's browser-driven "Load 3D" camera is replaced by a Create Camera
 Info node, everything else follows the template.
+
+TRELLIS.2, the openly licensed choice, is in trellis_paint.py.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ MODELS = {
 }
 
 sys.path.insert(0, str(STAGE_DIR.parent))
-from comfylib import Comfy, newest  # noqa: E402
+from comfylib import MODEL_PATHS, Comfy, need_model, newest  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
 
@@ -123,6 +125,75 @@ def build_workflow(p: dict, mesh_name: str, image_name: str, extra_views: dict[s
     return g
 
 
+# -- TRELLIS.2 ----------------------------------------------------------------------
+
+
+def uv_workflow(mesh_name: str, unwrap: bool, texture_size: int) -> dict:
+    """The mesh, unwrapped if need be, as one plain GLB with UVs."""
+    graph = {"load": {"class_type": "Load3DAdvanced", "inputs": {"model_file": mesh_name, "viewport_state": {}, "width": 512, "height": 512}},
+             "mesh": {"class_type": "Get3DComponents", "inputs": {"model_3d": ["load", 0]}}}
+    if unwrap:
+        graph["unwrap"] = {"class_type": "UnwrapMesh", "inputs": {"mesh": ["mesh", 0], "segmenter": "pec", "resolution": texture_size,
+                                                                  "padding": max(1, texture_size // 512), "weld_distance": 0.0}}
+    graph["save"] = {"class_type": "SaveGLB", "inputs": {"mesh": ["unwrap" if unwrap else "mesh", 0], "filename_prefix": "uv"}}
+    return graph
+
+
+def rough_shape(stage: Stage) -> tuple[Path, int, tuple[str, ...], dict]:
+    """The job's rough shape, the seed it was made with, and the pictures it was made from, by file name."""
+    from trellislib import on_black, trellis_frame, turnaround_views
+
+    result = stage.previous_result("geometry")
+    report = stage.job_dir / "geometry" / "coarse.json"
+    made = json.loads(report.read_text()) if report.is_file() else {}
+    own = bool(result.get("params", {}).get("coarse_mesh"))
+    if own or made.get("model") not in ("trellis2-int8", "pixal3d-multiview-int8"):
+        raise SystemExit("texture: TRELLIS.2 can only colour a model whose rough shape came from TRELLIS.2 or Pixal3D. "
+                         "Use UltraTex for this one, or choose another rough-shape model.")
+    pick = max(1, int(result["params"].get("pick") or 1)) if int(made.get("candidates", 1)) > 1 else 1
+    path = stage.job_dir / "geometry" / ("coarse.glb" if pick == 1 else f"coarse_{pick}.glb")
+    if not path.is_file():
+        raise SystemExit(f"texture: {stage.relative(path)} is gone; run the geometry stage again")
+    if made["model"] == "pixal3d-multiview-int8":
+        views = turnaround_views(stage)
+        return path, made["seeds"][pick - 1], tuple(views), {f"view_{v}.png": on_black(p) for v, p in views.items()}
+    cutout = stage.job_dir / "cutout" / "cutout.png"
+    source = cutout if cutout.is_file() else pick_image(stage, "image")
+    return path, made["seeds"][pick - 1], (), {"reference.png": trellis_frame(source, stage.name)}
+
+
+def paint_with_trellis(stage: Stage, comfy: Comfy, mesh_name: str, unwrap: bool) -> dict:
+    """Runs the TRELLIS.2 graphs; the files end up in ComfyUI's output folder under the same names as UltraTex's."""
+    from trellis_paint import WORST_FIT, Glb, fit
+    from trellislib import TRELLIS_TEXTURE_VAE, trellis_workflow
+
+    p = stage.params
+    rough, seed, views, pictures = rough_shape(stage)
+    for name, picture in pictures.items():
+        picture.save(comfy.dirs["input"] / name)
+    vae = need_model("texture", "vae", TRELLIS_TEXTURE_VAE, "the TRELLIS.2 texture")
+    comfy.wait_ready()
+    stage.progress("unwrap", 0.02, "Unwrapping UVs")
+    comfy.run(uv_workflow(mesh_name, unwrap, int(p["texture_size"])), {}, {}, int(p["timeout_minutes"]), expected_seconds=200.0)
+    made = newest(comfy.dirs["output"], "uv", ".glb")
+    if made is None:
+        raise SystemExit("texture: ComfyUI finished but wrote no unwrapped mesh")
+    shutil.copyfile(made, comfy.dirs["input"] / "uv.glb")
+    ours = Glb(made)
+    scale, shift, left = fit(ours, Glb(rough))
+    stage.log(f"fitted over {stage.relative(rough)}: scale {scale.round(4).tolist()}, shift {shift.round(4).tolist()}, distance {left:.4f}")
+    if left > WORST_FIT:
+        raise SystemExit("texture: the mesh does not match the rough shape of this job, so TRELLIS.2's colours would land in the "
+                         "wrong places. Use UltraTex for this one.")
+    ours.save_moved(ours.vertices * scale + shift, comfy.dirs["input"] / "aligned.glb")
+    graph, labels, weights = trellis_workflow(seed, views, {
+        "mesh": "uv.glb", "aligned": "aligned.glb", "vae": vae, "size": int(p["texture_size"]),
+        "metallic_roughness": bool(p["metallic_roughness"])})
+    (stage.out_dir / "workflow.json").write_text(json.dumps(graph, indent=2))
+    comfy.run(graph, labels, weights, int(p["timeout_minutes"]), expected_seconds=90.0)
+    return {"fit": round(left, 5), "seed": seed}
+
+
 # -- live progress labels ---------------------------------------------------------
 
 STEP_LABELS = {
@@ -183,6 +254,7 @@ def glb_has_uvs(path: Path) -> bool:
 def main() -> None:
     stage = Stage(STAGE_DIR)
     p = stage.params
+    painter = stage.model_choice("painter")
 
     if p.get("input_mesh"):
         mesh_path = stage.job_path(p["input_mesh"])
@@ -204,7 +276,13 @@ def main() -> None:
     work = stage.out_dir / "_comfy"
     shutil.rmtree(work, ignore_errors=True)
     stage.progress("start", 0.0, "Starting ComfyUI")
-    comfy = Comfy(stage, work, stage.out_dir / "comfy.log")
+    model_paths = None
+    if painter == "trellis2":
+        work.mkdir(parents=True)
+        model_paths = work / "model_paths.yaml"
+        models = STAGE_DIR.parent.parent / "models" / "comfy"
+        model_paths.write_text(MODEL_PATHS.read_text() + f"trellis:\n  base_path: {models}\n  clip_vision: clip_vision\n")
+    comfy = Comfy(stage, work, stage.out_dir / "comfy.log", model_paths=model_paths)
     try:
         mesh_name = f"mesh{mesh_path.suffix.lower()}"
         image_name = f"reference{image_path.suffix.lower()}"
@@ -217,14 +295,18 @@ def main() -> None:
                 extra[view] = f"reference_{view}{path.suffix.lower()}"
                 shutil.copyfile(path, comfy.dirs["input"] / extra[view])
 
-        comfy.wait_ready()
         unwrap = p["unwrap"] == "always" or (p["unwrap"] == "auto" and not glb_has_uvs(mesh_path))
         stage.log(f"unwrap in this stage: {unwrap}")
-        workflow = build_workflow(p, mesh_name, image_name, extra, unwrap)
-        (stage.out_dir / "workflow.json").write_text(json.dumps(workflow, indent=2))
+        metrics: dict[str, object] = {"model": painter}
+        if painter == "trellis2":
+            metrics |= paint_with_trellis(stage, comfy, mesh_name, unwrap)
+        else:
+            comfy.wait_ready()
+            workflow = build_workflow(p, mesh_name, image_name, extra, unwrap)
+            (stage.out_dir / "workflow.json").write_text(json.dumps(workflow, indent=2))
 
-        stage.progress("queue", 0.03, "Submitting workflow")
-        comfy.run(workflow, STEP_LABELS, STEP_WEIGHTS, int(p["timeout_minutes"]))
+            stage.progress("queue", 0.03, "Submitting workflow")
+            comfy.run(workflow, STEP_LABELS, STEP_WEIGHTS, int(p["timeout_minutes"]))
 
         stage.progress("collect", 0.96, "Collecting files")
         outputs: dict[str, str] = {}
@@ -242,7 +324,7 @@ def main() -> None:
         comfy.stop()
     shutil.rmtree(work, ignore_errors=True)
 
-    stage.finish(outputs, {"bytes": (stage.out_dir / "textured.glb").stat().st_size, "extra_views": sorted(extra)})
+    stage.finish(outputs, {"bytes": (stage.out_dir / "textured.glb").stat().st_size, "extra_views": sorted(extra) if painter == "ultratex" else [], **metrics})
 
 
 if __name__ == "__main__":

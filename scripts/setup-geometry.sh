@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Set up the geometry stage: Direct3D-V3 + VecShape from the official code,
-# in its own uv environment. Safe to re-run; finished steps are skipped.
+# Set up the geometry stage: Direct3D-V3 from the official code, in its own uv
+# environment. No weights are fetched; `scripts/studio.sh models` does that. Safe to re-run; finished steps are skipped.
+#
+#   scripts/setup-geometry.sh --vecshape   also install VecShape, the older rough-shape model.
+#     Parts of its code are under Tencent's FlashVDM licence: not for the EU, the UK or South Korea.
 #
 # Build knobs (environment variables):
 #   MAX_JOBS             parallel compile jobs (default 2)
@@ -94,14 +97,16 @@ say "Direct3D-V3 CUDA extensions"
 build_and_install cudavoxelize "cudavoxelize-*.whl" "$VENDOR/third_party/voxelization"
 build_and_install fillhole_cpp "fillhole_cpp-*.whl" "$VENDOR/third_party/fill_holes"
 
+if [ "${1:-}" = "--vecshape" ]; then
 say "VecShape"
 # opencv is VecShape's only requirement not already present.
 have vecshape || uv pip install --python "$PY" "git+$VECSHAPE_REPO@$VECSHAPE_COMMIT" \
   "torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" --extra-index-url "$TORCH_INDEX"
+fi
 
 say "Check"
 "$PY" - <<'EOF'
-import torch, flash_attn, cudavoxelize, fillhole_cpp, vecshape  # noqa: F401
+import torch, flash_attn, cudavoxelize, fillhole_cpp  # noqa: F401
 print("torch", torch.__version__, "cuda", torch.version.cuda, "gpu", torch.cuda.get_device_name(0))
 print("geometry stage environment is ready")
 EOF

@@ -36,8 +36,18 @@ default = false
 label = "Draw the four views"
 help = """
 Switched on and off for you when you choose the rough-shape model under Geometry: Pixal3D needs these views, and the other models ignore them.
-Works best on characters and creatures. The side views of flat or thin objects, such as a shield or an axe, are often wrong, and a wrong view gives a wrong shape. Tick the check box above to look at the views before the shape is built. Adds about a minute and a half.
-Uses the Qwen-Image 2.1 files in your ComfyUI models folder (non-commercial licence)."""
+Works best on characters and creatures. The side views of flat or thin objects, such as a shield or an axe, are often wrong, and a wrong view gives a wrong shape. Tick the check box above to look at the views before the shape is built. Adds about a minute and a half."""
+
+[[settings]]
+key = "model"
+type = "string"
+default = "auto"
+choices = ["auto", "qwen-image", "flux-klein-4b"]
+label = "Drawing model"
+help = """
+auto: the first of these that you have set up.
+qwen-image: Qwen-Image 2.1. Draws all four views on one sheet. Not for commercial use.
+flux-klein-4b: FLUX.2 klein 4B. Draws one view at a time, starting from the front. Free to use commercially."""
 
 [[settings]]
 key = "front"
@@ -55,7 +65,7 @@ type = "int"
 default = 1536
 choices = [1024, 1536]
 label = "Sheet size"
-help = "1536 draws each view about 768 pixels wide. 1024 draws each about 512 wide and is a little faster."
+help = "Qwen-Image only. 1536 draws each view about 768 pixels wide. 1024 draws each about 512 wide and is a little faster."
 
 [[settings]]
 key = "seed"
@@ -73,7 +83,7 @@ default = 3
 min = 1
 max = 8
 label = "Tries"
-help = "Sometimes the drawing does not come out as four separate views. It is then drawn again with the next seed, up to this many times."
+help = "Qwen-Image only. Sometimes the drawing does not come out as four separate views. It is then drawn again with the next seed, up to this many times."
 
 [[settings]]
 key = "timeout_minutes"
@@ -93,15 +103,14 @@ retry = "Draw another turnaround"
 
 # What has to be on disk for this stage to run; the start-up screen checks it.
 [[requires]]
-name = "Qwen-Image 2.1"
-files = [
-  "comfy:diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors | comfy:diffusion_models/qwen_image_2.1_int8_convrot.safetensors + comfy:loras/qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors",
-  "comfy:text_encoders/qwen3vl_8b_int8_convrot.safetensors",
-  "comfy:vae/qwen_image_2.1_vae_bf16.safetensors",
-]
-setup = "Comfy-Org/Qwen-Image-2.1 on Hugging Face, into a ComfyUI models folder"
+name = "ComfyUI (private copy)"
+files = ["stages/texture/ComfyUI/main.py", "stages/texture/extra_model_paths.yaml"]
+setup = "scripts/setup-texture.sh"
 
 [[requires]]
-name = "BiRefNet (ComfyUI)"
-files = ["comfy:background_removal/birefnet.safetensors"]
-setup = "Comfy-Org/BiRefNet on Hugging Face, into a ComfyUI models folder"
+model = "qwen-image"
+when = "model=qwen-image"
+
+[[requires]]
+model = "flux-klein-4b"
+when = "model=flux-klein-4b"

@@ -36,7 +36,7 @@ SOFTWARE.
 
 Building Anazurie links in open-source libraries that are fetched at build time and are not kept here: [three.js](https://github.com/mrdoob/three.js) and [Svelte](https://github.com/sveltejs/svelte) (both MIT) in the page, and the Rust crates named in `app/server/Cargo.lock` (MIT, Apache-2.0, BSD and similar permissive licences) in the server. Anyone who passes on a built copy has to include those libraries' notices with it.
 
-## Downloaded by the setup scripts
+## Downloaded when you set Anazurie up
 
 None of this is part of the repository. Each item is downloaded to the user's machine and stays under its own licence.
 

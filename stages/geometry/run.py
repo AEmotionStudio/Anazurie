@@ -37,18 +37,6 @@ HI3D_ENCODERS = {"dino": "dinov2-large.safetensors", "clip": "clip-vit-large-pat
 # Detail resolution of each pass, with its measured seconds of sampling and of
 # mesh building on a 12 GB card; only their proportions are used, for progress.
 HI3D_PASSES = {512: (13.0, 4.0), 1024: (55.0, 11.0), 1536: (155.0, 20.0)}
-TRELLIS_FILES = {
-    "the TRELLIS.2 INT8 weights": ("diffusion_models", "trellis_2_int8_convrot.safetensors"),
-    "the TRELLIS.2 shape decoder": ("vae", "trellis_2_shape_vae_bf16.safetensors"),
-    "the DINOv3 image encoder": ("clip_vision", "dino_v3_vit_l.safetensors"),
-}
-PIXAL3D_FILES = {
-    "the Pixal3D multi-view INT8 weights": ("diffusion_models", "pixal3d_multiview_int8_convrot.safetensors"),
-    "the DINOv3 encoder with NAF": ("clip_vision", "dino_v3_L_naf_fp32.safetensors"),
-    "the TRELLIS.2 shape decoder": ("vae", "trellis_2_shape_vae_bf16.safetensors"),
-}
-PIXAL3D_VIEWS = ("front", "left", "back", "right")
-PIXAL3D_FOV = 20.0  # the turnaround stage frames its views like ComfyUI's rig renders
 TRELLIS_FACES = 1_000_000  # the rough mesh is reduced to this; VecShape's are about this size
 STEP_ENV = "STUDIO_GEOMETRY_STEP"
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
@@ -56,10 +44,14 @@ IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 # Weights go in the project's shared model folder. HF_HOME is left alone so
 # the user's existing Hugging Face login is still found.
 os.environ.setdefault("HF_HUB_CACHE", str(ROOT / "models" / "hf" / "hub"))
+# Nothing is downloaded during a job: models come from `studio models`, after their licences were accepted.
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 sys.path.insert(0, str(STAGE_DIR.parent))
 from stagelib import Stage  # noqa: E402
+from trellislib import (PIXAL3D_FILES, TRELLIS_FILES, on_black, trellis_frame, trellis_workflow,  # noqa: E402
+                        turnaround_views)
 
 
 def find_image(stage: Stage) -> Path:
@@ -198,99 +190,6 @@ def trellis_missing(files: dict = TRELLIS_FILES) -> str | None:
     return ", ".join(missing) if missing else None
 
 
-def trellis_frame(path: Path, size: int = 1024):
-    """The cut-out framed the way TRELLIS.2 was trained: a tight square on the subject, on black."""
-    from PIL import Image, ImageOps
-
-    with Image.open(path) as opened:
-        rgba = ImageOps.exif_transpose(opened).convert("RGBA")
-    alpha = rgba.getchannel("A")
-    if alpha.getextrema()[0] == 255:
-        raise SystemExit("geometry: TRELLIS.2 needs the object cut out. Leave the cut-out stage on, use a photo "
-                         "with a transparent background, or set the rough-shape model to VecShape.")
-    left, upper, right, lower = alpha.getbbox()
-    side = max(right - left, lower - upper)
-    left -= (side - (right - left)) // 2
-    upper -= (side - (lower - upper)) // 2
-    rgba = rgba.crop((left, upper, left + side, upper + side))
-    black = Image.new("RGB", rgba.size, (0, 0, 0))
-    black.paste(rgba, (0, 0), rgba)
-    return black.resize((size, size), Image.LANCZOS)
-
-
-def turnaround_views(stage: Stage) -> dict[str, Path]:
-    """The turnaround stage's framed views, front first; stops with a plain message when there are none."""
-    result = stage.job_dir / "turnaround" / "result.json"
-    made = json.loads(result.read_text()).get("outputs", {}) if result.is_file() else {}
-    views = {view: stage.job_path(made[f"view_{view}"]) for view in PIXAL3D_VIEWS if made.get(f"view_{view}")}
-    if "front" not in views or len(views) < 2 or not all(path.is_file() for path in views.values()):
-        raise SystemExit("geometry: Pixal3D builds the rough shape from a turnaround, and this job has none. "
-                         "Switch the Turnaround stage on, or set the rough-shape model to TRELLIS.2.")
-    return views
-
-
-def on_black(path: Path, size: int = 1024):
-    """A framed view with transparency, laid on black as Pixal3D was trained."""
-    from PIL import Image
-
-    with Image.open(path) as opened:
-        rgba = opened.convert("RGBA")
-    black = Image.new("RGB", rgba.size, (0, 0, 0))
-    black.paste(rgba, (0, 0), rgba)
-    return black.resize((size, size), Image.LANCZOS) if black.size != (size, size) else black
-
-
-def trellis_workflow(seed: int, views: tuple[str, ...] = ()) -> tuple[dict, dict, dict]:
-    """The shape half of ComfyUI's own TRELLIS.2 template, with its remesh step: one closed mesh.
-
-    With ``views``, the same graph as ComfyUI's "Pixal3D: Multi Views to 3D" template instead: the
-    Pixal3D multi-view model, conditioned on view_<name>.png for each view, at the same steps."""
-    graph: dict[str, dict] = {}
-
-    def node(key: str, kind: str, **inputs) -> list:
-        graph[key] = {"class_type": kind, "inputs": inputs}
-        return [key, 0]
-
-    def sample(key: str, model: list, source: str, latent: list, steps: int, scheduler: str) -> list:
-        return node(key, "KSampler", model=model, seed=seed, steps=steps, cfg=7.5, sampler_name="euler", scheduler=scheduler,
-                    positive=[source, 0], negative=[source, 1], latent_image=latent, denoise=1.0)
-
-    vae = node("vae", "VAELoader", vae_name=TRELLIS_FILES["the TRELLIS.2 shape decoder"][1])
-    if views:
-        unet = node("unet", "UNETLoader", unet_name=PIXAL3D_FILES["the Pixal3D multi-view INT8 weights"][1], weight_dtype="default")
-        dino = node("dino", "CLIPVisionLoader", clip_name=PIXAL3D_FILES["the DINOv3 encoder with NAF"][1])
-        node("cond", "Pixal3DMultiViewConditioning", clip_vision_model=dino, fov=PIXAL3D_FOV,
-             **{view: node(f"image_{view}", "LoadImage", image=f"view_{view}.png") for view in views})
-    else:
-        unet = node("unet", "UNETLoader", unet_name=TRELLIS_FILES["the TRELLIS.2 INT8 weights"][1], weight_dtype="default")
-        dino = node("dino", "CLIPVisionLoader", clip_name=TRELLIS_FILES["the DINOv3 image encoder"][1])
-        node("cond", "Trellis2Conditioning", clip_vision_model=dino, image=node("image", "LoadImage", image="reference.png"))
-    # Guidance is switched off for the last part of each run and rescaled, as the original pipeline does.
-    first = node("first_cfg", "CFGOverride", model=unet, cfg=1.0, start_percent=0.667, end_percent=1.0)
-    first = node("first_rescale", "RescaleCFG", model=first, multiplier=0.7)
-    first = node("first_shift", "ModelSamplingSD3", model=first, shift=5.0)
-    later = node("later_cfg", "CFGOverride", model=unet, cfg=1.0, start_percent=0.769, end_percent=1.0)
-    later = node("later_rescale", "RescaleCFG", model=later, multiplier=0.5)
-    structure = sample("structure", first, "cond", node("empty", "EmptyTrellis2LatentStructure", batch_size=1), 12, "normal")
-    voxel = node("voxel", "VaeDecodeStructureTrellis2", samples=structure, vae=vae, resolution="32")
-    node("shape_stage", "Trellis2ShapeStage", positive=["cond", 0], negative=["cond", 1], voxel=voxel)
-    shape = sample("shape", later, "shape_stage", ["shape_stage", 2], 20, "normal")
-    node("up_stage", "Trellis2UpsampleStage", positive=["shape_stage", 0], negative=["shape_stage", 1],
-         shape_latent=shape, vae=vae, target_resolution=1024)
-    fine = sample("fine", later, "up_stage", ["up_stage", 2], 12, "simple")
-    mesh = node("mesh", "VaeDecodeShapeTrellis", samples=fine, vae=vae)
-    # TRELLIS.2 hands back a thin double-walled shell; this makes one watertight surface of it.
-    closed = node("remesh", "RemeshMesh", **{
-        "mesh": mesh, "resolution": 768, "sign_mode": "solid", "sign_mode.fill": 20.0, "sign_mode.qef": False,
-        "band": 1.0, "project_back": 0.0, "fix_poles": False, "smooth_iters": 20, "drop_small_components": 0.01,
-        "precluster_max_verts": 20_000_000})
-    node("save", "SaveGLB", mesh=closed, filename_prefix="trellis")
-    labels = {"structure": "Laying out the shape", "shape": "Shaping", "fine": "Refining the shape",
-              "mesh": "Building the mesh", "remesh": "Closing the mesh"}
-    weights = {"structure": 6.0, "shape": 8.0, "fine": 12.0, "mesh": 6.0, "remesh": 8.0}
-    return graph, labels, weights
-
-
 def step_coarse_trellis(stage: Stage) -> None:
     """TRELLIS.2 (INT8, on the private ComfyUI): cut-out -> rough mesh. Or Pixal3D: turnaround views -> rough mesh."""
     started = time.monotonic()
@@ -309,7 +208,7 @@ def step_coarse_trellis(stage: Stage) -> None:
     else:
         source = cutout_image(stage) or find_image(stage)
         stage.log(f"TRELLIS.2 from {stage.relative(source)}")
-        inputs = {"reference.png": trellis_frame(source)}
+        inputs = {"reference.png": trellis_frame(source, stage.name)}
     model_name = "Pixal3D" if pixal3d else "TRELLIS.2"
     for old in stage.out_dir.glob("coarse*.glb"):
         old.unlink()
@@ -667,15 +566,15 @@ def orchestrate(stage: Stage) -> None:
 
     # Checked before anything runs, so a missing set-up is reported at once.
     if "refine_hi3d" in steps and (missing := hi3d_missing()):
-        raise SystemExit(f"geometry: Hi3D is not set up ({missing} not found). Run scripts/setup-hi3d.sh, "
+        raise SystemExit(f"geometry: Hi3D is not set up ({missing} not found). Run `scripts/studio.sh models`, "
                          "or set the detail model back to Direct3D-V3.")
     if "coarse_trellis" in steps and stage.params["rough_model"] == "pixal3d":
         if missing := trellis_missing(PIXAL3D_FILES):
-            raise SystemExit(f"geometry: Pixal3D is not set up ({missing} not found). Run scripts/setup-trellis.sh "
-                             "and scripts/setup-pixal3d.sh, or set the rough-shape model to TRELLIS.2.")
+            raise SystemExit(f"geometry: Pixal3D is not set up ({missing} not found). Run "
+                             "`scripts/studio.sh models`, or set the rough-shape model to TRELLIS.2.")
         turnaround_views(stage)
     elif "coarse_trellis" in steps and (missing := trellis_missing()):
-        raise SystemExit(f"geometry: TRELLIS.2 is not set up ({missing} not found). Run scripts/setup-trellis.sh, "
+        raise SystemExit(f"geometry: TRELLIS.2 is not set up ({missing} not found). Run `scripts/studio.sh models`, "
                          "or set the rough-shape model to VecShape.")
     for step in steps:
         stage.require_free_gpu(step)

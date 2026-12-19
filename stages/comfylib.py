@@ -46,8 +46,8 @@ def need_model(stage_name: str, folder: str, name: str, source: str) -> str:
     found = find_model(folder, name)
     if found is None:
         raise SystemExit(
-            f"{stage_name}: {name} was not found in any {folder} folder. It is part of {source} on "
-            "Hugging Face; put it in your ComfyUI models folder or in this project's models/comfy folder."
+            f"{stage_name}: {name} was not found in any {folder} folder. It is part of {source}; "
+            "run `scripts/studio.sh models` to download it."
         )
     return found
 

@@ -29,7 +29,7 @@ key = "enabled"
 type = "bool"
 default = false
 label = "Make a low-poly mesh"
-help = "For games and animation. Needs scripts/setup-retopo.sh run once, and about 8 GB of free graphics memory."
+help = "For games and animation. Needs LATO.2 among your models, and about 8 GB of free graphics memory."
 
 [[settings]]
 key = "vertex_count"
@@ -101,14 +101,4 @@ help = "Removes loose floating bits with less than this share of all triangles: 
 
 # What has to be on disk for this stage to run; the start-up screen checks it.
 [[requires]]
-name = "LATO.2"
-files = [
-  "${STUDIO_LATO2_MODELS:-models/lato2}/vflow.pt",
-  "${STUDIO_LATO2_MODELS:-models/lato2}/vvae.pt",
-  "${STUDIO_LATO2_MODELS:-models/lato2}/offset_head.pt",
-  "${STUDIO_LATO2_MODELS:-models/lato2}/tflow.pt",
-  "${STUDIO_LATO2_MODELS:-models/lato2}/tvae.pt",
-  "${STUDIO_LATO2_MODELS:-models/lato2}/voxel_encoder.pt",
-  "${STUDIO_LATO2_MODELS:-models/lato2}/dinov2/checkpoints",
-]
-setup = "scripts/setup-retopo.sh"
+model = "lato2"

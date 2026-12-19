@@ -701,7 +701,7 @@ def main() -> None:
         return
     lacking = [f for f in MODEL_FILES.values() if not (MODELS / f).exists()]
     if lacking or not (PACK / "nodes_modular.py").is_file() or not (BODY / "j_template.bin").is_file():
-        raise SystemExit("animate: HY-Motion is not set up; run scripts/setup-animate.sh")
+        raise SystemExit("animate: HY-Motion is not set up; run `scripts/studio.sh models`")
 
     started = time.monotonic()
     timings: dict[str, float] = {}

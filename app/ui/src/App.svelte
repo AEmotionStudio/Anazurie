@@ -428,7 +428,7 @@
       {#if preset?.description}<p class="tip">{preset.description}</p>{/if}
     {/if}
 
-    <Settings stages={settingStages} bind:values={params} />
+    <Settings stages={settingStages} bind:values={params} ownShape={source === "photos" && photos.length === 1 && !!coarse} />
 
     <button type="button" class="primary start" disabled={!ready || sending} onclick={start}>
       {sending ? "Sending…" : source === "photos" && photos.length > 1 ? `Make ${photos.length} models` : "Make model"}
@@ -506,6 +506,9 @@
     {/if}
     {#if shown?.key === "concept.image"}
       <p class="tip">Drawn from your description; everything after is built from this picture. Not what you meant? Use Try another picture while the job waits, or start again with different words.</p>
+    {/if}
+    {#if shown?.key === "turnaround.sheet"}
+      <p class="tip">The object drawn from the front, left, back and right. Only the Pixal3D rough-shape model builds from these views. If one is wrong, the shape will be too: use Draw another turnaround while the job waits, or run the job again with a new Turnaround seed.</p>
     {/if}
     {#if shown?.key === "enhance.reference"}
       <p class="tip">The detail pass follows this image. If it changed something that matters, such as the eyes or an emblem, run the job again with Enhance off or with a new Enhance seed.</p>

@@ -1,6 +1,6 @@
 name = "concept"
 title = "Picture from text"
-description = "Optional. Draws a picture from a description with Qwen-Image 2.1, for when there is no photo. Every later stage builds the model from this picture."
+description = "Optional. Draws a picture from your description, for when there is no photo. The model is then built from that picture."
 order = -2
 command = [".venv/bin/python", "run.py"]
 
@@ -14,7 +14,7 @@ key = "enabled"
 type = "bool"
 default = false
 label = "Draw the picture from a description"
-help = "Switched on for you when a job is started from a description instead of a photo. Uses the Qwen-Image 2.1 files in your ComfyUI models folder (non-commercial licence)."
+help = "Switched on for you when a job starts from a description instead of a photo. Uses the Qwen-Image 2.1 files in your ComfyUI models folder (non-commercial licence)."
 
 [[settings]]
 key = "prompt"
@@ -28,7 +28,7 @@ key = "framing"
 type = "bool"
 default = true
 label = "Frame it for 3D"
-help = "Adds to the description that the picture shows one whole object, centred, from the front, on a plain white background in even light, which is what the later stages build best from. Off: the description is used as written."
+help = "Adds to your description that the picture should show one whole object, centred, from the front, on plain white in even light. Models come out best from pictures like that. Off: your description is used exactly as written."
 
 [[settings]]
 key = "resolution"
@@ -37,7 +37,7 @@ default = 1024
 min = 512
 max = 2048
 label = "Picture size"
-help = "The picture is drawn at this many pixels on a side. Later stages work at 1024 or less, so larger mostly costs time."
+help = "Width and height of the picture in pixels. Later stages work at 1024 or less, so larger mostly costs time."
 
 [[settings]]
 key = "seed"
@@ -46,6 +46,7 @@ default = 2026
 min = 0
 max = 2147483647
 label = "Seed"
+help = "The starting number for the randomness. Another number gives another picture from the same description."
 
 [[settings]]
 key = "timeout_minutes"
@@ -54,6 +55,7 @@ default = 20
 min = 1
 max = 240
 label = "Give up after (minutes)"
+help = "Stops this stage with an error if it has not finished after this long."
 
 # With "check before going on" ticked, a job made from a description stops here
 # first. A job made from a photo skips this stage and goes straight on.

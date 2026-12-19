@@ -1,6 +1,6 @@
 name = "turnaround"
 title = "Turnaround"
-description = "Optional. Draws the object from the front, left, back and right with Qwen-Image 2.1, so the rough shape can be built from four views instead of one (rough-shape model Pixal3D)."
+description = "Optional, and only used by the Pixal3D rough-shape model. Draws the object from the front, left, back and right, so its overall form is built from four views instead of one. For finer surface detail, use Enhance instead."
 order = 0
 command = [".venv/bin/python", "run.py"]
 
@@ -33,16 +33,21 @@ description = "The object's right side, cut out and framed"
 key = "enabled"
 type = "bool"
 default = false
-label = "Draw the other sides"
-help = "Draws a four-view turnaround from the cut-out. Needed by the Pixal3D rough-shape model. Works well on characters and creatures; on flat or thin objects (an axe, a shield) the side views are often wrong, so check the sheet before going on. Uses the Qwen-Image 2.1 files in your ComfyUI models folder (non-commercial licence)."
+label = "Draw the four views"
+help = """
+Switched on and off for you when you choose the rough-shape model under Geometry: Pixal3D needs these views, and the other models ignore them.
+Works best on characters and creatures. The side views of flat or thin objects, such as a shield or an axe, are often wrong, and a wrong view gives a wrong shape. Tick the check box above to look at the views before the shape is built. Adds about a minute and a half.
+Uses the Qwen-Image 2.1 files in your ComfyUI models folder (non-commercial licence)."""
 
 [[settings]]
 key = "front"
 type = "string"
 default = "drawn"
 choices = ["drawn", "photo"]
-label = "Front view"
-help = "drawn: the front view drawn with the others. photo: the cut-out itself, scaled to stand where the drawn front stands. Drawn is better unless the photo is taken square-on: a photo at an angle disagrees with the drawn sides, and on the frog test it flattened the head and body front to back."
+label = "Front view comes from"
+help = """
+drawn: a new front view, drawn to match the other three. Best for most pictures.
+photo: your own picture as the front view. Only choose this if it shows the object straight from the front. A picture taken at an angle does not line up with the drawn sides, and the model can come out flattened."""
 
 [[settings]]
 key = "resolution"
@@ -50,7 +55,7 @@ type = "int"
 default = 1536
 choices = [1024, 1536]
 label = "Sheet size"
-help = "The sheet has about as many pixels as a square this many on a side, laid out four times as wide as it is high: 1536 gives each view about 768 pixels, 1024 about 512 and is a little faster."
+help = "1536 draws each view about 768 pixels wide. 1024 draws each about 512 wide and is a little faster."
 
 [[settings]]
 key = "seed"
@@ -59,6 +64,7 @@ default = 2026
 min = 0
 max = 2147483647
 label = "Seed"
+help = "The starting number for the randomness. Another number gives another result from the same input. Try one if a view is wrong."
 
 [[settings]]
 key = "tries"
@@ -67,7 +73,7 @@ default = 3
 min = 1
 max = 8
 label = "Tries"
-help = "When a sheet does not come out as four separate views, it is drawn again with the next seed, up to this many times."
+help = "Sometimes the drawing does not come out as four separate views. It is then drawn again with the next seed, up to this many times."
 
 [[settings]]
 key = "timeout_minutes"
@@ -76,6 +82,7 @@ default = 20
 min = 1
 max = 240
 label = "Give up after (minutes)"
+help = "Stops this stage with an error if it has not finished after this long."
 
 # The sheet is cheap to redraw and decides the shape, so it can be checked first.
 [pause]

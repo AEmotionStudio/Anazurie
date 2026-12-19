@@ -1,6 +1,6 @@
 name = "bake"
 title = "Detail bake"
-description = "Bakes the fine surface detail of the full-detail mesh into a normal map on the textured model, so a light model still shades like the detailed one."
+description = "Stores the fine surface detail of the full mesh in a normal map (a picture that tells the light how to fall), so a lighter model still looks detailed."
 order = 4
 command = [".venv/bin/python", "run.py"]
 
@@ -29,7 +29,7 @@ key = "enabled"
 type = "bool"
 default = true
 label = "Bake a normal map"
-help = "Runs on the CPU, no graphics memory needed. Off: this stage is skipped and the textured model is the final result."
+help = "Runs on the processor and needs no graphics memory. Off: the textured model is the final result, without the extra surface detail."
 
 [[settings]]
 key = "size"
@@ -37,7 +37,7 @@ type = "int"
 default = 2048
 choices = [1024, 2048, 4096]
 label = "Normal map size"
-help = "2048 already holds nearly all the detail of the full mesh. 4096 takes about four times as long and makes a larger file."
+help = "Width and height of the normal map in pixels. 2048 holds nearly all the detail. 4096 takes about four times as long and makes a larger file."
 
 [[settings]]
 key = "max_distance"
@@ -46,4 +46,4 @@ default = 0.02
 min = 0.001
 max = 0.5
 label = "Search distance"
-help = "How far from the textured model's surface to look for the detailed surface, as a share of the model's size. Places with nothing that close stay flat."
+help = "How far to look from the light model for the detailed surface, as a share of the model's size. Places where nothing is found stay smooth. Rarely needs changing."

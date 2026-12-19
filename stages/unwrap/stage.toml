@@ -1,6 +1,6 @@
 name = "unwrap"
 title = "Low-poly UVs"
-description = "Lays the low-poly mesh out flat for texturing: a few large islands cut where the surface turns, packed into one square."
+description = "Lays the low-poly mesh out flat, so a texture can be put on it. Only runs when a low-poly mesh was made."
 order = 6
 command = [".venv/bin/python", "run.py"]
 
@@ -24,7 +24,7 @@ key = "enabled"
 type = "bool"
 default = true
 label = "Unwrap the low-poly mesh"
-help = "Runs on the CPU in a few seconds. Skipped by itself when no low-poly mesh was made."
+help = "Takes a few seconds on the processor. The low-poly mesh cannot be textured without it."
 
 [[settings]]
 key = "method"
@@ -32,7 +32,9 @@ type = "string"
 default = "charts"
 choices = ["charts", "xatlas"]
 label = "Method"
-help = "charts: 3DStudio's own islands, few and large, each flattened with as little stretch as possible. xatlas: the standard unwrapper, which never fails but cuts the mesh into many small islands."
+help = """
+charts: a few large pieces with little stretching. Best for most models.
+xatlas: a widely used alternative that cuts the mesh into many small pieces. Try it if charts fails."""
 
 [[settings]]
 key = "max_stretch"
@@ -41,7 +43,7 @@ default = 1.5
 min = 1.05
 max = 4.0
 label = "Stretch limit"
-help = "Islands are joined for as long as the joined island still flattens with less stretch than this (1 is none). Higher gives fewer, larger islands with more distortion."
+help = "How much the texture may stretch, where 1 is not at all. Higher gives fewer, larger pieces with more distortion."
 
 [[settings]]
 key = "max_island_share"
@@ -50,7 +52,7 @@ default = 0.25
 min = 0.02
 max = 1.0
 label = "Largest island"
-help = "No island covers more than this share of the surface. One huge island sets the scale for everything else and leaves the square half empty; 1 allows it."
+help = "No single piece covers more than this share of the surface, so the space in the texture is used well. 1 means no limit."
 
 [[settings]]
 key = "chart_angle"
@@ -59,7 +61,7 @@ default = 40.0
 min = 10.0
 max = 85.0
 label = "Starting island angle"
-help = "Islands start as patches whose faces all point within this many degrees of the same way, and are joined from there."
+help = "Pieces start as patches of triangles facing within this many degrees of each other, and are joined from there. Rarely needs changing."
 
 [[settings]]
 key = "padding"
@@ -68,4 +70,4 @@ default = 4
 min = 0
 max = 32
 label = "Gap between islands"
-help = "In texels of a 1024 texture; a 2048 texture gets twice as many. Keeps colours from bleeding between islands."
+help = "Space between pieces, so colours do not bleed from one to the next. Counted in pixels of a 1024 texture; larger textures get more to match."

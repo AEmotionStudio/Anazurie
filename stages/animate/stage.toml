@@ -1,6 +1,6 @@
 name = "animate"
 title = "Animate"
-description = "Writes motion clips from lines of text with HY-Motion and fits them to the rigged model: looped where the motion repeats, feet held still on the ground."
+description = "Optional. Makes motion clips from lines of text and fits them to the rigged model. Two-legged characters only."
 order = 9
 command = [".venv/bin/python", "run.py"]
 
@@ -24,14 +24,14 @@ key = "enabled"
 type = "bool"
 default = false
 label = "Animate the model"
-help = "Needs scripts/setup-animate.sh run once (15 GB). Animates the rigged model, so rigging has to be on as well; skipped by itself when there is no rig, or when the skeleton is not a two-legged one."
+help = "Needs a rigged model, so switch on the low-poly mesh and the rig as well. Skipped by itself when there is no rig, or when the model does not have two legs. Needs scripts/setup-animate.sh run once (15 GB)."
 
 [[settings]]
 key = "clips"
 type = "string"
 default = "Idle: A person stands still, relaxed, shifting their weight a little; Walk: A person walks forward at a steady pace; Run: A person runs forward"
 label = "Clips"
-help = "One clip for each part between semicolons, as Name: what the person does. Describe a person and plain body movement, in English; the motion model knows nothing of the character."
+help = "Write each clip as Name: what the person does, with semicolons between clips. Describe plain body movement in English, and say \"a person\" rather than naming your character: the motion model only knows people."
 
 [[settings]]
 key = "seconds"
@@ -40,7 +40,7 @@ default = 5.0
 min = 1.0
 max = 12.0
 label = "Length (s)"
-help = "How long a motion is written for each clip. A looping clip comes out shorter: only the part between two matching moments is kept."
+help = "How much motion is made for each clip. A looping clip comes out shorter, because only the part that repeats is kept."
 
 [[settings]]
 key = "seed"
@@ -49,28 +49,28 @@ default = 0
 min = 0
 max = 2147483647
 label = "Seed"
-help = "Another seed gives another take of the same description."
+help = "The starting number for the randomness. Another number gives another take of the same description."
 
 [[settings]]
 key = "loop"
 type = "bool"
 default = true
 label = "Make loops"
-help = "Where a clip comes back to the pose it was in, keep only that stretch and close it, so it can repeat without a jump. A clip that never comes back plays once."
+help = "Keeps the part of a motion that repeats and joins its ends, so it can play over and over without a jump. A motion that never repeats plays once."
 
 [[settings]]
 key = "in_place"
 type = "bool"
 default = true
 label = "Loops stay on the spot"
-help = "A looping walk or run stays where it is, as most game engines expect, and the game moves the character. Off: the clip itself travels."
+help = "A looping walk or run stays where it is and your game moves the character, as most game engines expect. Off: the character travels within the clip."
 
 [[settings]]
 key = "lock_feet"
 type = "bool"
 default = true
 label = "Hold feet on the ground"
-help = "A foot that stands on the ground is kept at one place, so it does not slide."
+help = "Stops feet from sliding while they stand on the ground."
 
 [[settings]]
 key = "steps"
@@ -79,7 +79,7 @@ default = 50
 min = 10
 max = 100
 label = "Steps"
-help = "Steps of the motion model. Fewer is faster and rougher."
+help = "Fewer is faster and rougher."
 
 [[settings]]
 key = "guidance"
@@ -88,14 +88,14 @@ default = 5.0
 min = 1.0
 max = 12.0
 label = "Guidance"
-help = "How closely the motion follows the description."
+help = "How closely the motion follows your description."
 
 [[settings]]
 key = "reuse_motion"
 type = "bool"
 default = false
 label = "Keep the motion"
-help = "Do not run the motion model again; fit the motion kept from the last run. For trying the other settings quickly. Ignored when the number of clips has changed."
+help = "Keeps the motion from the last run and only fits it to the model again. Use it to try the other settings quickly. Ignored if the number of clips has changed."
 
 # What has to be on disk for this stage to run; the start-up screen checks it.
 [[requires]]

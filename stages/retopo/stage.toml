@@ -1,6 +1,6 @@
 name = "retopo"
 title = "Low-poly mesh"
-description = "Rebuilds the prepared mesh as a light game mesh of a few thousand vertices with LATO.2, laid out the way an artist would model it."
+description = "Optional. Rebuilds the model as a light game mesh of a few thousand vertices, laid out much as an artist would model it."
 order = 5
 command = [".venv/bin/python", "run.py"]
 
@@ -29,7 +29,7 @@ key = "enabled"
 type = "bool"
 default = false
 label = "Make a low-poly mesh"
-help = "Needs scripts/setup-retopo.sh run once, and about 8 GB of free graphics memory. Off: this stage is skipped."
+help = "For games and animation. Needs scripts/setup-retopo.sh run once, and about 8 GB of free graphics memory."
 
 [[settings]]
 key = "vertex_count"
@@ -38,7 +38,7 @@ default = 4000
 min = 200
 max = 5000
 label = "Vertices"
-help = "How many vertices the low-poly mesh gets; triangles come out at about twice this. 5000 is the most LATO.2 makes."
+help = "How many points the low-poly mesh has. It gets about twice as many triangles. 5000 is the most this model can make."
 
 [[settings]]
 key = "seed"
@@ -47,7 +47,7 @@ default = 42
 min = 0
 max = 2147483647
 label = "Seed"
-help = "A different seed gives a different layout of the same shape. The same seed can still differ between graphics cards."
+help = "The starting number for the randomness. Another number gives another layout of the same shape. Results can differ between graphics cards."
 
 [[settings]]
 key = "vflow_steps"
@@ -56,7 +56,7 @@ default = 24
 min = 4
 max = 100
 label = "Vertex steps"
-help = "Sampling steps for placing the vertices."
+help = "Steps used to place the points. More takes longer."
 
 [[settings]]
 key = "tflow_steps"
@@ -65,7 +65,7 @@ default = 50
 min = 4
 max = 200
 label = "Topology steps"
-help = "Sampling steps for connecting the vertices into faces."
+help = "Steps used to join the points into triangles. More takes longer."
 
 [[settings]]
 key = "cfg"
@@ -74,21 +74,21 @@ default = 3.0
 min = 0.0
 max = 10.0
 label = "Guidance"
-help = "How strongly the vertices follow the picture of the model."
+help = "How strictly the points follow the look of the model. Rarely needs changing."
 
 [[settings]]
 key = "remove_inner_walls"
 type = "bool"
 default = true
 label = "Remove inner walls first"
-help = "Generated meshes often carry a second, hidden copy of their surface inside. Left in, it would be meshed too. Adds up to a few minutes on the CPU."
+help = "Generated models often have a second, hidden surface inside. This removes it, so no triangles are wasted there. Can add a few minutes."
 
 [[settings]]
 key = "rebuild_surface"
 type = "bool"
 default = true
 label = "Rebuild the surface"
-help = "Rebuilds LATO.2's faces as one surface with holes filled and every face pointing outward. Off keeps its faces as they come: overlapping in places, with holes."
+help = "Fills holes and makes every triangle face outward. Off: the mesh is kept as it was made, with some holes and overlaps."
 
 [[settings]]
 key = "min_part_fraction"
@@ -97,7 +97,7 @@ default = 0.001
 min = 0.0
 max = 0.5
 label = "Drop loose parts smaller than"
-help = "Disconnected pieces with fewer than this share of all faces are removed. 0 keeps everything."
+help = "Removes loose floating bits with less than this share of all triangles: 0.001 is a tenth of a percent. 0 keeps everything."
 
 # What has to be on disk for this stage to run; the start-up screen checks it.
 [[requires]]

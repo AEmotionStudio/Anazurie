@@ -1,6 +1,6 @@
 name = "bridge"
 title = "Mesh preparation"
-description = "Cleans the raw mesh, reduces it to a face budget, unwraps UVs and normalises its size so it can be textured."
+description = "Cleans up the detailed mesh and reduces it to a size that can be textured."
 order = 2
 command = [".venv/bin/python", "run.py"]
 
@@ -26,8 +26,8 @@ type = "int"
 default = 300000
 min = 5000
 max = 2000000
-label = "Face budget"
-help = "Triangles kept for texturing. Higher keeps more shape detail but unwraps more slowly."
+label = "Triangles"
+help = "How many triangles the textured model has. More keeps finer shapes, but takes longer and makes a larger file."
 
 [[settings]]
 key = "min_part_fraction"
@@ -36,7 +36,7 @@ default = 0.001
 min = 0.0
 max = 0.5
 label = "Drop loose parts smaller than"
-help = "Disconnected pieces with fewer than this share of all faces are removed. 0 keeps everything."
+help = "Removes loose floating bits with less than this share of all triangles: 0.001 is a tenth of a percent. 0 keeps everything."
 
 [[settings]]
 key = "size"
@@ -45,11 +45,11 @@ default = 1.0
 min = 0.01
 max = 100.0
 label = "Normalised size"
-help = "Length of the longest side of the bounding box after normalising."
+help = "Length of the model's longest side, in the file's units. For a height in metres, use Height when exporting."
 
 [[settings]]
 key = "unwrap"
 type = "bool"
 default = false
-label = "Unwrap UVs on the CPU"
-help = "Normally off: the texture stage unwraps on the GPU in seconds. The CPU unwrap (xatlas) takes minutes on large meshes; turn it on only if you want its UV layout."
+label = "Make UVs on the processor"
+help = "Leave this off: the texture stage lays the model out flat (its UVs) on the graphics card in seconds. This does it on the processor, which takes minutes on large meshes."

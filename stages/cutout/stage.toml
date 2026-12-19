@@ -1,6 +1,6 @@
 name = "cutout"
 title = "Cut-out"
-description = "Cuts the object out of the photo. Every later stage works from this cut-out, so what you see here is what the model is made from."
+description = "Cuts the object out of its background. The model is built from this cut-out, so anything missing here is missing from the model."
 order = -1
 command = [".venv/bin/python", "run.py"]
 
@@ -23,7 +23,7 @@ key = "enabled"
 type = "bool"
 default = true
 label = "Cut the object out first"
-help = "Off: each stage removes the background itself and there is nothing to check beforehand."
+help = "Leave this on. Off: each later stage removes the background itself, you cannot check the result first, and the TRELLIS.2 and Pixal3D rough-shape models only work if your photo already has a transparent background."
 
 [[settings]]
 key = "image"

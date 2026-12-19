@@ -1,6 +1,6 @@
 name = "lowbake"
 title = "Low-poly textures"
-description = "Carries the colour, surface detail, metallic and roughness of the textured model onto the low-poly mesh's own UVs, and adds an ambient occlusion map. The result is a game-ready model that looks like the detailed one."
+description = "Copies the colours and surface detail of the detailed model onto the low-poly mesh, so the game model looks like the detailed one."
 order = 7
 command = [".venv/bin/python", "run.py"]
 
@@ -43,7 +43,7 @@ key = "enabled"
 type = "bool"
 default = true
 label = "Texture the low-poly mesh"
-help = "Runs on the CPU. Skipped by itself when there is no low-poly mesh with UVs."
+help = "Runs on the processor. Skipped by itself when there is no low-poly mesh."
 
 [[settings]]
 key = "size"
@@ -51,7 +51,7 @@ type = "int"
 default = 2048
 choices = [1024, 2048, 4096]
 label = "Texture size"
-help = "Size of each map. 2048 suits a game character; 4096 makes files four times as large."
+help = "Width and height of each map in pixels. 2048 suits a game character. 4096 makes files about four times as large."
 
 [[settings]]
 key = "max_distance"
@@ -60,14 +60,14 @@ default = 0.03
 min = 0.002
 max = 0.5
 label = "Search distance"
-help = "How far from the low-poly surface to look for the detailed one, as a share of the model's size. Raise it if parts of the model come out blank."
+help = "How far to look from the low-poly surface for the detailed one, as a share of the model's size. Raise it if parts of the game model come out blank."
 
 [[settings]]
 key = "ambient_occlusion"
 type = "bool"
 default = true
 label = "Ambient occlusion map"
-help = "Darkens creases and covered places under soft light. Off: the map's red channel is left white."
+help = "Adds soft shading in creases and covered places."
 
 [[settings]]
 key = "occlusion_distance"
@@ -76,4 +76,4 @@ default = 0.25
 min = 0.01
 max = 4.0
 label = "Occlusion reach"
-help = "Only surfaces closer than this, as a share of the model's size, cast occlusion. Keep it short for characters that will be animated, so an arm does not leave a shadow on the body."
+help = "How far away another surface can be and still add that shading, as a share of the model's size. Keep it short for a character that will be animated, or an arm can leave a permanent shadow on the body."

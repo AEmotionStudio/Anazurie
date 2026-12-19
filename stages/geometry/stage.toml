@@ -1,6 +1,6 @@
 name = "geometry"
 title = "Geometry"
-description = "Builds a rough mesh from the photo with TRELLIS.2 or VecShape, or from a turnaround with Pixal3D, then adds detail with Direct3D-V3 or Hi3D."
+description = "Builds the shape in two passes: first a rough shape that sets the overall form, then a detail pass that adds the fine surface."
 order = 1
 command = [".venv/bin/python", "run.py"]
 
@@ -30,13 +30,13 @@ help = "Path inside the job folder. Leave empty to use the first image in input/
 key = "clay_image"
 type = "path"
 label = "Clay or normal-map image"
-help = "Optional grey clay render or normal map of the same view. Used in place of the photo for the detail pass, and usually gives finer detail."
+help = "Optional. A grey clay render or normal map of the same view. The detail pass follows it instead of the photo, usually with finer detail."
 
 [[settings]]
 key = "coarse_mesh"
 type = "path"
 label = "Your own rough mesh"
-help = "Optional OBJ, GLB or PLY aligned with the photo. Skips the rough-shape model."
+help = "Optional. An OBJ, GLB or PLY that lines up with the photo. Used instead of making a rough shape."
 
 [[settings]]
 key = "rough_model"
@@ -44,7 +44,11 @@ type = "string"
 default = "trellis2"
 choices = ["trellis2", "pixal3d", "vecshape"]
 label = "Rough-shape model"
-help = "Which model makes the rough shape from the photo. TRELLIS.2 takes about a minute and gives a clean shape with no tears; in testing it was the better base on three photos. It may turn the object to face its own way rather than the photo's. It runs as INT8 weights on the same private ComfyUI as the texture stage, needs the object cut out, about 10 GB of graphics memory, and scripts/setup-trellis.sh run once. Pixal3D, a TRELLIS.2 fine-tune, builds it from the four views the Turnaround stage draws instead of the photo alone, so the sides and back are seen rather than guessed; it needs that stage switched on and scripts/setup-pixal3d.sh run once. VecShape, the model Direct3D-V3 was published with, takes about two minutes and works without a cut-out."
+help = """
+Makes the overall form that the detail pass builds on.
+trellis2: TRELLIS.2, best for most things. Works from your one picture and guesses the sides and back. The model may not face the same way as in the picture. About a minute.
+pixal3d: Pixal3D, worth trying on a character when TRELLIS.2 gets the sides or back wrong. Works from four views, so Turnaround is switched on for you. About two and a half minutes with the drawing. Needs scripts/setup-pixal3d.sh run once.
+vecshape: VecShape, an older choice that also works with the cut-out stage off. About two minutes."""
 
 [[settings]]
 key = "detail_model"
@@ -52,14 +56,17 @@ type = "string"
 default = "direct3d-v3"
 choices = ["direct3d-v3", "hi3d"]
 label = "Detail model"
-help = "Which model turns the rough shape into the detailed mesh. Hi3D is a second opinion on the same rough shape: it follows the photo and has not been tried with a clay or normal-map reference. It runs as INT8 weights on the same private ComfyUI as the texture stage and needs scripts/setup-hi3d.sh run once. At 1024 it takes about two minutes and 8 GB of graphics memory."
+help = """
+Adds the fine surface to the rough shape.
+direct3d-v3: Direct3D-V3, the usual choice.
+hi3d: Hi3D, a second opinion when you do not like the first result. It has not been tested together with Enhance. About two minutes at 1024. Needs scripts/setup-hi3d.sh run once."""
 
 [[settings]]
 key = "enhance"
 type = "bool"
 default = false
 label = "Official Qwen reference (32 GB download)"
-help = "Makes the detail reference with the official full-precision Qwen-Image-2.1-Turbo code path. Prefer the Enhance stage, which does the same with files you already have. Ignored when a clay image or an Enhance result is present."
+help = "Leave this off and use the Enhance stage, which does the same with files you already have. This is the original, full-size version of that step. Ignored when Enhance is on or you supplied a clay image."
 
 [[settings]]
 key = "resolution"
@@ -67,7 +74,9 @@ type = "int"
 default = 1024
 choices = [512, 1024, 1536]
 label = "Detail resolution"
-help = "Stages run in order up to this value. With Direct3D-V3, 1536 is a further 6 GB download, doubles the time, and on a 12 GB card only fits with the token budget lowered to about 60000; in testing it added little over 1024. With Hi3D, 1536 fits as it is and takes about five minutes."
+help = """
+How finely the detail pass works. 1024 suits most models.
+1536 with Direct3D-V3 adds little, takes twice as long, needs another 6 GB download, and only fits a 12 GB graphics card with the token budget lowered to about 60000. With Hi3D it fits as it is and takes about five minutes."""
 
 [[settings]]
 key = "max_tokens"
@@ -76,7 +85,7 @@ default = 120000
 min = 20000
 max = 400000
 label = "Token budget"
-help = "The main memory dial. Lower it if the GPU runs out of memory; fine detail drops with it. Direct3D-V3 only: Hi3D sets its own budget per pass."
+help = "Lower this if the graphics card runs out of memory; some fine detail goes with it. Direct3D-V3 only."
 
 [[settings]]
 key = "steps"
@@ -84,7 +93,7 @@ type = "int"
 min = 1
 max = 100
 label = "Sampling steps"
-help = "Leave empty for the model's default per stage (25 for Hi3D)."
+help = "More steps take longer and can look cleaner. Leave empty for the model's own default."
 
 [[settings]]
 key = "cfg"
@@ -92,7 +101,7 @@ type = "float"
 min = 0.0
 max = 30.0
 label = "Guidance scale"
-help = "Leave empty for the model's default per stage. Hi3D has its own fixed guidance and ignores this."
+help = "How strictly the detail follows the picture. Leave empty for the model's own default. Hi3D ignores this."
 
 [[settings]]
 key = "seed"
@@ -101,6 +110,7 @@ default = 2026
 min = 0
 max = 2147483647
 label = "Seed"
+help = "The starting number for the randomness. Another number gives another shape from the same picture."
 
 [[settings]]
 key = "candidates"
@@ -109,7 +119,7 @@ default = 1
 min = 1
 max = 4
 label = "Rough shapes to try"
-help = "Makes this many rough shapes, each from the next seed, so the best one can be picked. Each extra one adds about a minute and a half. Only useful with the check-before-going-on box ticked."
+help = "Makes several rough shapes so you can pick the best one. Tick the check box above, or there is no chance to pick. Each extra shape adds up to a minute and a half."
 
 [[settings]]
 key = "pick"
@@ -118,7 +128,7 @@ default = 1
 min = 1
 max = 4
 label = "Rough shape to use"
-help = "Which of the rough shapes the detail pass builds on. Set for you when you pick one in the page."
+help = "Which rough shape the detail pass builds on. Set for you when you pick one in the viewer."
 
 [[settings]]
 key = "target_faces"
@@ -127,14 +137,14 @@ default = 4000000
 min = 0
 max = 20000000
 label = "Output triangles"
-help = "Triangle budget of the detailed mesh. 0 keeps every triangle."
+help = "The detailed mesh is reduced to this many triangles. 0 keeps them all."
 
 [[settings]]
 key = "one_stage_on_gpu"
 type = "bool"
 default = true
 label = "Keep one stage on the GPU at a time"
-help = "Moves each detail stage's model to the GPU only while it runs. Slightly slower, much less GPU memory. Direct3D-V3 only: with Hi3D, ComfyUI manages memory itself."
+help = "Uses much less graphics memory and is slightly slower. Direct3D-V3 only; Hi3D does this by itself."
 
 [[settings]]
 key = "steps_to_run"
@@ -142,7 +152,10 @@ type = "string"
 default = "all"
 choices = ["all", "coarse", "refine"]
 label = "Run"
-help = "'coarse' stops after the rough mesh so it can be checked; 'refine' continues from an existing rough mesh."
+help = """
+all: the rough shape, then the detail.
+coarse: stop after the rough shape.
+refine: only add detail, to a rough shape made earlier."""
 
 # The stage can stop after the rough shape so it can be checked, or reseeded,
 # before the slower detail pass.

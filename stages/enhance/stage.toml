@@ -1,6 +1,6 @@
 name = "enhance"
 title = "Enhance"
-description = "Optional. Turns the photo into a normal map (or clay render) with Qwen-Image 2.1, which the geometry stage then uses to add finer surface detail."
+description = "Optional. Redraws your picture, from the same angle, as a relief image that brings out fine surface detail: armour edges, engraving, folds. The detail pass follows it instead of the picture. To improve the sides and back, use Turnaround instead."
 order = 0
 command = [".venv/bin/python", "run.py"]
 
@@ -17,8 +17,10 @@ description = "Normal map or clay render of the photo"
 key = "enabled"
 type = "bool"
 default = false
-label = "Make a detail reference from the photo"
-help = "Off: this stage is skipped and the photo itself guides the detail pass. On: adds about a minute and uses the Qwen-Image 2.1 files in your ComfyUI models folder (non-commercial licence)."
+label = "Make a detail reference"
+help = """
+Worth trying when fine detail comes out soft. It can change small features such as eyes, so check the result under Detail reference above the viewer. Adds about a minute. Off: the detail pass follows the picture itself.
+Uses the Qwen-Image 2.1 files in your ComfyUI models folder (non-commercial licence)."""
 
 [[settings]]
 key = "image"
@@ -32,7 +34,9 @@ type = "string"
 default = "normal"
 choices = ["normal", "clay"]
 label = "Reference style"
-help = "normal: an RGB normal map (what Direct3D-V3 recommends). clay: a grey clay render."
+help = """
+normal: a normal map, where colours show which way each surface faces. The Direct3D-V3 detail model works best with this.
+clay: the object as plain grey clay."""
 
 [[settings]]
 key = "resolution"
@@ -41,7 +45,7 @@ default = 1280
 min = 512
 max = 2048
 label = "Reference size"
-help = "The reference is made at about this many pixels on a side."
+help = "Width and height of the reference, roughly, in pixels."
 
 [[settings]]
 key = "seed"
@@ -49,6 +53,7 @@ type = "int"
 default = 2026
 min = 0
 label = "Seed"
+help = "The starting number for the randomness. Another number gives another result from the same input. Try one if the reference changed something that matters."
 
 [[settings]]
 key = "timeout_minutes"
@@ -57,6 +62,7 @@ default = 20
 min = 1
 max = 240
 label = "Give up after (minutes)"
+help = "Stops this stage with an error if it has not finished after this long."
 
 # What has to be on disk for this stage to run; the start-up screen checks it.
 [[requires]]

@@ -1,6 +1,6 @@
 name = "rig"
 title = "Rig"
-description = "Gives the game model a skeleton and skin weights with SkinTokens, so it can be posed and animated. Several tries are made and the one that bends best is kept."
+description = "Optional. Gives the game model a skeleton, and sets which bones move which parts, so it can be posed and animated."
 order = 8
 command = [".venv/bin/python", "run.py"]
 
@@ -29,7 +29,7 @@ key = "enabled"
 type = "bool"
 default = false
 label = "Rig the model"
-help = "Needs scripts/setup-rig.sh run once. Rigs the game model, so the low-poly mesh has to be on as well; skipped by itself when there is none."
+help = "Needs a low-poly mesh, so switch that on as well; without one this stage is skipped. Needs scripts/setup-rig.sh run once."
 
 [[settings]]
 key = "tries"
@@ -38,7 +38,7 @@ default = 4
 min = 1
 max = 12
 label = "Tries"
-help = "SkinTokens gives a different skeleton for each seed. This many are made, a few seconds each, and the one that bends best is kept."
+help = "Makes this many skeletons, a few seconds each, and keeps the one that bends best."
 
 [[settings]]
 key = "seed"
@@ -47,7 +47,7 @@ default = 0
 min = 0
 max = 2147483647
 label = "Seed"
-help = "The first seed tried; the others follow it."
+help = "The starting number for the randomness. The first try uses this number and the others count up from it."
 
 [[settings]]
 key = "smoothing"
@@ -56,7 +56,7 @@ default = 2
 min = 0
 max = 6
 label = "Weight smoothing"
-help = "How many times each vertex's weights are averaged with its neighbours'. More makes joints bend more softly and tear less; too much makes stiff things such as a sword bend."
+help = "Higher makes joints bend more softly and tear less. Too high makes stiff things, such as armour or a weapon, bend too."
 
 [[settings]]
 key = "bone_names"
@@ -64,7 +64,12 @@ type = "string"
 default = "mixamo"
 choices = ["mixamo", "ue5", "vroid", "articulated"]
 label = "Bone names"
-help = "mixamo: Mixamo's names and rest pose, so Mixamo animations fit. ue5: Unreal Engine's names, with a root bone. vroid: VRM names. articulated: bone_0, bone_1 and so on."
+help = """
+Choose what matches the program you will use the model in.
+mixamo: fits Mixamo animations.
+ue5: Unreal Engine.
+vroid: VRM avatars.
+articulated: plain numbers (bone_0, bone_1)."""
 
 [[settings]]
 key = "skeleton_style"
@@ -72,15 +77,21 @@ type = "string"
 default = "articulation"
 choices = ["articulation", "vroid", "rignet"]
 label = "Skeleton style"
-help = "The kind of rig SkinTokens imitates. articulation: detailed, can have fingers. vroid: anime avatar, can add hair and skirt bones. rignet: a simpler game rig."
+help = """
+articulation: detailed, can include fingers.
+vroid: anime avatar, can include hair and skirt bones.
+rignet: simpler, with fewer bones."""
 
 [[settings]]
 key = "weights"
 type = "string"
 default = "full"
 choices = ["full", "int8"]
-label = "Model weights"
-help = "full: 1.0 GB. int8: 0.7 GB, fetched with scripts/setup-rig.sh --int8."
+label = "Rigging model size"
+help = """
+Which version of the rigging model to use.
+full: 1.0 GB.
+int8: smaller, 0.7 GB; fetch it with scripts/setup-rig.sh --int8."""
 
 # What has to be on disk for this stage to run; the start-up screen checks it.
 [[requires]]

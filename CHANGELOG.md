@@ -2,6 +2,17 @@
 
 What changed in 3DStudio, newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-19: clearer settings, and cut-outs of drawn pictures
+
+### Changed
+
+- Choosing the **Pixal3D** rough-shape model in the page switches **Turnaround** on, and choosing another switches it off. The page warns, with a button to put it right, when one is on without the other.
+- Every settings panel starts with what the stage is for, and the explanations are rewritten in plainer words, one line per choice. They no longer refer to our own test objects.
+
+### Fixed
+
+- Jobs started from a description often kept their white background. Qwen-Image saves its pictures with a slightly noisy alpha channel, and the cut-out stage took a single soft pixel for a background that was already transparent, so it skipped the removal. A picture now counts as already cut out only when at least 1% of it is see-through, and **Picture from text** saves without an alpha channel.
+
 ## 2026-12-15: a turnaround, and Pixal3D
 
 ### Added

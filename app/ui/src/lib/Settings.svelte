@@ -2,7 +2,8 @@
   import type { Manifest, Params, Setting } from "./api";
 
   // `values` holds only what the user changed; everything else uses the stage's default.
-  let { stages, values = $bindable() }: { stages: Manifest[]; values: Params } = $props();
+  // `ownShape`: the user supplied a rough mesh, so no rough-shape model runs.
+  let { stages, values = $bindable(), ownShape = false }: { stages: Manifest[]; values: Params; ownShape?: boolean } = $props();
 
   const shown = (m: Manifest) => m.settings.filter((s) => s.type !== "path");
 
@@ -19,8 +20,36 @@
     }
     if (value === undefined || value === s.default) delete next[s.key];
     else next[s.key] = value;
-    values = { ...values, [stage]: next };
+    apply(stage, next);
   }
+
+  // The drawn views and the Pixal3D rough-shape model are only of use together, so choosing
+  // the model switches the Turnaround stage, and leaving it switches the stage off again.
+  const roughModel = (v: Params) => v.geometry?.rough_model ?? stages.find((m) => m.name === "geometry")?.settings.find((s) => s.key === "rough_model")?.default;
+  const linked = $derived(stages.some((m) => m.name === "turnaround"));
+
+  function apply(stage: string, next: Record<string, unknown>) {
+    const before = roughModel(values) === "pixal3d";
+    const changed = { ...values, [stage]: next };
+    const after = roughModel(changed) === "pixal3d";
+    if (linked && before !== after) changed.turnaround = withViews(changed, after);
+    values = changed;
+  }
+
+  function withViews(v: Params, on: boolean): Record<string, unknown> {
+    const { enabled: _, ...rest } = v.turnaround ?? {};
+    return on ? { ...rest, enabled: true } : rest;
+  }
+
+  const drawn = $derived(values.turnaround?.enabled === true);
+  const pixal = $derived(roughModel(values) === "pixal3d");
+  const problem = $derived.by(() => {
+    if (!linked) return null;
+    if (drawn && ownShape) return "unused-own";
+    if (drawn && !pixal) return "unused";
+    if (!drawn && pixal && !ownShape) return "missing";
+    return null;
+  });
 
   const changed = (stage: string) => Object.keys(values[stage] ?? {}).length;
 </script>
@@ -37,15 +66,16 @@
             class="link"
             onclick={(e) => {
               e.preventDefault();
-              values = { ...values, [m.name]: {} };
+              apply(m.name, {});
             }}>Reset</button
           >
         {/if}
       </summary>
+      {#if m.description}<p class="about">{m.description}</p>{/if}
       <div class="grid">
         {#each shown(m) as s (s.key)}
           {@const id = `${m.name}-${s.key}`}
-          <label for={id} title={s.help ?? ""}>{s.label ?? s.key}</label>
+          <label for={id}>{s.label ?? s.key}</label>
           {#if s.type === "bool"}
             <input {id} type="checkbox" checked={current(m.name, s) === true} onchange={(e) => set(m.name, s, e.currentTarget.checked)} />
           {:else if s.choices}
@@ -72,6 +102,9 @@
               onchange={(e) => set(m.name, s, e.currentTarget.value)}
             />
           {/if}
+          {#if m.name === "geometry" && s.key === "rough_model" && pixal && drawn && !ownShape}
+            <p class="note" role="status">Turnaround is switched on, because Pixal3D builds from its four views.</p>
+          {/if}
           {#if s.help}<p class="help">{s.help}</p>{/if}
         {/each}
       </div>
@@ -79,7 +112,47 @@
   {/if}
 {/each}
 
+{#if problem}
+  <div class="warning" role="status">
+    {#if problem === "missing"}
+      <p>Pixal3D needs the four views that Turnaround draws, but Turnaround is off. The job will stop with an error.</p>
+      <button type="button" onclick={() => (values = { ...values, turnaround: withViews(values, true) })}>Switch Turnaround on</button>
+    {:else}
+      <p>
+        {problem === "unused-own"
+          ? "Turnaround is on, but its views will not be used: the shape is built from your own rough mesh."
+          : "Turnaround is on, but its views will not be used: only the Pixal3D rough-shape model builds from them."}
+      </p>
+      {#if problem === "unused"}
+        <button type="button" onclick={() => apply("geometry", { ...(values.geometry ?? {}), rough_model: "pixal3d" })}>Use Pixal3D</button>
+      {/if}
+      <button type="button" onclick={() => (values = { ...values, turnaround: withViews(values, false) })}>Switch Turnaround off</button>
+    {/if}
+  </div>
+{/if}
+
 <style>
+  .about {
+    margin: 0;
+    padding: 0 0.75rem 0.5rem;
+    font-size: 0.82rem;
+  }
+  .note {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 0.78rem;
+    color: var(--accent);
+  }
+  .warning {
+    margin-top: 0.5rem;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid #b98a2f;
+    border-radius: var(--radius);
+    font-size: 0.82rem;
+  }
+  .warning p {
+    margin: 0 0 0.5rem;
+  }
   .stage {
     border: 1px solid var(--line);
     border-radius: var(--radius);
@@ -117,6 +190,7 @@
   .help {
     grid-column: 1 / -1;
     margin: -0.25rem 0 0.3rem;
+    white-space: pre-line;
     font-size: 0.78rem;
     color: var(--muted);
   }

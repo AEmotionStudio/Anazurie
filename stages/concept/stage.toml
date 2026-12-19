@@ -1,0 +1,74 @@
+name = "concept"
+title = "Picture from text"
+description = "Optional. Draws a picture from a description with Qwen-Image 2.1, for when there is no photo. Every later stage builds the model from this picture."
+order = -2
+command = [".venv/bin/python", "run.py"]
+
+[[outputs]]
+key = "image"
+file = "image.png"
+description = "The picture drawn from the description"
+
+[[settings]]
+key = "enabled"
+type = "bool"
+default = false
+label = "Draw the picture from a description"
+help = "Switched on for you when a job is started from a description instead of a photo. Uses the Qwen-Image 2.1 files in your ComfyUI models folder (non-commercial licence)."
+
+[[settings]]
+key = "prompt"
+type = "string"
+default = ""
+label = "Description"
+help = "What to make, in a sentence or two. Set for you when a job is started from a description."
+
+[[settings]]
+key = "framing"
+type = "bool"
+default = true
+label = "Frame it for 3D"
+help = "Adds to the description that the picture shows one whole object, centred, from the front, on a plain white background in even light, which is what the later stages build best from. Off: the description is used as written."
+
+[[settings]]
+key = "resolution"
+type = "int"
+default = 1024
+min = 512
+max = 2048
+label = "Picture size"
+help = "The picture is drawn at this many pixels on a side. Later stages work at 1024 or less, so larger mostly costs time."
+
+[[settings]]
+key = "seed"
+type = "int"
+default = 2026
+min = 0
+max = 2147483647
+label = "Seed"
+
+[[settings]]
+key = "timeout_minutes"
+type = "int"
+default = 20
+min = 1
+max = 240
+label = "Give up after (minutes)"
+
+# With "check before going on" ticked, a job made from a description stops here
+# first. A job made from a photo skips this stage and goes straight on.
+[pause]
+label = "Check the picture, the cut-out and the rough shape before going on"
+message = "The picture is ready. The model is built from it, so look at it now: if it is not what you meant, draw another or start again with different words."
+accept = "Looks right, continue"
+retry = "Try another picture"
+
+# What has to be on disk for this stage to run; the start-up screen checks it.
+[[requires]]
+name = "Qwen-Image 2.1"
+files = [
+  "comfy:diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors | comfy:diffusion_models/qwen_image_2.1_int8_convrot.safetensors + comfy:loras/qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors",
+  "comfy:text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+  "comfy:vae/qwen_image_2.1_vae_bf16.safetensors",
+]
+setup = "Comfy-Org/Qwen-Image-2.1 on Hugging Face, into a ComfyUI models folder"

@@ -21,6 +21,7 @@
   import JobCard from "./lib/JobCard.svelte";
   import Settings from "./lib/Settings.svelte";
   import Viewer, { type Light, type Mode } from "./lib/Viewer.svelte";
+  import { preview } from "./lib/preview";
 
   let stages = $state<Manifest[]>([]);
   let jobs = $state<Job[]>([]);
@@ -29,6 +30,10 @@
   let presetName = $state("");
   const preset = $derived(presets.find((p) => p.name === presetName) ?? null);
   let photos = $state<File[]>([]);
+  // A job starts from photos, or from a description drawn into a picture first.
+  let source = $state<"photos" | "text">("photos");
+  let prompt = $state("");
+  let photoSize = $state("");
   let clay = $state<File | null>(null);
   let coarse = $state<File | null>(null);
   let views = $state<Record<string, File>>({});
@@ -47,7 +52,18 @@
   let pick = $state<string | null>(null);
   let now = $state(Date.now());
   let review = $state(false);
-  const pauseLabel = $derived(stages.find((m) => m.pause)?.pause?.label ?? null);
+  const canDescribe = $derived(stages.some((m) => m.name === "concept"));
+  // The check box names the first place the job will stop: the drawn picture only for a description.
+  const pauseLabel = $derived(
+    stages.find((m) => m.pause && (source === "text" ? true : m.name !== "concept"))?.pause?.label ?? null,
+  );
+  // The picture stage's switch and description are set by the server from the job; its other settings only matter for a description.
+  const settingStages = $derived(
+    source === "text"
+      ? stages.map((m) => (m.name === "concept" ? { ...m, settings: m.settings.filter((s) => s.key !== "enabled" && s.key !== "prompt") } : m))
+      : stages.filter((m) => m.name !== "concept"),
+  );
+  const ready = $derived(source === "text" ? prompt.trim().length > 0 : photos.length > 0);
 
   const isImage = (file: File) => /^image\/(png|jpeg|webp)$/.test(file.type);
   const selected = $derived(jobs.find((j) => j.id === selectedId) ?? null);
@@ -74,6 +90,7 @@
     { key: "unwrap.layout", label: "UV layout" },
     { key: "enhance.reference", label: "Detail reference" },
     { key: "cutout.cutout", label: "Cut-out" },
+    { key: "concept.image", label: "Drawn picture" },
   ];
   const available = $derived.by(() => {
     const found: { key: string; label: string; file: string; image: boolean }[] = [];
@@ -87,7 +104,7 @@
       else if (/\.(png|jpe?g|webp)$/.test(lower)) found.push({ ...c, file, image: true });
     }
     const photo = selected?.params.geometry?.image ?? selected?.params.texture?.image;
-    if (typeof photo === "string") found.push({ key: "input.photo", label: "Photo", file: photo, image: true });
+    if (typeof photo === "string" && !photo.startsWith("concept/")) found.push({ key: "input.photo", label: "Photo", file: photo, image: true });
     // Several rough shapes to choose from: number the first one too.
     if (found.some((c) => c.key === "geometry.coarse_mesh_2")) {
       const first = found.find((c) => c.key === "geometry.coarse_mesh");
@@ -109,6 +126,7 @@
       available.find((c) => !c.image && c.key !== "geometry.mesh") ??
       available.find((c) => c.key === "enhance.reference") ??
       available.find((c) => c.key === "cutout.cutout") ??
+      available.find((c) => c.key === "concept.image") ??
       null,
   );
   const canExport = $derived(
@@ -191,10 +209,12 @@
       return;
     }
     problem = "";
+    if (!photos.length) photoSize = "";
     photos = [...photos, ...good];
   }
 
   async function start() {
+    if (source === "text") return startFromText();
     sending = true;
     problem = "";
     const batch = photos;
@@ -228,6 +248,23 @@
     }
   }
 
+  async function startFromText() {
+    sending = true;
+    problem = "";
+    try {
+      // The server names the job after the description.
+      const job = await createJob({ prompt: prompt.trim(), name: "", params, review });
+      upsert(job);
+      selectedId = job.id;
+      pick = null;
+      prompt = "";
+    } catch (error) {
+      problem = error instanceof Error ? error.message : String(error);
+    } finally {
+      sending = false;
+    }
+  }
+
   $effect(() => {
     // Follow the newest job until the user picks one.
     if (!selectedId && jobs.length) selectedId = jobs[0].id;
@@ -247,6 +284,28 @@
   <section class="left">
     <h1>3DStudio</h1>
 
+    {#if canDescribe}
+      <div class="group source" role="group" aria-label="Start from">
+        <button type="button" class:on={source === "photos"} onclick={() => (source = "photos")}>From photos</button>
+        <button type="button" class:on={source === "text"} onclick={() => (source = "text")}>From a description</button>
+      </div>
+    {/if}
+
+    {#if source === "text"}
+      <label class="describe">
+        <span>Describe the object</span>
+        <textarea
+          bind:value={prompt}
+          rows="4"
+          maxlength="2000"
+          placeholder="A bronze knight with a round shield and a red cape"
+          onkeydown={(e) => {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && ready && !sending) start();
+          }}
+        ></textarea>
+      </label>
+      <p class="tip">A picture is drawn from this first, with Qwen-Image 2.1, and the model is built from the picture. Say what it is, what it is made of and its colours. One object works best. Tick the check box below to see the picture before the model is made.</p>
+    {:else}
     <label
       class="drop"
       class:dragging
@@ -275,12 +334,34 @@
     </label>
     <p class="tip">Best results: one object, seen from the front, in flat even light. Shadows and highlights in the photo end up painted onto the model.</p>
 
-    {#if photos.length}
-      <ul class="photos">
+    {#if photos.length === 1}
+      {@const photo = photos[0]}
+      <figure class="chosen">
+        <div class="frame checker">
+          {#key photo}
+            <img
+              use:preview={photo}
+              alt={photo.name}
+              onload={(e) => {
+                const img = e.currentTarget as HTMLImageElement;
+                photoSize = `${img.naturalWidth} × ${img.naturalHeight}`;
+              }}
+            />
+          {/key}
+        </div>
+        <figcaption>
+          <span class="name" title={photo.name}>{photo.name}</span>
+          <span class="meta">{photoSize ? `${photoSize} · ` : ""}{formatBytes(photo.size)}</span>
+          <button type="button" class="link" onclick={() => { photos = []; photoSize = ""; }}>Remove</button>
+        </figcaption>
+      </figure>
+    {:else if photos.length > 1}
+      <ul class="thumbs">
         {#each photos as photo (photo)}
-          <li>
+          <li title={photo.name}>
+            <div class="frame checker"><img use:preview={photo} alt={photo.name} /></div>
             <span>{photo.name}</span>
-            <button type="button" class="link" onclick={() => (photos = photos.filter((p) => p !== photo))}>Remove</button>
+            <button type="button" class="remove" aria-label={`Remove ${photo.name}`} onclick={() => (photos = photos.filter((p) => p !== photo))}>✕</button>
           </li>
         {/each}
       </ul>
@@ -291,6 +372,7 @@
       <label>
         <span>Clay render or normal map of the same view</span>
         <input type="file" accept="image/png,image/jpeg,image/webp" disabled={photos.length > 1} onchange={(e) => (clay = e.currentTarget.files?.[0] ?? null)} />
+        {#if clay}<img class="mini" use:preview={clay} alt="Clay render or normal map" />{/if}
       </label>
       <label>
         <span>Your own rough mesh (GLB, OBJ, PLY)</span>
@@ -312,9 +394,11 @@
               views = next;
             }}
           />
+          {#if views[v.key]}<img class="mini" use:preview={views[v.key]} alt={v.label} />{/if}
         </label>
       {/each}
     </details>
+    {/if}
 
     {#if pauseLabel}
       <label class="check">
@@ -342,10 +426,10 @@
       {#if preset?.description}<p class="tip">{preset.description}</p>{/if}
     {/if}
 
-    <Settings {stages} bind:values={params} />
+    <Settings stages={settingStages} bind:values={params} />
 
-    <button type="button" class="primary start" disabled={!photos.length || sending} onclick={start}>
-      {sending ? "Sending…" : photos.length > 1 ? `Make ${photos.length} models` : "Make model"}
+    <button type="button" class="primary start" disabled={!ready || sending} onclick={start}>
+      {sending ? "Sending…" : source === "photos" && photos.length > 1 ? `Make ${photos.length} models` : "Make model"}
     </button>
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
   </section>
@@ -417,6 +501,9 @@
     {/if}
     {#if shown?.key === "cutout.cutout"}
       <p class="tip">Everything is built from this cut-out. If part of the object is missing or background was kept, use a cleaner photo, or one that already has a transparent background.</p>
+    {/if}
+    {#if shown?.key === "concept.image"}
+      <p class="tip">Drawn from your description; everything after is built from this picture. Not what you meant? Use Try another picture while the job waits, or start again with different words.</p>
     {/if}
     {#if shown?.key === "enhance.reference"}
       <p class="tip">The detail pass follows this image. If it changed something that matters, such as the eyes or an emblem, run the job again with Enhance off or with a new Enhance seed.</p>
@@ -542,22 +629,114 @@
     font-size: 0.8rem;
     color: var(--muted);
   }
-  .photos {
-    list-style: none;
+  .source {
+    margin-bottom: 0.75rem;
+  }
+  .source button {
+    flex: 1;
+  }
+  .describe {
+    display: grid;
+    gap: 0.35rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+  .describe textarea {
+    font: inherit;
+    font-weight: normal;
+    resize: vertical;
+    min-height: 5rem;
+    padding: 0.5rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+    color: var(--text);
+  }
+  .describe textarea:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .checker {
+    background: repeating-conic-gradient(#2b2e34 0% 25%, #1f2125 0% 50%) 0 0 / 16px 16px;
+  }
+  .frame {
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .frame img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .chosen {
     margin: 0 0 0.75rem;
-    padding: 0;
-    font-size: 0.86rem;
   }
-  .photos li {
+  .chosen .frame {
+    height: 16rem;
+    border: 1px solid var(--line);
+  }
+  .chosen figcaption {
     display: flex;
-    justify-content: space-between;
+    align-items: baseline;
     gap: 0.5rem;
-    padding: 0.15rem 0;
+    margin-top: 0.35rem;
+    font-size: 0.84rem;
   }
-  .photos span {
+  .chosen .name {
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .chosen .meta {
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .thumbs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+    list-style: none;
+    margin: 0 0 0.75rem;
+    padding: 0;
+    font-size: 0.75rem;
+  }
+  .thumbs li {
+    position: relative;
+    display: grid;
+    gap: 0.2rem;
+    min-width: 0;
+  }
+  .thumbs .frame {
+    aspect-ratio: 1;
+    border: 1px solid var(--line);
+  }
+  .thumbs span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+  }
+  .thumbs .remove {
+    position: absolute;
+    top: 0.25rem;
+    right: 0.25rem;
+    padding: 0 0.35rem;
+    line-height: 1.4;
+    font-size: 0.75rem;
+  }
+  .extras .mini {
+    width: 4rem;
+    height: 4rem;
+    object-fit: contain;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: #1b1d21;
+  }
+  .extras .side .mini {
+    grid-column: 2;
   }
   .extras {
     margin-bottom: 0.5rem;

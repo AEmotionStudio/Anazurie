@@ -786,3 +786,28 @@ The export stage now writes the game character, not only the detailed model, and
 
 - Root-motion clips, a ready-made Unity or Unreal material, VRM export, USD, level-of-detail meshes, a collision shape.
 
+## Models from a description (2026-12-15)
+
+**Why not TRELLIS's own text mode.** The text-to-3D models are the original TRELLIS (v1, `TRELLIS-text-large` and `-xlarge`); TRELLIS.2, which this project runs, takes only an image. Microsoft's own notes rate the v1 text models below its image models, and bringing them in would mean a second, older TRELLIS code base beside the ComfyUI route. Drawing a picture first and handing it to the existing pipeline uses files already on disk and keeps every later stage the same.
+
+**What was added.** A `concept` stage (order -2, before cut-out), off unless the job was started from a description. It runs Qwen-Image 2.1 on the private ComfyUI with the Enhance stage's graph minus the photo: `TextEncodeQwenImage21` with no reference image gives an empty latent of the size asked for (1024 square by default), the Turbo 8-step schedule at CFG 1, the same INT8 files. With `framing` on, the words get a fixed sentence asking for one whole object, centred, from the front, on plain white, in soft even light. The server takes a `prompt` form field (or `studio run --prompt`), refuses a photo and a description together, turns the stage on, and points the image settings of cut-out, enhance, geometry and texture at `concept/image.png`. The stage has a check without a setting, so **Try another picture** reruns it with a new seed; a photo job skips it and goes straight on. `find_model` and `need_model` moved from the Enhance stage to `stages/comfylib.py`.
+
+**Measured (RTX 4070, scratch jobs folder, the new release build)**
+
+| | Result |
+|---|---|
+| Picture, first run (ComfyUI starting included) | 32–33 s |
+| Picture, again with a new seed | 28–29 s |
+| Graphics memory during the picture | ComfyUI took 10.5 GB of the 11.1 GB free; it uses what the card has, as with Hi3D |
+| Cut-out of the picture | 11 s |
+| TRELLIS.2 rough shape from it | 1 min 56 s (115 s in the step), 5.36M triangles reduced to 1M |
+
+**Checked**
+
+- "a small bronze frog statue sitting on a round stone base" and "a carved wooden owl with large round eyes": both pictures show one whole object, centred, on white, with no cast shadow. The cut-out of the frog is clean, and a quick render of its TRELLIS.2 rough shape from the front and side shows the frog, its toes and the stone base.
+- `studio rerun <job> --from concept --set concept.seed=4242` draws a new picture and keeps the description. Before the fix in `set_params`, `--set` replaced the stage's settings whole, the stage was skipped, and the job went on to the cut-out.
+- A photo job with `--review` still stops at the cut-out first; the picture stage shows as off.
+- `/api/jobs` refuses a photo with a description, neither, a blank description, and a description with a side view; no job folder is left behind.
+- **On the page** (headless Chromium): one photo shows a large preview with "1024 × 1024 · 1 MB"; three show as a grid, and ✕ removes one. **From a description** changes the check-box label, hides the extras, and shows only framing, size, seed and time limit under Picture from text settings (none of them in photo mode). Starting the owl job stopped at the picture, with its thumbnail on the card and **Drawn picture** above the viewer; **Try another picture** drew a different owl. A photo job's card leaves out the picture row. No page errors.
+
+**Not checked:** a whole description job to the end (stages after the rough shape are the photo pipeline unchanged); `framing` off; picture sizes other than 1024.

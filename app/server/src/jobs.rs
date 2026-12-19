@@ -156,6 +156,37 @@ pub fn sniff_mesh(file_name: &str, head: &[u8]) -> Option<&'static str> {
 /// Extra photos of the object's other sides, used by the texture stage.
 pub const VIEWS: [&str; 5] = ["view_right", "view_back", "view_left", "view_top", "view_bottom"];
 
+/// Stage settings that name the picture a job is built from.
+const IMAGE_WIRING: [(&str, &str); 4] = [("cutout", "image"), ("enhance", "image"), ("geometry", "image"), ("texture", "image")];
+
+/// Where the concept stage writes the picture it draws from a description.
+pub const CONCEPT_IMAGE: &str = "concept/image.png";
+
+/// Longest description accepted, in characters.
+pub const PROMPT_MAX_CHARS: usize = 2000;
+
+/// A description for the concept stage: trimmed, spaces evened out, line breaks
+/// kept, other control characters dropped. Refused when empty or too long.
+pub fn clean_prompt(text: &str) -> Result<String, String> {
+    let kept: String = text.chars().map(|c| if c == '\t' || c == '\r' { ' ' } else { c }).filter(|c| *c == '\n' || !c.is_control()).collect();
+    let lines: Vec<String> = kept.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    let text = lines.join("\n").trim().to_string();
+    if text.is_empty() {
+        return Err("The description is empty.".into());
+    }
+    if text.chars().count() > PROMPT_MAX_CHARS {
+        return Err(format!("The description is longer than {PROMPT_MAX_CHARS} characters."));
+    }
+    Ok(text)
+}
+
+/// A job name from a description: its first line, at most 80 characters.
+pub fn name_from_prompt(prompt: &str) -> String {
+    let first = prompt.lines().next().unwrap_or("").trim();
+    let name: String = first.chars().take(80).collect();
+    if name.is_empty() { "Untitled".into() } else { name }
+}
+
 /// The kinds of file a job can be given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Upload {
@@ -196,7 +227,7 @@ impl Upload {
     /// Stage settings that must point at this upload.
     fn wiring(self) -> Vec<(&'static str, &'static str)> {
         match self {
-            Upload::Image => vec![("cutout", "image"), ("enhance", "image"), ("geometry", "image"), ("texture", "image")],
+            Upload::Image => IMAGE_WIRING.to_vec(),
             Upload::ClayImage => vec![("geometry", "clay_image")],
             Upload::CoarseMesh => vec![("geometry", "coarse_mesh")],
             Upload::View(view) => vec![("texture", view)],
@@ -347,16 +378,33 @@ impl Hub {
         Ok(rel)
     }
 
-    /// Record a job whose folder and input files are in place.
-    pub fn register(&self, id: &str, name: &str, mut params: Map<String, Value>, uploads: &[(Upload, String)], review: bool) -> Job {
+    /// True when jobs can be started from a description (the concept stage is installed).
+    pub fn takes_prompts(&self) -> bool {
+        self.manifest("concept").is_some_and(|m| m.setting("prompt").is_some() && m.setting("enabled").is_some())
+    }
+
+    /// Record a job whose folder and input files are in place. With `prompt`
+    /// (already passed through [`clean_prompt`]) the concept stage draws the
+    /// picture and every stage that reads the photo reads that picture instead.
+    pub fn register(&self, id: &str, name: &str, mut params: Map<String, Value>, uploads: &[(Upload, String)], prompt: Option<&str>, review: bool) -> Job {
+        let mut set = |stage: &str, key: &str, value: Value| {
+            if self.manifest(stage).is_some_and(|m| m.setting(key).is_some()) {
+                let entry = params.entry(stage.to_string()).or_insert_with(|| Value::Object(Map::new()));
+                if let Some(obj) = entry.as_object_mut() {
+                    obj.insert(key.to_string(), value);
+                }
+            }
+        };
         for (kind, rel) in uploads {
             for (stage, key) in kind.wiring() {
-                if self.manifest(stage).is_some_and(|m| m.setting(key).is_some()) {
-                    let entry = params.entry(stage.to_string()).or_insert_with(|| Value::Object(Map::new()));
-                    if let Some(obj) = entry.as_object_mut() {
-                        obj.insert(key.to_string(), Value::String(rel.clone()));
-                    }
-                }
+                set(stage, key, Value::String(rel.clone()));
+            }
+        }
+        if let Some(prompt) = prompt {
+            set("concept", "enabled", Value::Bool(true));
+            set("concept", "prompt", Value::String(prompt.to_string()));
+            for (stage, key) in IMAGE_WIRING {
+                set(stage, key, Value::String(CONCEPT_IMAGE.into()));
             }
         }
         let job = Job {
@@ -381,9 +429,11 @@ impl Hub {
         if job.status.is_active() {
             return Err("the job is running; cancel it first".into());
         }
-        // Keep the wiring to uploaded files unless the caller replaces it.
+        // Keep the wiring to uploaded files, and the description a job was
+        // started from, unless the caller replaces them.
         if let Some(old) = job.params.get(stage).and_then(Value::as_object) {
-            for spec in m.settings.iter().filter(|s| s.kind == "path") {
+            let from_creation = |key: &str| stage == "concept" && (key == "prompt" || key == "enabled");
+            for spec in m.settings.iter().filter(|s| s.kind == "path" || from_creation(&s.key)) {
                 if let (Some(v), false) = (old.get(&spec.key), checked.contains_key(&spec.key)) {
                     checked.insert(spec.key.clone(), v.clone());
                 }
@@ -861,6 +911,16 @@ async fn stop_unit(unit: &str, signal: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prompts_are_cleaned() {
+        assert_eq!(clean_prompt("  a  bronze\tfrog \r\n\n on a rock\u{7}  ").unwrap(), "a bronze frog\n\non a rock");
+        assert!(clean_prompt(" \n\t ").is_err());
+        assert!(clean_prompt(&"x".repeat(PROMPT_MAX_CHARS + 1)).is_err());
+        assert!(clean_prompt(&"é".repeat(PROMPT_MAX_CHARS)).is_ok());
+        assert_eq!(name_from_prompt("a knight\nwith a shield"), "a knight");
+        assert_eq!(name_from_prompt(&"y".repeat(100)).chars().count(), 80);
+    }
 
     #[test]
     fn image_types() {

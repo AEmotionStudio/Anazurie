@@ -30,16 +30,22 @@ struct Cli {
     command: Cmd,
 }
 
+// Parsed once at start-up, so the size of the Run variant does not matter.
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 enum Cmd {
     /// List the stages and their settings.
     Stages,
     /// List the presets and what each one changes.
     Presets,
-    /// Turn one photo into a textured model and wait for it.
+    /// Turn one photo, or a description, into a textured model and wait for it.
+    #[command(group(clap::ArgGroup::new("source").required(true).args(["image", "prompt"])))]
     Run {
         /// PNG, JPEG or WebP photo.
-        image: PathBuf,
+        image: Option<PathBuf>,
+        /// Describe the object instead of giving a photo; a picture is drawn from it first.
+        #[arg(long, conflicts_with_all = ["clay_image", "coarse_mesh", "view_right", "view_back", "view_left", "view_top", "view_bottom"])]
+        prompt: Option<String>,
         /// Name shown for the job.
         #[arg(long)]
         name: Option<String>,
@@ -70,7 +76,7 @@ enum Cmd {
         /// Change a setting, for example --set geometry.max_tokens=75000
         #[arg(long = "set", value_name = "STAGE.KEY=VALUE")]
         set: Vec<String>,
-        /// Stop to check the cut-out and the rough shape; go on with `studio continue <job>`.
+        /// Stop to check the picture (from a description), the cut-out and the rough shape; go on with `studio continue <job>`.
         #[arg(long)]
         review: bool,
     },
@@ -332,7 +338,7 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
             println!("{} {}", term::green("Freed"), term::bytes(total));
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Run { image, name, clay_image, coarse_mesh, view_right, view_back, view_left, view_top, view_bottom, preset, set, review } => {
+        Cmd::Run { image, prompt, name, clay_image, coarse_mesh, view_right, view_back, view_left, view_top, view_bottom, preset, set, review } => {
             let base = match &preset {
                 None => Map::new(),
                 Some(name) => {
@@ -341,9 +347,16 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
                 }
             };
             let params = hub.validate_params(&overlay(&base, &parse_sets(&set)?))?;
+            let prompt = match prompt {
+                Some(_) if !hub.takes_prompts() => {
+                    return Err("jobs cannot be started from a description: the concept stage is missing".into());
+                }
+                Some(text) => Some(jobs::clean_prompt(&text)?),
+                None => None,
+            };
             let (id, dir) = hub.new_job_dir()?;
             let given = [
-                (Upload::Image, Some(image.clone())),
+                (Upload::Image, image.clone()),
                 (Upload::ClayImage, clay_image),
                 (Upload::CoarseMesh, coarse_mesh),
                 (Upload::View("view_right"), view_right),
@@ -364,8 +377,12 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
                     }
                 }
             }
-            let name = name.unwrap_or_else(|| image.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").to_string());
-            hub.register(&id, &name, params, &uploads, review);
+            let name = name.unwrap_or_else(|| match (&prompt, &image) {
+                (Some(text), _) => jobs::name_from_prompt(text),
+                (None, Some(image)) => image.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").to_string(),
+                (None, None) => "Untitled".to_string(),
+            });
+            hub.register(&id, &name, params, &uploads, prompt.as_deref(), review);
             term::print(&format!("{} {} {}", term::accent("Job"), term::bold(&name), term::dim(&format!("({id})"))));
             follow(&hub, &id, || hub.enqueue(&id, None, false)).await
         }

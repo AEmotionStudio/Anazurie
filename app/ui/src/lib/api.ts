@@ -109,8 +109,10 @@ export const rerunJob = (id: string, from: string, params?: Params) =>
     body: JSON.stringify({ from, params }),
   });
 
+/** A job from a photo, or from a description (`prompt`) that is drawn into a picture first. */
 export function createJob(input: {
-  image: File;
+  image?: File | null;
+  prompt?: string;
   name: string;
   params: Params;
   review?: boolean;
@@ -123,7 +125,8 @@ export function createJob(input: {
   form.append("params", JSON.stringify(input.params));
   form.append("name", input.name);
   if (input.review) form.append("review", "1");
-  form.append("image", input.image);
+  if (input.image) form.append("image", input.image);
+  if (input.prompt) form.append("prompt", input.prompt);
   if (input.clay) form.append("clay_image", input.clay);
   if (input.coarse) form.append("coarse_mesh", input.coarse);
   for (const [key, file] of Object.entries(input.views ?? {})) form.append(key, file);

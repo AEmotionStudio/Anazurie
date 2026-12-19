@@ -24,7 +24,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 use tokio_util::io::ReaderStream;
 
-use crate::jobs::{Hub, Job, Upload};
+use crate::jobs::{self, Hub, Job, Upload};
 use crate::manifest::is_safe_relative;
 
 pub struct App {
@@ -284,9 +284,19 @@ async fn open_target(kind: Upload, name: &str, head: &[u8], dir: &FsPath) -> Res
     Ok((f, rel))
 }
 
-async fn receive(app: &App, dir: &FsPath, form: &mut Multipart) -> Result<(String, Map<String, Value>, Vec<(Upload, String)>, bool), ApiError> {
+/// What a new job was sent with.
+struct Received {
+    name: String,
+    params: Map<String, Value>,
+    uploads: Vec<(Upload, String)>,
+    prompt: Option<String>,
+    review: bool,
+}
+
+async fn receive(app: &App, dir: &FsPath, form: &mut Multipart) -> Result<Received, ApiError> {
     let mut name = String::new();
     let mut review = false;
+    let mut prompt: Option<String> = None;
     let mut params = Map::new();
     let mut uploads: Vec<(Upload, String)> = Vec::new();
     while let Some(field) = form.next_field().await.map_err(|e| bad(format!("upload failed: {e}")))? {
@@ -300,6 +310,15 @@ async fn receive(app: &App, dir: &FsPath, form: &mut Multipart) -> Result<(Strin
         } else if field_name == "name" {
             let text = field.text().await.map_err(|e| bad(e.to_string()))?;
             name = text.trim().chars().filter(|c| !c.is_control()).take(80).collect();
+        } else if field_name == "prompt" {
+            if prompt.is_some() {
+                return Err(bad("prompt was sent twice"));
+            }
+            if !app.hub.takes_prompts() {
+                return Err(bad("Jobs cannot be started from a description here: the concept stage is missing."));
+            }
+            let text = field.text().await.map_err(|e| bad(e.to_string()))?;
+            prompt = Some(jobs::clean_prompt(&text).map_err(bad)?);
         } else if field_name == "review" {
             let text = field.text().await.map_err(|e| bad(e.to_string()))?;
             review = matches!(text.trim(), "1" | "true" | "on");
@@ -311,18 +330,27 @@ async fn receive(app: &App, dir: &FsPath, form: &mut Multipart) -> Result<(Strin
             return Err(bad(format!("unexpected form field {field_name:?}")));
         }
     }
-    if !uploads.iter().any(|(k, _)| *k == Upload::Image) {
-        return Err(bad("A photo is required."));
+    let has_photo = uploads.iter().any(|(k, _)| *k == Upload::Image);
+    match (has_photo, prompt.is_some()) {
+        (true, true) => return Err(bad("Give a photo or a description, not both.")),
+        (false, false) => return Err(bad("A photo or a description is required.")),
+        // The extra pictures and the rough mesh belong with a photo.
+        (false, true) if !uploads.is_empty() => return Err(bad("Extra pictures and meshes can only be sent with a photo.")),
+        _ => {}
     }
-    Ok((name, params, uploads, review))
+    Ok(Received { name, params, uploads, prompt, review })
 }
 
 async fn create_job(State(app): Shared, mut form: Multipart) -> Result<Json<Job>, ApiError> {
     let (id, dir) = app.hub.new_job_dir().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     match receive(&app, &dir, &mut form).await {
-        Ok((name, params, uploads, review)) => {
-            let name = if name.is_empty() { "Untitled".to_string() } else { name };
-            app.hub.register(&id, &name, params, &uploads, review);
+        Ok(Received { name, params, uploads, prompt, review }) => {
+            let name = match (&prompt, name.is_empty()) {
+                (_, false) => name,
+                (Some(text), true) => jobs::name_from_prompt(text),
+                (None, true) => "Untitled".to_string(),
+            };
+            app.hub.register(&id, &name, params, &uploads, prompt.as_deref(), review);
             app.hub.enqueue(&id, None, false).map_err(|e| (StatusCode::CONFLICT, e))?;
             app.hub.get(&id).map(Json).ok_or_else(not_found)
         }

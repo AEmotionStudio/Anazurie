@@ -1,0 +1,130 @@
+"""Concept stage: a description -> a picture (Qwen-Image 2.1 on the project's ComfyUI).
+
+TRELLIS.2, the rough-shape model, takes only an image. A job started from words
+gets its image here, and every later stage treats it like a photo. The graph is
+the enhance stage's Qwen-Image 2.1 Turbo graph with no reference image: the
+text encoder then hands back an empty latent of the size asked for.
+
+Uses the texture stage's ComfyUI and Python environment (.venv is a link to it).
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+from pathlib import Path
+
+STAGE_DIR = Path(__file__).resolve().parent
+
+sys.path.insert(0, str(STAGE_DIR.parent))
+from comfylib import Comfy, find_model, need_model, newest  # noqa: E402
+from stagelib import Stage  # noqa: E402
+
+TURBO_UNET = "qwen_image_2.1_turbo_int8_convrot.safetensors"
+BASE_UNET = "qwen_image_2.1_int8_convrot.safetensors"
+TURBO_LORA = "qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors"
+TEXT_ENCODER = "qwen3vl_8b_int8_convrot.safetensors"
+VAE = "qwen_image_2.1_vae_bf16.safetensors"
+SOURCE = "Comfy-Org/Qwen-Image-2.1"
+# The eight-step Turbo schedule, as in the enhance stage.
+TURBO_SIGMAS = "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0"
+# What the later stages build best from: the page's own advice for photos.
+FRAMING = ("Shown as one whole object, centred and fully in frame, seen from the front, on a plain white "
+           "background, in soft even light with no cast shadows. No text, no other objects.")
+
+LABELS = {
+    "unet": "Loading Qwen-Image",
+    "clip": "Loading the text encoder",
+    "encode": "Reading the description",
+    "sample": "Drawing the picture",
+    "decode": "Decoding the picture",
+    "save": "Saving the picture",
+}
+WEIGHTS = {"UNETLoader": 4.0, "CLIPLoader": 4.0, "TextEncodeQwenImage21": 3.0, "VAEDecode": 1.0}
+
+
+def full_prompt(p: dict) -> str:
+    text = " ".join(str(p.get("prompt") or "").split())
+    if not text:
+        raise SystemExit("concept: the description is empty")
+    if not p["framing"]:
+        return text
+    return f"{text.rstrip('.')}. {FRAMING}"
+
+
+def build_workflow(p: dict, prompt: str, models: dict[str, str]) -> dict:
+    g: dict[str, dict] = {}
+
+    def node(node_id: str, class_type: str, **inputs) -> list:
+        g[node_id] = {"class_type": class_type, "inputs": inputs}
+        return [node_id, 0]
+
+    model = node("unet", "UNETLoader", unet_name=models["unet"], weight_dtype="default")
+    if models.get("lora"):
+        # The base model wearing the Turbo LoRA stands in for the Turbo checkpoint.
+        model = node("lora", "LoraLoaderModelOnly", model=model, lora_name=models["lora"], strength_model=1.0)
+    model = node("cache", "QwenImage21Cache", model=model, device="auto", dtype="default")
+    clip = node("clip", "CLIPLoader", clip_name=models["clip"], type="qwen_image", device="default")
+    vae = node("vae", "VAELoader", vae_name=models["vae"])
+    # No reference image: the latent comes back empty, resolution x resolution.
+    node("encode", "TextEncodeQwenImage21", clip=clip, prompt=prompt, negative_prompt="", vae=vae,
+         resolution=int(p["resolution"]))
+    guider = node("guider", "CFGGuider", model=model, positive=["encode", 0], negative=["encode", 1], cfg=1.0)
+    sigmas = node("sigmas", "ManualSigmas", sigmas=TURBO_SIGMAS)
+    sampler = node("sampler", "KSamplerSelect", sampler_name="euler")
+    noise = node("noise", "RandomNoise", noise_seed=int(p["seed"]))
+    sampled = node("sample", "SamplerCustomAdvanced", noise=noise, guider=guider, sampler=sampler, sigmas=sigmas,
+                   latent_image=["encode", 2])
+    decoded = node("decode", "VAEDecode", samples=sampled, vae=vae)
+    node("save", "SaveImageAdvanced", images=decoded, filename_prefix="concept",
+         **{"format": "png", "format.bit_depth": "8-bit", "format.input_color_space": "sRGB", "format.channels": "auto"})
+    return g
+
+
+def main() -> None:
+    stage = Stage(STAGE_DIR)
+    p = stage.params
+    if not p["enabled"]:
+        stage.log("not enabled; the job has a photo")
+        stage.finish({}, {"skipped": True})
+        return
+
+    prompt = full_prompt(p)
+    models = {"clip": need_model("concept", "text_encoders", TEXT_ENCODER, SOURCE),
+              "vae": need_model("concept", "vae", VAE, SOURCE)}
+    turbo = find_model("diffusion_models", TURBO_UNET)
+    if turbo:
+        models["unet"] = turbo
+    else:
+        models["unet"] = need_model("concept", "diffusion_models", BASE_UNET, SOURCE)
+        models["lora"] = need_model("concept", "loras", TURBO_LORA, SOURCE)
+    stage.log(f"models: {models}")
+    stage.log(f"prompt: {prompt}")
+    stage.require_free_gpu("start")
+
+    work = stage.out_dir / "_comfy"
+    shutil.rmtree(work, ignore_errors=True)
+    stage.progress("start", 0.0, "Starting ComfyUI")
+    comfy = Comfy(stage, work, stage.out_dir / "comfy.log")
+    try:
+        comfy.wait_ready()
+        workflow = build_workflow(p, prompt, models)
+        (stage.out_dir / "workflow.json").write_text(json.dumps(workflow, indent=2))
+        stage.progress("queue", 0.03, "Submitting workflow")
+        comfy.run(workflow, LABELS, WEIGHTS, int(p["timeout_minutes"]), expected_seconds=60.0)
+
+        stage.progress("collect", 0.96, "Collecting the picture")
+        source = newest(comfy.dirs["output"], "concept", ".png")
+        if source is None:
+            raise SystemExit("concept: ComfyUI finished but wrote no picture")
+        out_path = stage.out_dir / "image.png"
+        shutil.copyfile(source, out_path)
+    finally:
+        comfy.stop()
+    shutil.rmtree(work, ignore_errors=True)
+    stage.finish({"image": stage.relative(out_path)}, {"prompt": prompt, "seed": int(p["seed"]), "models": models})
+
+
+if __name__ == "__main__":
+    main()

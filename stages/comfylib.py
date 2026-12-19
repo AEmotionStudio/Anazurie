@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -28,6 +29,27 @@ from stagelib import Stage
 TEXTURE_DIR = Path(__file__).resolve().parent / "texture"
 COMFY_DIR = TEXTURE_DIR / "ComfyUI"
 MODEL_PATHS = TEXTURE_DIR / "extra_model_paths.yaml"
+
+
+def find_model(folder: str, name: str) -> str | None:
+    """Name ComfyUI knows a model file by (it may sit in a subfolder), or None when it is missing."""
+    for base in re.findall(r"^\s*base_path:\s*(.+?)\s*$", MODEL_PATHS.read_text(), flags=re.M):
+        root = Path(base) / folder
+        if root.is_dir():
+            for path in sorted(root.rglob(name)):
+                return str(path.relative_to(root))
+    return None
+
+
+def need_model(stage_name: str, folder: str, name: str, source: str) -> str:
+    """Like find_model, but stops the stage with a plain message when the file is missing."""
+    found = find_model(folder, name)
+    if found is None:
+        raise SystemExit(
+            f"{stage_name}: {name} was not found in any {folder} folder. It is part of {source} on "
+            "Hugging Face; put it in your ComfyUI models folder or in this project's models/comfy folder."
+        )
+    return found
 
 
 def free_port() -> int:

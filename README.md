@@ -22,7 +22,7 @@ Colour is used only in a terminal. Set `NO_COLOR=1` or pass `--color never` to t
 
 In the page:
 
-1. Drop one or more photos on the left. Each photo becomes one model.
+1. Drop one or more photos on the left. Each photo becomes one model, and a preview shows which picture was picked. Or choose **From a description** and say what to make: a picture is drawn from the words first, and the model is built from that.
 2. Optionally change settings, then press **Make model**.
 3. Watch the job on the right. When it is done, the model shows in the middle.
 4. Use the buttons above the viewer to switch between the final model, the textured model without its normal map, the prepared mesh, the full-detail mesh, the rough shape, the detail reference and the photo. Download links are under the viewer.
@@ -33,6 +33,7 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 
 - **Preset** fills in the settings for a common goal. Low-poly makes a 20,000-triangle model with a 2K texture; Max detail turns Enhance on and makes a one-million-triangle model with a 4K normal map; Game character adds the low-poly game mesh with its textures and a rig; Animated character adds motion clips to that. Settings can still be changed after picking one.
 - **Check the cut-out and the rough shape before going on** stops the job twice: after a few seconds, to show how the object was cut out of the photo, and after about a minute, to show the rough shape before the slow detail pass. Set **Rough shapes to try** (Geometry settings) to 2–4 to get several shapes to choose from; the one on screen when you press the button is the one used. Each extra shape adds about a minute and a half.
+- **From a description** draws a picture with Qwen-Image 2.1 (about 30 seconds) and builds the model from it. Say what the object is, what it is made of and its colours; one object works best. Tick the check box to see the picture first: **Looks right, continue** goes on, **Try another picture** draws a new one. **Frame it for 3D** (Picture from text settings, on by default) adds to your words that the picture should show one whole object from the front on plain white in even light, which is what the later stages build best from. Uses the Qwen-Image 2.1 files listed for Enhance.
 - **A photo with a transparent background** is used as it is: your own cut-out replaces the automatic one.
 - **Enhance** (off by default) first turns the photo into a normal map, and the detail pass follows that instead of the photo. It gives crisper surface detail and adds about a minute. It can change small features such as eyes; look at **Detail reference** to see what it made.
 - **Rough-shape model** (Geometry settings) switches the rough shape from TRELLIS.2 to VecShape. TRELLIS.2, the default, takes about a minute against two, gives a cleaner shape with no tears, and was the better base on the three photos it was tried on. It may turn the object to face its own way rather than the photo's, and it needs the cut-out stage left on (or a photo with a transparent background). VecShape is the model Direct3D-V3 was published with and works without a cut-out.
@@ -60,6 +61,8 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 scripts/studio.sh run photo.png                       # one model, wait for it
 scripts/studio.sh run photo.png --review              # stop at the cut-out, then at the rough shape
 scripts/studio.sh continue <job>                      # go on after a check
+scripts/studio.sh run --prompt "a carved wooden owl" --review   # from a description: stop at the picture first
+scripts/studio.sh rerun <job> --from concept --set concept.seed=7 # draw another picture
 scripts/studio.sh run photo.png --review --set geometry.candidates=3
 scripts/studio.sh continue <job> --set geometry.pick=2   # use the second rough shape
 scripts/studio.sh run photo.png --view-back back.png --view-left left.png
@@ -163,7 +166,7 @@ Enhance needs four Qwen-Image 2.1 files from `Comfy-Org/Qwen-Image-2.1`: the INT
 
 ### The other ComfyUI
 
-The texture and enhance stages, and Hi3D and TRELLIS.2 in the geometry stage, run a private, headless ComfyUI in `stages/texture/ComfyUI`, started for each job and stopped after it. If you have a main ComfyUI at `~/ComfyUI`, its `models/` folder is read so weights are not downloaded twice. Nothing is ever written there.
+The texture, enhance and concept stages, and Hi3D and TRELLIS.2 in the geometry stage, run a private, headless ComfyUI in `stages/texture/ComfyUI`, started for each job and stopped after it. If you have a main ComfyUI at `~/ComfyUI`, its `models/` folder is read so weights are not downloaded twice. Nothing is ever written there.
 
 ## When something goes wrong
 

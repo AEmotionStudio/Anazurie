@@ -11,7 +11,6 @@ Uses the texture stage's ComfyUI and Python environment (.venv is a link to it).
 
 from __future__ import annotations
 
-import re
 import shutil
 import sys
 from pathlib import Path
@@ -20,7 +19,8 @@ STAGE_DIR = Path(__file__).resolve().parent
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 
 sys.path.insert(0, str(STAGE_DIR.parent))
-from comfylib import MODEL_PATHS, Comfy, newest  # noqa: E402
+from comfylib import Comfy, find_model, newest  # noqa: E402
+from comfylib import need_model as _need_model  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
 TURBO_UNET = "qwen_image_2.1_turbo_int8_convrot.safetensors"
@@ -42,24 +42,8 @@ LABELS = {
 WEIGHTS = {"UNETLoader": 4.0, "CLIPLoader": 4.0, "TextEncodeQwenImage21": 4.0, "VAEDecode": 1.0}
 
 
-def find_model(folder: str, name: str) -> str | None:
-    """Name ComfyUI knows a model file by (it may sit in a subfolder), or None when it is missing."""
-    for base in re.findall(r"^\s*base_path:\s*(.+?)\s*$", MODEL_PATHS.read_text(), flags=re.M):
-        root = Path(base) / folder
-        if root.is_dir():
-            for path in sorted(root.rglob(name)):
-                return str(path.relative_to(root))
-    return None
-
-
 def need_model(stage: Stage, folder: str, name: str) -> str:
-    found = find_model(folder, name)
-    if found is None:
-        raise SystemExit(
-            f"enhance: {name} was not found in any {folder} folder. It is part of Comfy-Org/Qwen-Image-2.1 on "
-            "Hugging Face; put it in your ComfyUI models folder or in this project's models/comfy folder."
-        )
-    return found
+    return _need_model("enhance", folder, name, "Comfy-Org/Qwen-Image-2.1")
 
 
 def build_workflow(p: dict, image_name: str, prompt: str, models: dict[str, str]) -> dict:

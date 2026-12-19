@@ -41,7 +41,10 @@
   const active = $derived(job.status === "queued" || job.status === "running");
   const thumbnail = $derived.by(() => {
     const image = job.params.geometry?.image ?? job.params.texture?.image;
-    return typeof image === "string" ? fileUrl(job.id, image) : null;
+    if (typeof image !== "string") return null;
+    // A picture drawn from a description exists only once its stage has made it.
+    if (image.startsWith("concept/") && !job.stages.concept?.outputs.image) return null;
+    return fileUrl(job.id, image);
   });
   let confirmDelete = $state(false);
   let renaming = $state(false);
@@ -92,7 +95,8 @@
   <ol>
     {#each stages as m (m.name)}
       {@const s = job.stages[m.name]}
-      {#if s}
+      <!-- A job made from a photo never draws a picture: leave that stage out. -->
+      {#if s && !(m.name === "concept" && job.params.concept?.enabled !== true)}
         <li>
           <div class="row">
             <span class="stage">{m.title}</span>

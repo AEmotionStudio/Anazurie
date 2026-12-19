@@ -2,6 +2,17 @@
 
 What changed in 3DStudio, newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-15: models from a description, and a look at the photo
+
+### Added
+
+- **From a description**: a job can start from words instead of a photo. A new first stage, **Picture from text** (`concept`), draws one picture with Qwen-Image 2.1 (the files the Enhance stage already uses), and every later stage builds from that picture as it would from a photo. About 30 s. With the check box ticked, the job stops at the picture first; **Try another picture** draws a new one with another seed. In the page, pick **From a description** above the drop area; on the command line, `studio run --prompt "…"`. TRELLIS.2 has no text input of its own; see `docs/build-plan.md` for why this route was chosen over the original TRELLIS text models.
+- **Photo preview** in the page: one chosen photo shows large, over a checker pattern so a transparent background is visible, with its pixel size and file size; several show as thumbnails, each with ✕ to remove it. Clay images and side views show a small thumbnail once chosen.
+
+### Changed
+
+- `studio rerun --set concept.…` keeps the job's description, as it already kept uploaded files.
+
 ## 2026-12-15: the terminal
 
 ### Added

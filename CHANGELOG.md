@@ -13,6 +13,7 @@ What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No ve
 
 ### Changed
 
+- **Low-poly UVs** are packed by [foil](https://github.com/codepawl/foil), which fills more of the texture and is faster than our own packer. `unwrap.method = foil` hands it the whole unwrapping, and it now steps in before xatlas when the charts method fails. foil is built into the `studio` program, so there is nothing to install.
 - `stages/models.toml` is the one list of models. The setup scripts now install programs; `setup-texture.sh --models` is gone, and the VecShape weights come only with `setup-geometry.sh --vecshape`.
 - Jobs never download anything.
 - **3DStudio is now Anazurie**, with a logo: an A cut from blue crystal (azurite) with a fleck of gold. The page, the terminal and exported files carry the new name, and the page has a deeper blue look. The `studio` command, `scripts/studio.sh` and the `STUDIO_*` variables keep their names. `scripts/make-logo.py` draws the logo.
@@ -21,6 +22,7 @@ What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No ve
 
 ### Fixed
 
+- One long, thin island could shrink everything else in the low-poly UV layout: on one model only 28% of the texture was used. Such an island is now cut in two, and the same model uses 73%.
 - Jobs started from a description often kept their white background. Qwen-Image saves its pictures with a slightly noisy alpha channel, and the cut-out stage took a single soft pixel for a background that was already transparent, so it skipped the removal. A picture now counts as already cut out only when at least 1% of it is see-through, and **Picture from text** saves without an alpha channel.
 
 ## 2026-12-15: a turnaround, and Pixal3D

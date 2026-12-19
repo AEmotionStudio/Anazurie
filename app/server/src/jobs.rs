@@ -785,6 +785,8 @@ impl Hub {
             .arg("--job")
             .arg(&job_dir)
             .current_dir(&m.dir)
+            // The unwrap stage asks this program for its UV work (`studio uv`).
+            .envs(std::env::current_exe().ok().map(|exe| ("STUDIO_PROGRAM", exe)))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

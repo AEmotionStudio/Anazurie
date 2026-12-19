@@ -892,3 +892,30 @@ The two geometry times use different settings and are not a comparison.
 **Known fault:** FLUX.2 klein 4B drew a second tail on the rat's side views, and the model has it too. Check the turnaround before going on.
 
 **Not checked:** a new computer from an empty folder to a finished job; downloading the larger models through the chooser; Krea 2 and Ideogram 4.6-dev.
+
+## foil for the low-poly UVs (2026-12-19)
+
+[foil](https://github.com/codepawl/foil) (MIT, Rust, commit `805c2c9`) was compared with our charts method and xatlas on five low-poly characters of about 8,200 to 9,500 triangles, all measured by the unwrap stage's own `quality()`.
+
+| Model | | Islands | Seam length | Stretch, mean / 95 % | Square used | Time |
+|---|---|---|---|---|---|---|
+| Rat | charts / foil / xatlas | 163 / 574 / 522 | 36.9 / 83.8 / 78.6 | 1.06, 1.25 / 1.04, 1.14 / 1.03, 1.09 | 70 / 64 / 53 % | 20 / 0.5 / 0.3 s |
+| Slug | charts / foil / xatlas | 204 / 396 / 380 | 46.2 / 63.5 / 60.8 | 1.03, 1.11 / 1.08, 1.31 / 1.02, 1.06 | 65 / 69 / 59 % | 36 / 1.0 / 0.4 s |
+| Mech | charts / foil / xatlas | 148 / 338 / 401 | 31.2 / 54.8 / 56.4 | 1.06, 1.28 / 1.05, 1.19 / 1.03, 1.10 | 28 / 70 / 59 % | 29 / 0.6 / 0.5 s |
+| Rat samurai | charts / foil / xatlas | 331 / 626 / 524 | 54.0 / 81.9 / 73.4 | 1.08, 1.29 / 1.06, 1.19 / 1.04, 1.10 | 60 / 58 / 47 % | 43 / 0.6 / 0.5 s |
+| Wooden robot | charts / foil / xatlas | 219 / 315 / 388 | 31.3 / 48.4 / 52.4 | 1.13, 1.41 / 1.09, 1.30 / 1.04, 1.12 | 65 / 54 / 49 % | 18 / 0.6 / 0.2 s |
+
+xatlas mirrors about half of its islands and gives them uneven texel density; foil and charts mirror none and keep the density even. foil folded one face on two of the models and covered up to 15 texels twice; charts did neither.
+
+**What was done**
+
+- Islands stay ours, because they have far fewer pieces and shorter seams. **foil packs them**: the square used went from 70, 65, 71, 60 and 65 % to 75, 75, 73, 66 and 70 %, in about half a second instead of 2 to 5.
+- The mech's 28 % was our own fault: one strip longer than the square forced everything to a smaller scale. An island longer than the square root of the total surface is now cut across the middle (71 % with our packer, 73 % with foil's).
+- `foil` is a method of its own, and the first fallback when charts fails; xatlas is the last. Our own packer stays for gaps above 16 pixels, which foil cannot keep, and for when foil cannot be used.
+- foil is part of the `studio` program (`studio uv`, JSON in and out), pinned to the commit above.
+
+**Not for dense meshes.** On the 294,000-triangle mesh the texture stage unwraps, foil took 22 s and gave a mean stretch of 2.6, against 1.07 for ComfyUI's unwrap, and used 37 % of the square against 46 %. The texture stage is unchanged.
+
+**Checked:** charts and foil through `studio rerun --from unwrap` on three characters, including the bake after it; both fallbacks (an older `studio` without `uv`); a render of two baked models, without visible seams. **Not checked:** rigging and animation on the new layouts.
+
+**Seen on the way:** the mech stands on a flat ground plate that takes about half of its texture. Removing such plates would gain more than any packer.

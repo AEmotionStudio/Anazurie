@@ -220,6 +220,7 @@ No tool, neural or classical, places edge loops at joints automatically ("neithe
 | Tool | Licence | Class | Notes |
 |---|---|---|---|
 | [xatlas](https://github.com/jpcy/xatlas) | MIT | Open (V) | Robust; many small islands; no sense of artist seams |
+| [foil](https://github.com/codepawl/foil) | MIT | Open (V) | **In Anazurie since 2026-12-19**: packs our islands, and is a method of its own. Better than xatlas on low-poly characters, with more seams than ours. Not for dense meshes: heavy stretching at 300k triangles. First released in December 2026, so pinned to one commit |
 | Blender unwrap (angle-based, minimum-stretch) + pack | GPL | Open | Best when seams are supplied. Seams from the symmetry plane, limb rings and inner limbs give few large islands |
 | [SeamFlow](https://meshy-dev.github.io/seamflow/) (Meshy) | none stated | Unstated (V) | Neural seam prediction; inference code and weights exist |
 | [PartUV](https://github.com/EricWang12/PartUV) | Apache code; needs PartField | NC via dependency (V) | Part-aware charts; best packing needs paid UVPackmaster |

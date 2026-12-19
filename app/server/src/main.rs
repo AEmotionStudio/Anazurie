@@ -8,6 +8,7 @@ mod manifest;
 mod models;
 mod sysinfo;
 mod term;
+mod uv;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -37,6 +38,9 @@ struct Cli {
 enum Cmd {
     /// List the stages and their settings.
     Stages,
+    /// UV work for the unwrap stage: JSON on stdin, JSON on stdout.
+    #[command(hide = true)]
+    Uv,
     /// List the presets and what each one changes.
     Presets,
     /// Choose which models to use, accept their licences and download them.
@@ -298,6 +302,11 @@ async fn serve(hub: Arc<Hub>, port: u16) -> Result<(), String> {
 }
 
 async fn run(cli: Cli) -> Result<ExitCode, String> {
+    if matches!(cli.command, Cmd::Uv) {
+        let request = std::io::read_to_string(std::io::stdin()).map_err(|e| format!("uv: {e}"))?;
+        println!("{}", uv::answer(&request)?);
+        return Ok(ExitCode::SUCCESS);
+    }
     let root = find_root(cli.root)?;
     // Listing needs no job queue, so it works while the server is running.
     if matches!(cli.command, Cmd::Stages | Cmd::Presets) {
@@ -353,7 +362,7 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
     }
     let hub = Hub::open(root)?;
     match cli.command {
-        Cmd::Stages | Cmd::Presets | Cmd::Models { .. } => Ok(ExitCode::SUCCESS),
+        Cmd::Uv | Cmd::Stages | Cmd::Presets | Cmd::Models { .. } => Ok(ExitCode::SUCCESS),
         Cmd::Slim { job } => {
             let ids = match job {
                 Some(id) => vec![id],

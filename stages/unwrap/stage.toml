@@ -30,11 +30,12 @@ help = "Takes a few seconds on the processor. The low-poly mesh cannot be textur
 key = "method"
 type = "string"
 default = "charts"
-choices = ["charts", "xatlas"]
+choices = ["charts", "foil", "xatlas"]
 label = "Method"
 help = """
 charts: a few large pieces with little stretching. Best for most models.
-xatlas: a widely used alternative that cuts the mesh into many small pieces. Try it if charts fails."""
+foil: cuts the mesh into more pieces, but takes a second instead of half a minute. Used by itself when charts fails.
+xatlas: an older method that cuts the mesh into many small pieces."""
 
 [[settings]]
 key = "max_stretch"
@@ -70,4 +71,4 @@ default = 4
 min = 0
 max = 32
 label = "Gap between islands"
-help = "Space between pieces, so colours do not bleed from one to the next. Counted in pixels of a 1024 texture; larger textures get more to match."
+help = "Space between pieces, so colours do not bleed from one to the next. Counted in pixels of a 1024 texture; larger textures get more to match. The foil method keeps at most 16."

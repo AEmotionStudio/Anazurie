@@ -9,13 +9,16 @@ Method "charts" (ours):
    their border only, which is how a limb unrolls into one island with one seam.
 3. Flatten every island: a conformal (LSCM) start, then as-rigid-as-possible
    steps, which trade a little angle error for much less stretch.
-4. Pack the islands into the square, all at the same texel density, turned by
-   quarter turns where that fits better and never mirrored.
+4. Cut islands that are too long to fit the square at full size.
+5. Pack the islands into the square, all at the same texel density, turned where
+   that fits better and never mirrored. foil's packer does this; ours, which
+   leaves more of the square empty, steps in when foil cannot be used.
 
-Method "xatlas" hands the whole job to xatlas. It never fails and is kept as the
-fallback and as the thing to compare against.
+Method "foil" hands the whole job to foil (https://github.com/codepawl/foil),
+which is part of the `studio` program. It is also what is used when the charts
+method fails. Method "xatlas" hands the whole job to xatlas, the last resort.
 
-Both are measured the same way from the finished UVs (islands, seam length,
+All are measured the same way from the finished UVs (islands, seam length,
 stretch, folds, overlaps, how much of the square is used), so result.json says
 how good the layout is whichever method made it.
 
@@ -25,6 +28,9 @@ CPU only; runs in the bridge stage's environment (`.venv` is a link to it).
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -39,6 +45,8 @@ from stagelib import Stage  # noqa: E402
 
 PACK_RESOLUTION = 1024  # the size the gap between islands is counted in
 ARAP_STEPS = 20
+FOIL_SECONDS = 300.0  # it usually needs less than one
+FOIL_MAX_PADDING = 16  # the widest gap foil can keep
 TIME_LIMIT = 300.0  # seconds spent joining islands before settling for what there is
 
 
@@ -485,12 +493,28 @@ class Islands:
                 break
             self.seam[done] = False
 
+    def split(self, face_ids: np.ndarray, second: np.ndarray) -> bool:
+        """Put a seam between the faces where `second` is true and the rest. False when either side is empty."""
+        if second.all() or not second.any():
+            return False
+        s = self.s
+        side = np.zeros(s.m, dtype=np.int8)
+        side[face_ids] = np.where(second, 2, 1)
+        self.seam |= (side[s.f0] > 0) & (side[s.f1] > 0) & (side[s.f0] != side[s.f1])
+        return True
+
+    def pieces(self, face_ids: np.ndarray) -> list[tuple[np.ndarray, bool]]:
+        """The islands `face_ids` now falls into, as `finish` queues them."""
+        label = self.s.labels(self.seam)[face_ids]
+        return [(face_ids[label == i], False) for i in np.unique(label)]
+
     def finish(self) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray]], dict]:
         """A layout for every island: (original vertex per UV vertex, faces, UVs), faces in mesh order per island."""
         s = self.s
         label = s.labels(self.seam)
         out, face_order = [], []
-        how = {"projected": 0, "halved": 0}
+        how = {"projected": 0, "halved": 0, "too_long": 0}
+        longest = np.sqrt(float(s.area.sum()))  # the packed square is a little wider than this, in the mesh's own unit
         pending = [(np.nonzero(label == i)[0], True) for i in range(int(label.max()) + 1)]
         while pending:
             face_ids, whole = pending.pop()  # whole: an island as joining left it, not a piece cut from one below
@@ -509,20 +533,24 @@ class Islands:
                 length = np.linalg.norm(normal)
                 uv = project(p, faces, normal / length) if length > 1e-30 else None
                 how["projected"] += uv is not None
+            if uv is not None and len(face_ids) > 1:
+                # A piece longer than the packed square would make every other piece smaller: cut it across the middle.
+                long_way = upright(uv)[:, 1]
+                if np.ptp(long_way) > longest:
+                    along = long_way[faces].mean(axis=1)
+                    if self.split(face_ids, along > (long_way.min() + long_way.max()) / 2.0):
+                        how["too_long"] += 1
+                        pending.extend(self.pieces(face_ids))
+                        continue
             if uv is None and len(face_ids) > 1:
                 # Cut the island in two across its longest direction and lay out each half; a single face always works.
                 centre = s.v[s.f[face_ids]].mean(axis=1)
                 centre -= centre.mean(axis=0)
                 along = centre @ np.linalg.svd(centre, full_matrices=False)[2][0]
-                side = np.zeros(s.m, dtype=np.int8)
-                side[face_ids] = np.where(along > np.median(along), 2, 1)
-                if (side == 1).sum() == 0 or (side == 2).sum() == 0:
-                    side[face_ids[: len(face_ids) // 2]] = 1
-                    side[face_ids[len(face_ids) // 2:]] = 2
-                self.seam |= (side[s.f0] > 0) & (side[s.f1] > 0) & (side[s.f0] != side[s.f1])
+                if not self.split(face_ids, along > np.median(along)):
+                    self.split(face_ids, np.arange(len(face_ids)) >= len(face_ids) // 2)
                 how["halved"] += 1
-                relabel = s.labels(self.seam)[face_ids]
-                pending.extend((face_ids[relabel == i], False) for i in np.unique(relabel))
+                pending.extend(self.pieces(face_ids))
                 continue
             if uv is None:
                 uv = reference_triangles(p, faces)[0][0]
@@ -633,6 +661,33 @@ def pack(layouts: list[tuple[np.ndarray, np.ndarray]], padding: int, grid: int =
     return packed, float((occupied > 0).mean())
 
 
+def foil(request: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Ask foil, inside the `studio` program, to pack or unwrap. Returns (UVs, faces indexing them)."""
+    built = Path(__file__).resolve().parents[2] / "app" / "server" / "target" / "release" / "studio"
+    program = Path(os.environ.get("STUDIO_PROGRAM", built))
+    if not program.is_file():
+        program = built  # the one that started this job has been rebuilt since
+    done = subprocess.run([str(program), "uv"], input=json.dumps(request), capture_output=True, text=True, timeout=FOIL_SECONDS)
+    if done.returncode:
+        raise RuntimeError(f"foil stopped: {done.stderr.strip()[-300:]}")
+    answer = json.loads(done.stdout)
+    return np.asarray(answer["uv"], dtype=np.float64), np.asarray(answer["faces"], dtype=np.int64)
+
+
+def pack_with_foil(layouts: list[tuple[np.ndarray, np.ndarray]], padding: int) -> list[np.ndarray]:
+    """Like `pack`, but tighter: eight directions, a finer grid, and small islands inside the holes of large ones."""
+    islands = []
+    for uv, f in layouts:
+        d1, d2 = uv[f[:, 1]] - uv[f[:, 0]], uv[f[:, 2]] - uv[f[:, 0]]
+        area = float(np.abs(d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]).sum()) / 2.0
+        islands.append({"uv": uv.tolist(), "faces": f.tolist(), "area": area})
+    packed, _ = foil({"margin": padding, "pack": islands})
+    sizes = [len(uv) for uv, _ in layouts]
+    if len(packed) != sum(sizes) or not np.isfinite(packed).all():
+        raise RuntimeError("foil's answer does not match the islands it was given")
+    return np.split(packed, np.cumsum(sizes)[:-1])
+
+
 def unwrap_charts(s: Surface, stage: Stage, limit: float, angle: float, padding: int, largest: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict]:
     stage.progress("patches", 0.05, "Finding patches that face the same way")
     seam = starting_patches(s, angle)
@@ -643,7 +698,14 @@ def unwrap_charts(s: Surface, stage: Stage, limit: float, angle: float, padding:
     layouts, how = islands.finish()
 
     stage.progress("pack", 0.8, f"Packing {len(layouts):,} islands")
-    packed, _ = pack([(uv, faces) for _, faces, uv in layouts], padding)
+    flat, packed, packer = [(uv, faces) for _, faces, uv in layouts], None, "foil"
+    if padding <= FOIL_MAX_PADDING:
+        try:
+            packed = pack_with_foil(flat, padding)
+        except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            stage.log(f"foil could not pack the islands ({error}); using our own packer")
+    if packed is None:
+        (packed, _), packer = pack(flat, padding), "own"
     face_parts, offset = [], 0
     for _, faces, _ in layouts:
         face_parts.append(faces + offset)
@@ -654,7 +716,18 @@ def unwrap_charts(s: Surface, stage: Stage, limit: float, angle: float, padding:
     # Back to the mesh's own face order.
     restored = np.empty_like(faces)
     restored[how.pop("face_order")] = faces
-    return vertex, restored, uv, {"patches": patches, "join_tests": islands.tests, "fixed_seam_edges": int(s.fixed_seam.sum()), **how}
+    return vertex, restored, uv, {"packer": packer, "patches": patches, "join_tests": islands.tests, "fixed_seam_edges": int(s.fixed_seam.sum()), **how}
+
+
+def unwrap_foil(s: Surface, stage: Stage, padding: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict]:
+    stage.progress("foil", 0.2, "Unwrapping with foil")
+    uv, uv_faces = foil({"margin": min(padding, FOIL_MAX_PADDING), "unwrap": {"positions": s.v.tolist(), "faces": s.f.tolist()}})
+    if uv_faces.shape != s.f.shape:
+        raise RuntimeError("foil's answer does not match the mesh it was given")
+    # One vertex for every pair of a mesh vertex and a UV that some corner uses.
+    corner, corner_uv = s.f.reshape(-1), uv_faces.reshape(-1)
+    _, first, faces = np.unique(corner * len(uv) + corner_uv, return_index=True, return_inverse=True)
+    return corner[first], faces.reshape(-1, 3), uv[corner_uv[first]], {}
 
 
 def unwrap_xatlas(s: Surface, stage: Stage, padding: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict]:
@@ -821,8 +894,16 @@ def main() -> None:
         try:
             vertex, faces, uv, details = unwrap_charts(s, stage, float(p["max_stretch"]), float(p["chart_angle"]), int(p["padding"]), float(p["max_island_share"]))
         except Exception as error:  # the fallback exists so that a job never stops here
-            note = f"the charts method failed ({type(error).__name__}: {error}); xatlas was used instead"
+            note = f"the charts method failed ({type(error).__name__}: {error}); foil was used instead"
             stage.log(note)
+            method = "foil"
+    if method == "foil":
+        try:
+            vertex, faces, uv, details = unwrap_foil(s, stage, int(p["padding"]))
+        except Exception as error:
+            failed = f"foil failed ({type(error).__name__}: {error}); xatlas was used instead"
+            stage.log(failed)
+            note = f"{note}; {failed}" if note else failed
             method = "xatlas"
     if method == "xatlas":
         vertex, faces, uv, details = unwrap_xatlas(s, stage, int(p["padding"]))

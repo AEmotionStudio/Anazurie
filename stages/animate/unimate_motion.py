@@ -4,8 +4,9 @@ people alike. Started by creature.py in a process of its own, so that the graphi
     unimate_motion.py <request.json>
 
 The request names a skeleton file (.npz: the joints at rest, parents ahead of their children with the root first, and
-each joint's parent), a label for every joint ("Left Wing", "Tail"), the clips (description, seed, windows), the steps,
-the guidance and the folder to write to. Each clip comes out as an .npz file with, for every joint of that skeleton:
+each joint's parent), a label for every joint ("Left Wing", "Tail"), the clips (description, seed, windows, whether to
+close a loop, and whether the movement is one that repeats, such as a walk), the steps, the guidance and the folder to
+write to. Each clip comes out as an .npz file with, for every joint of that skeleton:
 
     turn      [frames, joints, 3, 3]  how far the joint has turned in the world since the rest pose
     at        [frames, joints, 3]     where it is, in the skeleton's own units
@@ -43,9 +44,11 @@ MODELS = {"general": ("unimate_uniml3d_f60_v3", "checkpoint_step_150000.pt"),
           "animals": ("unimate_truebones_f60_v2", "checkpoint_step_80000.pt")}
 
 WINDOW = 60  # frames the model writes at once, at 30 a second
+TAKES = 4  # of the first window, for a walk and other movements that repeat
 OVERLAP = 10  # frames that two windows share
 ACROSS = 2.0  # the model's size for every skeleton: the longest way from one joint to another along the bones
 COMES_BACK = 0.6  # of its own reach: a motion that ends nearer than this to how it began is made into a loop
+CALM = 0.05  # of a model that is ACROSS in size: a motion that gets no further than this is measured against this instead
 CONSTANT = 1e-6  # channels that vary less than this are always the same in the training data
 UNTURNED = np.array([1.0, 0.0, 0.0, 0.0, 1.0, 0.0])
 
@@ -229,10 +232,17 @@ class Writer:
 
 
 def comes_back(motion: np.ndarray) -> float:
-    """How far the end of a window is from its beginning, as a share of the furthest it gets from it."""
+    """How far the end of a window is from its beginning, as a share of the furthest it gets from it. Standing still
+    ends close to its beginning, however little it moves on the way."""
     places = motion[:, :, :3]
     away = np.linalg.norm(places[:, None] - places[None, :OVERLAP], axis=-1).mean(axis=2).min(axis=1)
-    return float(away[WINDOW // 2:].min() / max(away.max(), 1e-6))
+    return float(away[WINDOW // 2:].min() / max(away.max(), CALM))
+
+
+def keeps_moving(motion: np.ndarray) -> float:
+    """How much the body moves in the calmest third of a window: little when it only starts to walk halfway."""
+    speed = np.linalg.norm(np.diff(motion[:, :, :3], axis=0), axis=-1).mean(axis=1)
+    return min(float(part.mean()) for part in np.array_split(speed, 3))
 
 
 def main() -> None:
@@ -252,6 +262,13 @@ def main() -> None:
 
     rounds = max(clip["windows"] for clip in clips)
     chains = writer.windows(list(range(len(clips))), noise(list(range(len(clips)))), steps, guidance)
+    # A walk is wanted steady and from the first moment, and some takes only start walking, or stop. So the movements
+    # that repeat get a few more takes, and the one that moves most steadily wins among those that come back.
+    again = [i for i, clip in enumerate(clips) if clip["loop"] and clip["windows"] > 1 and clip["repeats"]]
+    for _ in range(TAKES - 1 if again else 0):
+        for i, take in zip(again, writer.windows(again, noise(again), steps, guidance)):
+            if (comes_back(take) < COMES_BACK, keeps_moving(take)) > (comes_back(chains[i]) < COMES_BACK, keeps_moving(chains[i])):
+                chains[i] = take
     back = [comes_back(chain) for chain in chains]
     looped = [clip["loop"] and clip["windows"] > 1 and share < COMES_BACK for clip, share in zip(clips, back)]
     print(json.dumps({"done": 1 / rounds}), flush=True)

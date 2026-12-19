@@ -1,6 +1,6 @@
 {
  "repo": "AEmotionStudio/anazurie-models",
- "revision": "0c4bf758b3cd9e3a41f3b343fd8ecd9c0167fbfa",
+ "revision": "135c34ef5d3fdb36b4dec995795b4e59301b1281",
  "files": [
   {
    "path": "birefnet/BiRefNet_config.py",
@@ -150,6 +150,62 @@
     "repo": "wushuang98/Direct3D-V3-1.1",
     "revision": "3df0baaf29128ec512e878e4d630489aec72a85d",
     "file": "shape_transformers_512/model.safetensors"
+   }
+  },
+  {
+   "path": "flan-t5-base/config.json",
+   "size": 1404,
+   "from": {
+    "repo": "google/flan-t5-base",
+    "revision": "7bcac572ce56db69c1ea7c8af255c5d7c9672fc2",
+    "file": "config.json"
+   }
+  },
+  {
+   "path": "flan-t5-base/model.safetensors",
+   "size": 990345061,
+   "sha256": "1dfb70afdcedceb9f9fae2f9b68e004ad934361fb35b9b2bd50b45ea90790fc8",
+   "from": {
+    "repo": "google/flan-t5-base",
+    "revision": "7bcac572ce56db69c1ea7c8af255c5d7c9672fc2",
+    "file": "model.safetensors"
+   }
+  },
+  {
+   "path": "flan-t5-base/special_tokens_map.json",
+   "size": 2201,
+   "from": {
+    "repo": "google/flan-t5-base",
+    "revision": "7bcac572ce56db69c1ea7c8af255c5d7c9672fc2",
+    "file": "special_tokens_map.json"
+   }
+  },
+  {
+   "path": "flan-t5-base/spiece.model",
+   "size": 791656,
+   "sha256": "d60acb128cf7b7f2536e8f38a5b18a05535c9e14c7a355904270e15b0945ea86",
+   "from": {
+    "repo": "google/flan-t5-base",
+    "revision": "7bcac572ce56db69c1ea7c8af255c5d7c9672fc2",
+    "file": "spiece.model"
+   }
+  },
+  {
+   "path": "flan-t5-base/tokenizer.json",
+   "size": 2424064,
+   "from": {
+    "repo": "google/flan-t5-base",
+    "revision": "7bcac572ce56db69c1ea7c8af255c5d7c9672fc2",
+    "file": "tokenizer.json"
+   }
+  },
+  {
+   "path": "flan-t5-base/tokenizer_config.json",
+   "size": 2537,
+   "from": {
+    "repo": "google/flan-t5-base",
+    "revision": "7bcac572ce56db69c1ea7c8af255c5d7c9672fc2",
+    "file": "tokenizer_config.json"
    }
   },
   {
@@ -653,6 +709,73 @@
     "repo": "Comfy-Org/UltraTex",
     "revision": "42368baa82740df7888146a94989eb9f566651bd",
     "file": "vae/ultratex_flux2_vae_fp32.safetensors"
+   }
+  },
+  {
+   "path": "unimate/LICENSE",
+   "size": 19994,
+   "from": {
+    "repo": "Linzhan/UniMate",
+    "revision": "12bbb516dea4216c4b3576f78fb5b459593061cd",
+    "file": "LICENSE"
+   }
+  },
+  {
+   "path": "unimate/unimate_truebones_f60_v2/checkpoints/checkpoint_step_80000.pt",
+   "size": 765119993,
+   "sha256": "2228eecf8d59f156a3d4509b8faaa312709a0b965415e342bb19fdd171fb8b51",
+   "from": {
+    "repo": "Linzhan/UniMate",
+    "revision": "12bbb516dea4216c4b3576f78fb5b459593061cd",
+    "file": "unimate_truebones_f60_v2/checkpoints/checkpoint_step_80000.pt"
+   }
+  },
+  {
+   "path": "unimate/unimate_truebones_f60_v2/config.json",
+   "size": 3171,
+   "from": {
+    "repo": "Linzhan/UniMate",
+    "revision": "12bbb516dea4216c4b3576f78fb5b459593061cd",
+    "file": "unimate_truebones_f60_v2/config.json"
+   }
+  },
+  {
+   "path": "unimate/unimate_truebones_f60_v2/dataset_stats.npy",
+   "size": 880,
+   "sha256": "b03a1a03869dda47db5064bb2ffbbbe0d68e33c3e13b0c23761dbd6c1f3d105b",
+   "from": {
+    "repo": "Linzhan/UniMate",
+    "revision": "12bbb516dea4216c4b3576f78fb5b459593061cd",
+    "file": "unimate_truebones_f60_v2/dataset_stats.npy"
+   }
+  },
+  {
+   "path": "unimate/unimate_uniml3d_f60_v3/checkpoints/checkpoint_step_150000.pt",
+   "size": 1185836040,
+   "sha256": "f991ddd87262c251f4681d18297a6163ab4f139daa28c86d5ef0a66771df7bc6",
+   "from": {
+    "repo": "Linzhan/UniMate",
+    "revision": "12bbb516dea4216c4b3576f78fb5b459593061cd",
+    "file": "unimate_uniml3d_f60_v3/checkpoints/checkpoint_step_150000.pt"
+   }
+  },
+  {
+   "path": "unimate/unimate_uniml3d_f60_v3/config.json",
+   "size": 3530,
+   "from": {
+    "repo": "Linzhan/UniMate",
+    "revision": "12bbb516dea4216c4b3576f78fb5b459593061cd",
+    "file": "unimate_uniml3d_f60_v3/config.json"
+   }
+  },
+  {
+   "path": "unimate/unimate_uniml3d_f60_v3/dataset_stats.npy",
+   "size": 950,
+   "sha256": "0ff2b9ef3ea9a15b024ab0670e55f659478251501e5596f9011d5bca4cf67773",
+   "from": {
+    "repo": "Linzhan/UniMate",
+    "revision": "12bbb516dea4216c4b3576f78fb5b459593061cd",
+    "file": "unimate_uniml3d_f60_v3/dataset_stats.npy"
    }
   },
   {

@@ -34,6 +34,8 @@ SKIN = ("Aero-Ex/ComfyUI-SkinToken", "7dc9fa35c5255f485b3681e837d8dac827709cda")
 MOTION = ("Aero-Ex/Hy-Motion1.0", "7d81be2d8f85c06f60ca2f90fbbf6bff1db82b6a")
 KIMODO = ("nvidia/Kimodo-SOMA-RP-v1.2", "0e3c89024d896064b6851201373f7834784a386b")
 QWEN_SMALL = ("Qwen/Qwen3-Embedding-0.6B", "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3")
+UNIMATE = ("Linzhan/UniMate", "12bbb516dea4216c4b3576f78fb5b459593061cd")
+FLAN = ("google/flan-t5-base", "7bcac572ce56db69c1ea7c8af255c5d7c9672fc2")
 ADAPTER = ("ubaada/kimodo-qwen3-0.6b-adapter", "96a6b9eb31a396d2c3600e874cada0a82a0ea94d")
 
 # folder: (title, licence, where it comes from, licence files {name in repo: name in the given folder},
@@ -96,6 +98,13 @@ FOLDERS: dict[str, tuple] = {
                             {"LICENSE": "qwen3"},
                             [(QWEN_SMALL, [f"{n}=base/{n}" for n in ("config.json", "tokenizer_config.json", "tokenizer.json", "vocab.json", "merges.txt", "model.safetensors")]),
                              (ADAPTER, ["config.json=adapter/config.json", "adapter.safetensors=adapter/adapter.safetensors"])], {}, ""),
+    "unimate": ("UniMate", "CC BY-NC 4.0", "Linzhan/UniMate", {},
+                [(UNIMATE, ["LICENSE", *(f"{m}/{n}" for m, step in (("unimate_uniml3d_f60_v3", 150000), ("unimate_truebones_f60_v2", 80000))
+                                         for n in ("config.json", "dataset_stats.npy", f"checkpoints/checkpoint_step_{step}.pt"))])], {},
+                "UniMate, Copyright (c) 2026 Linzhan Mou, from https://github.com/Friedrich-M/UniMate and https://huggingface.co/Linzhan/UniMate. Licensed under the Creative Commons "
+                "Attribution-NonCommercial 4.0 International License, https://creativecommons.org/licenses/by-nc/4.0/. These files are unchanged. NON-COMMERCIAL USE ONLY."),
+    "flan-t5-base": ("FLAN-T5 base, the text encoder that UniMate uses", "Apache-2.0", "google/flan-t5-base", {"LICENSE": "apache2"},
+                     [(FLAN, ["config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json", "spiece.model"])], {}, ""),
 }
 
 HY_MOTION = ("tencent/HY-Motion-1.0", "620dd559f8d964aac2f82f1204fe6a35ad8ad14d", "HY-Motion-1.0/latest.ckpt")
@@ -125,7 +134,7 @@ def card(repo: str, rows: list[str]) -> str:
         "# Anazurie model mirror", "",
         "Copies of the models that [Anazurie](https://github.com/AEmotionStudio/Anazurie) uses, kept so that it goes on working when an original moves or disappears. "
         "We did not make these models, and their makers do not endorse this copy. Please get them from the original pages where you can.", "",
-        "**Each folder has its own licence, and you have to keep to it.** Two folders, `ultratex` and `qwen-image`, are for non-commercial use only. `LICENSES.md` has the same list.", "",
+        "**Each folder has its own licence, and you have to keep to it.** Three folders, `ultratex`, `qwen-image` and `unimate`, are for non-commercial use only. `LICENSES.md` has the same list.", "",
         "| Folder | Model | Licence | Original |", "|---|---|---|---|", *rows, "",
         f"HY-Motion is in [a repository of its own](https://huggingface.co/{repo.split('/')[0]}/anazurie-hy-motion), because its licence applies only outside the EU, the UK and South Korea.", "",
         "The files are unchanged copies, except where a folder's `NOTICE` says otherwise. If you hold the rights to something here and want it removed, open a discussion on this page.", "",

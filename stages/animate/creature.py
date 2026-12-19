@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from riglib import Rig, edges_of, skinned, torn_edges  # noqa: E402
+from riglib import Rig, edges_of, rotation, skinned, torn_edges  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
@@ -33,6 +33,8 @@ MOST_JOINTS = 71  # that the model takes
 FEWEST_JOINTS = 5
 LIMBLESS = 0.35  # side branches shorter than this share of the longest line of bones: a snake, a worm, a fish
 WING = 1.5  # on a body that does not stand upright, arms longer than this many legs are wings
+UNLIKE = 0.2  # of the model's size: a left and a right joint that differ more than this in height or depth are not a pair
+NEAR_HEAD = 0.3  # of the model's size
 MIDLINE = 0.03  # of the model's size: a joint nearer than this to the middle plane is on it
 
 # What the rig calls its bones, and what the motion model learnt to call them.
@@ -42,6 +44,7 @@ NAMED = {
     "UpLeg": "Thigh", "Leg": "Shin", "Foot": "Foot", "ToeBase": "Toe",
 }
 WINGED = re.compile(r"\b(wings?|fl(y|ies|ying)|flap\w*|soar\w*|glid\w*|hover\w*)\b", re.IGNORECASE)
+REPEATS = re.compile(r"\b(walk|run|running|trot|gallop|canter|jog|march|crawl|creep|slither|undulat|swim|fly|flies|flying|flap|hover|glid|soar)\w*\b", re.IGNORECASE)
 SOMEONE = re.compile(r"^\s*(an?|the)\s+(person|man|woman|human|figure|character|animal|creature|bird|eagle|snake|dog|cat|horse|dragon|"
                      r"fish|robot|monster|beast|insect|spider|lizard|it)\b|^\s*(it|he|she|they|someone|somebody)\b", re.IGNORECASE)
 
@@ -234,7 +237,20 @@ def names_hold(rig: Rig, names: list[str]) -> bool:
     size = float(np.ptp(rig.positions, axis=0).max())
     apart = all(at["Left" + b][0] - at["Right" + b][0] > 0.01 * size for b in ("Arm", "ForeArm", "UpLeg", "Foot"))
     low = all(at[s + "Foot"][1] < min(at["Hips"][1], at["Head"][1]) for s in ("Left", "Right"))
-    return apart and low
+    # On one dog the rig called a front leg the head, and the neck an arm.
+    mirrored = all(np.abs(at["Left" + b][1:] - at["Right" + b][1:]).max() < UNLIKE * size for b in ("Arm", "ForeArm", "UpLeg", "Leg"))
+    return apart and low and mirrored
+
+
+def head_part(rig: Rig, bone: int, above: int, middle: float, near: float) -> str:
+    """What hangs from the head, told by where its tips are: two ears can share one bone at their foot."""
+    tips = rig.heads[[k for k in rig.subtree(bone) if not rig.children[k]]]
+    off = tips[:, 0] - middle
+    if off.min() < -near and off.max() > near:
+        return "Head"
+    side = "" if abs(off.mean()) < near else "Left " if off.mean() > 0 else "Right "
+    higher = tips[:, 1].max() > rig.heads[above][1]
+    return side + ("Ear" if higher else "Eye") if side else "Head" if higher else "Jaw"
 
 
 def limb_labels(rig: Rig, names: list[str], winged: bool) -> tuple[list[str], int, bool]:
@@ -245,6 +261,11 @@ def limb_labels(rig: Rig, names: list[str], winged: bool) -> tuple[list[str], in
         from data_process.joint_annotation.skeleton_parse import parse_labels  # UniMate's own rules, for rigs without names
 
         labels = [label or "" for label in parse_labels(rig.parents, rig.heads)]
+        if "Head" in labels:  # those rules leave ears and the like without a label
+            size, head = float(np.ptp(rig.positions, axis=0).max()), labels.index("Head")
+            for k in rig.order():
+                if not labels[k] and rig.parents[k] >= 0 and np.linalg.norm(rig.heads[k] - rig.heads[head]) < NEAR_HEAD * size:
+                    labels[k] = head_part(rig, k, head, rig.heads[root][0], MIDLINE * size)
         if winged:
             labels = [re.sub(r"(Shoulder|Upper Arm|Forearm|Hand|[A-Za-z]* ?Finger)$", "Wing", label) for label in labels]
         return [label or "Bone" for label in labels], root, False
@@ -273,13 +294,12 @@ def limb_labels(rig: Rig, names: list[str], winged: bool) -> tuple[list[str], in
             labels[k] = above.replace("Foot", "Toe")
         elif above.endswith(("Wing", "Tail", "Finger", "Ear", "Jaw")):
             labels[k] = above
+        elif above == "Head":
+            labels[k] = head_part(rig, k, p, heads[root][0], MIDLINE * size)
         elif p >= 0:
             off = heads[k][0] - heads[p][0]
             side = "" if abs(heads[k][0] - heads[root][0]) < MIDLINE * size else "Left" if off > 0 else "Right"
-            if above == "Head":
-                labels[k] = f"{side} Ear" if side and heads[k][1] > heads[p][1] else f"{side} Eye" if side else \
-                    "Jaw" if heads[k][1] < heads[p][1] else "Head"
-            elif above == "Hips":
+            if above == "Hips":
                 labels[k] = f"{side} Tail".strip()
             elif winged and side:
                 labels[k] = f"{side} Wing"
@@ -303,7 +323,8 @@ def write_motion(stage: Stage, guide: Guide, wanted: list[tuple[str, str]], kept
         "out": str(kept), "skeleton": str(kept / "skeleton.npz"), "labels": guide.labels,
         "model": "animals" if guide.limbless else "general", "steps": params["steps"],
         "guidance": params["guidance"],
-        "clips": [{"prompt": described(prompt), "seed": params["seed"] + i, "windows": windows, "loop": params["loop"]}
+        "clips": [{"prompt": described(prompt), "seed": params["seed"] + i, "windows": windows, "loop": params["loop"],
+                   "repeats": bool(REPEATS.search(prompt))}
                   for i, (_, prompt) in enumerate(wanted)]}))
     with open(stage.out_dir / "unimate.log", "w") as log:
         running = subprocess.Popen([sys.executable, str(STAGE_DIR / "unimate_motion.py"), str(request)],
@@ -317,6 +338,58 @@ def write_motion(stage: Stage, guide: Guide, wanted: list[tuple[str, str]], kept
     return [kept / f"clip{i:02d}.npz" for i in range(len(wanted))]
 
 
+def hold_up(rig: Rig, weights: np.ndarray, turn: np.ndarray, at: np.ndarray, tail: list[int], root: int, looped: bool) -> None:
+    """Keep the tail off the floor. The model knows nothing of a floor, and a tail that hangs below the feet would
+    lift the whole animal off them. In the frames that need it the tail is raised where it begins, as little as will
+    do, and the frames around them join in."""
+    tail = [k for k in rig.order() if any(k in rig.subtree(t) for t in tail)]
+    firsts = [k for k in tail if rig.parents[k] not in tail]
+    carried = weights[:, tail].sum(axis=1)
+    swings, body = np.flatnonzero(carried > 0.5), np.flatnonzero(carried < 0.05)
+    if not len(swings) or not len(body):
+        return
+
+    def lowest(at_t: np.ndarray, turn_t: np.ndarray, which: np.ndarray) -> float:
+        shift = at_t - np.einsum("kab,kb->ka", turn_t, rig.heads)
+        height = (weights[which] @ turn_t[:, 1]) * rig.positions[which]
+        return float((height.sum(axis=1) + weights[which] @ shift[:, 1]).min())
+
+    def raised(t: int, angle: float) -> tuple[np.ndarray, np.ndarray]:
+        turns, places = turn[t].copy(), at[t].copy()
+        lift = rotation(turn[t, root] @ [1.0, 0.0, 0.0], angle)
+        for first in firsts:
+            own = [k for k in tail if k in rig.subtree(first)]
+            turns[own] = lift @ turn[t, own]
+            places[own] = at[t, first] + (at[t, own] - at[t, first]) @ lift.T
+        return turns, places
+
+    floor = min(min(lowest(at[t], turn[t], body) for t in range(len(turn))), float(rig.positions[:, 1].min()))
+    steps = np.radians(np.arange(0.0, 121.0, 5.0))
+    need = np.zeros(len(turn))
+    for t in range(len(turn)):
+        best = (-np.inf, 0.0)
+        for angle in steps:
+            turns, places = raised(t, angle)
+            low = lowest(places, turns, swings)
+            if low > best[0]:
+                best = (low, angle)
+            if low >= floor:
+                break
+        need[t] = best[1]
+    if not need.any():
+        return
+    around = {"mode": "wrap"} if looped else {"mode": "edge"}
+    period = need[:-1] if looped else need  # the last frame of a loop is its first
+    reach = 8
+    wide = np.lib.stride_tricks.sliding_window_view(np.pad(period, 2 * reach, **around), 2 * reach + 1).max(axis=1)
+    bell = np.hanning(2 * reach + 3)[1:-1]
+    angles = np.convolve(wide, bell / bell.sum(), mode="valid")
+    if looped:
+        angles = np.r_[angles, angles[0]]
+    for t in np.flatnonzero(angles > 0):
+        turn[t], at[t] = raised(t, angles[t])
+
+
 def fitted(guide: Guide, weights: np.ndarray, file: Path, in_place: bool) -> dict:
     """One clip on the rig: each bone's turn and place, the shape of every frame, and what was measured."""
     rig = guide.rig
@@ -326,6 +399,9 @@ def fitted(guide: Guide, weights: np.ndarray, file: Path, in_place: bool) -> dic
     travel = (at[-1] - at[0]).mean(axis=0) * [1.0, 0.0, 1.0] if looped else np.zeros(3)
     if looped and in_place:
         at = at - (np.linspace(0.0, 1.0, len(at))[:, None] * travel)[:, None]
+    tail = [k for k, i in guide.turned_by.items() if guide.labels[i].endswith("Tail")]
+    if tail and not guide.limbless:
+        hold_up(rig, weights, turn, at, tail, guide.root, looped)
     shapes = [skinned(rig, weights, turn[t], at[t]) for t in range(len(turn))]
 
     ground, height = float(rig.positions[:, 1].min()), float(np.ptp(rig.positions, axis=0).max())

@@ -663,8 +663,11 @@ def sheet(fit: Fit, clips: list[dict], colours: np.ndarray):
     from_above = rotation(np.array([1.0, 0.0, 0.0]), np.radians(50.0))
     out = Image.new("RGB", (TILE * SHOTS, (TILE + 22) * len(clips)), (24, 24, 28))
     pen = ImageDraw.Draw(out)
+    usual = size
     for row, clip in enumerate(clips):
         shapes = clip["shapes"]
+        if not lying:  # a high jump has to fit in as well
+            size = max(usual, (max(float(shape[:, 1].max()) for shape in shapes) - fit.ground) * 1.1)
         for column, t in enumerate(np.linspace(0, len(shapes) - 1, SHOTS).round().astype(int)):
             shape = shapes[t]
             centre = np.array([shape[:, 0].mean(), fit.ground + size * 0.44, shape[:, 2].mean()])

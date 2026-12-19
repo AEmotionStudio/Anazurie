@@ -376,7 +376,7 @@ TokenRig's training set includes ModelsResource and VRoid, so the comparison is 
 | [ComfyUI-Kimodo-Bridge](https://github.com/GuardSkill/ComfyUI-Kimodo-Bridge) | Apache-2.0 | Open (V) | SOMA → Mixamo-named FBX; needs fbxsdkpy |
 | [kimodo-mcp](https://github.com/wifimetas/kimodo-mcp) | Apache-2.0 | Open (V) | Kimodo → BVH → headless Blender, with foot-skate, jitter and loopability checks |
 | [Rokoko Studio Live](https://github.com/Rokoko/rokoko-studio-live-blender) | LGPL/MIT (inconsistent) | Open | Large foot error reported |
-| [UniMate](https://github.com/Friedrich-M/UniMate), AnyTop | MIT code / NC weights | NC (V / S) | Generate motion directly on any rig, creatures included. Tried 2026-12-19: runs on our rigs, see `docs/build-plan.md` |
+| [UniMate](https://github.com/Friedrich-M/UniMate), AnyTop | MIT code / NC weights | NC (V / S) | Generate motion directly on any rig, creatures included. In the animate stage since 2026-12-19, see `docs/build-plan.md` |
 | GMR, soma-retargeter | MIT / Apache | Open | Robots only |
 
 Not researched: KeeMap, SAME, R2ET, MeshRet, Motion2Motion.

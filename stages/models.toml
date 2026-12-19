@@ -331,3 +331,22 @@ files = [
   "stages/animate/vendor/kimodo_models/text-adapter/adapter.safetensors",
 ]
 run = ["scripts/setup-kimodo.sh"]
+
+[[model]]
+id = "unimate"
+title = "UniMate"
+use = "Writes animation clips for birds, snakes and other creatures"
+size_gb = 3.0
+licence = "CC BY-NC 4.0; its text reader Apache-2.0"
+url = "https://huggingface.co/Linzhan/UniMate"
+terms = "noncommercial"
+sets = ["best"]
+files = [
+  "stages/animate/vendor/unimate/unimate/models/denoiser/graph_adaln.py",
+  "stages/animate/vendor/unimate_models/unimate_uniml3d_f60_v3/checkpoints/checkpoint_step_150000.pt",
+  "stages/animate/vendor/unimate_models/unimate_uniml3d_f60_v3/dataset_stats.npy",
+  "stages/animate/vendor/unimate_models/unimate_truebones_f60_v2/checkpoints/checkpoint_step_80000.pt",
+  "stages/animate/vendor/unimate_models/unimate_truebones_f60_v2/dataset_stats.npy",
+  "stages/animate/vendor/unimate_models/flan-t5-base/model.safetensors",
+]
+run = ["scripts/setup-unimate.sh"]

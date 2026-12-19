@@ -1,6 +1,6 @@
 """Animate: write motion clips from lines of text and put them on the rigged model.
 
-One of two text-to-motion models writes each clip as the joint rotations of a
+For people, one of two text-to-motion models writes each clip as the joint rotations of a
 human skeleton, 30 frames a second: Kimodo (kimodo_motion.py) or HY-Motion 1.0,
 which runs on the project's private ComfyUI. Both skeletons are brought to the
 same 22 body joints (those of SMPL-H). The rest is this file's own work, in
@@ -16,7 +16,9 @@ numpy and scipy:
 * check: foot slide, the gap at the loop point, tearing and sinking into the
   floor are measured for every clip on the finished animation.
 
-Only a two-legged skeleton with known bone names can take these clips.
+Only an upright two-legged skeleton with known bone names can take these clips.
+For every other body there is a third model, UniMate: creature.py prepares the
+skeleton for it and fits what it writes, unimate_motion.py runs it.
 
 Graphics card: about 2.5 GB with Kimodo. With HY-Motion about 5 GB; its text
 model (Qwen3-8B, FP8) runs on the processor, and the ComfyUI process peaked at
@@ -38,8 +40,10 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from bakelib import Appender, write_glb  # noqa: E402
 from glblib import accessor, image_bytes, read_glb  # noqa: E402
-from riglib import Rig, draw, edges_of, humanoid, torn_edges  # noqa: E402
+from riglib import Rig, draw, edges_of, humanoid, rotation, skinned, torn_edges  # noqa: E402
 from stagelib import Stage  # noqa: E402
+
+import creature  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
 NODES = STAGE_DIR / "vendor" / "comfy_nodes"
@@ -53,9 +57,10 @@ MODEL_FILES = {
 }
 KIMODO_FILES = ["kimodo/kimodo/model/kimodo_model.py", "kimodo_models/Kimodo-SOMA-RP-v1.2/model.safetensors",
                 "kimodo_models/Qwen3-Embedding-0.6B/model.safetensors", "kimodo_models/text-adapter/adapter.safetensors"]
-TITLES = {"kimodo": "Kimodo", "hy-motion": "HY-Motion"}
+TITLES = {"kimodo": "Kimodo", "hy-motion": "HY-Motion", "unimate": "UniMate"}
 KIMODO_LONGEST = 10.0  # seconds; it was trained on clips up to this length
-OWN = {"kimodo": {"steps": 100, "guidance": 2.0}, "hy-motion": {"steps": 50, "guidance": 5.0}}  # when a setting is 0
+OWN = {"kimodo": {"steps": 100, "guidance": 2.0}, "hy-motion": {"steps": 50, "guidance": 5.0},
+       "unimate": {"steps": 50, "guidance": 3.0}}  # when a setting is 0
 
 FPS = 30
 # The standard skeleton's 22 body joints: each one's parent, and the bone that plays its part in each naming convention.
@@ -521,12 +526,6 @@ def retarget(fit: Fit, turns: np.ndarray, root: np.ndarray, loop: bool, lock_fee
             "travel": travel}
 
 
-def skinned(rig: Rig, weights: np.ndarray, turn: np.ndarray, at: np.ndarray) -> np.ndarray:
-    """The vertices of one frame, blended by the weights as a game engine does."""
-    shift = at - np.einsum("kab,kb->ka", turn, rig.heads)
-    return np.einsum("nk,kab,nb->na", weights, turn, rig.positions) + weights @ shift
-
-
 # -- measuring a clip ---------------------------------------------------------------------------
 
 
@@ -652,11 +651,16 @@ def vertex_colours(path: Path, count: int) -> np.ndarray:
 
 
 def sheet(fit: Fit, clips: list[dict], colours: np.ndarray):
-    """One row for each clip: six moments of it, seen a little from the side. The view follows the model."""
+    """One row for each clip: six moments of it, seen a little from the side, and from above for a body without limbs,
+    which lies on the ground. The view follows the model."""
     from PIL import Image, ImageDraw
 
     rig = fit.rig
     size = float(np.ptp(rig.positions, axis=0).max()) * 1.25
+    lying = getattr(fit, "limbless", False)
+    if lying:  # stretched out it is longer than it was drawn
+        size = max(float(np.ptp(shape, axis=0).max()) for clip in clips for shape in clip["shapes"]) * 1.1
+    from_above = rotation(np.array([1.0, 0.0, 0.0]), np.radians(50.0))
     out = Image.new("RGB", (TILE * SHOTS, (TILE + 22) * len(clips)), (24, 24, 28))
     pen = ImageDraw.Draw(out)
     for row, clip in enumerate(clips):
@@ -664,6 +668,9 @@ def sheet(fit: Fit, clips: list[dict], colours: np.ndarray):
         for column, t in enumerate(np.linspace(0, len(shapes) - 1, SHOTS).round().astype(int)):
             shape = shapes[t]
             centre = np.array([shape[:, 0].mean(), fit.ground + size * 0.44, shape[:, 2].mean()])
+            if lying:
+                shape = shape @ from_above.T
+                centre = (shape.min(axis=0) + shape.max(axis=0)) / 2
             tile = draw(shape, rig.faces, colours, None, rig.parents, centre, size, views=(-35.0,), view=TILE)
             out.paste(tile, (column * TILE, row * (TILE + 22) + 22))
         note = "loops" if clip["metrics"]["looped"] else "plays once"
@@ -764,17 +771,19 @@ def main() -> None:
         return
     convention = json.loads((stage.job_dir / "rig" / "result.json").read_text())["params"]["bone_names"]
     rig = Rig(source)
-    if convention not in BONES or not humanoid(rig, convention)[0]:
-        # The motion model only knows how people move.
-        stage.finish({}, {"skipped": True, "reason": "the skeleton is not an upright two-legged one with known bone names",
-                          "bones": rig_metrics.get("bones")})
+    person = convention in BONES and bool(humanoid(rig, convention)[0])
+    model = stage.model_choice("model" if person else "creatures")
+    if model == "skip":
+        stage.finish({}, {"skipped": True, "reason": "the skeleton is not an upright two-legged one with known bone names, and no "
+                          "motion model for other bodies (UniMate) is set up or switched on", "bones": rig_metrics.get("bones")})
         return
     wanted = clips_wanted(params["clips"])
     if not wanted:
         stage.finish({}, {"skipped": True, "reason": "no clips asked for"})
         return
-    model = stage.model_choice("model")
-    if model == "kimodo":
+    if model == "unimate":
+        ready = all((STAGE_DIR / "vendor" / f).is_file() for f in creature.FILES)
+    elif model == "kimodo":
         ready = all((STAGE_DIR / "vendor" / f).is_file() for f in KIMODO_FILES)
     else:
         ready = all((MODELS / f).exists() for f in MODEL_FILES.values()) and all(
@@ -793,22 +802,43 @@ def main() -> None:
         started = time.monotonic()
 
     weights = rig.weights / np.maximum(rig.weights.sum(axis=1, keepdims=True), 1e-12)
+    guide = None
+    if model == "unimate":
+        known = dict(zip(BONES[convention], BONES["mixamo"])) if convention in BONES else {}
+        try:
+            guide = creature.Guide(rig, params["clips"], [known.get(name, name) for name in rig.names])
+        except ValueError as error:
+            stage.finish({}, {"skipped": True, "reason": str(error), "bones": rig_metrics.get("bones")})
+            return
+        stage.log(f"{guide.kind}: {dict(zip((rig.names[k] for k in guide.bones), guide.labels))}")
     given = [Path(p) for p in sorted((stage.out_dir / "_motion").glob("clip*.npz"))] if params["reuse_motion"] else []
     if len(given) == len(wanted):
         stage.log("using the motion kept from the last run")
         files = given
     else:
-        stage.require_free_gpu("animate", 3500 if model == "kimodo" else 6000)
+        stage.require_free_gpu("animate", 6000 if model == "hy-motion" else 3500)
         stage.progress("motion", 0.02, f"Starting {TITLES[model]}")
         kept = stage.out_dir / "_motion"
         shutil.rmtree(kept, ignore_errors=True)
         kept.mkdir()
-        files = (run_kimodo if model == "kimodo" else run_hy_motion)(stage, wanted, kept)
+        if guide:
+            files = creature.write_motion(stage, guide, wanted, kept)
+        else:
+            files = (run_kimodo if model == "kimodo" else run_hy_motion)(stage, wanted, kept)
     lap("model")
 
     stage.progress("fit", 0.82, "Fitting the motion to the skeleton")
     clips = []
     for (name, prompt), file in zip(wanted, files):
+        if guide:
+            clip = creature.fitted(guide, weights, file, params["in_place"])
+            fit = guide
+            rotations, place = tracks(guide, clip["turn"], clip["at"])
+            clip["metrics"] = {"prompt": creature.described(prompt), **clip["metrics"]}
+            stage.log(f"{name}: {clip['metrics']}")
+            clips.append({"name": name, "frames": clip["frames"], "tracks": rotations, "place": place,
+                          "metrics": clip["metrics"], "shapes": clip["shapes"]})
+            continue
         body, turns, root, check = read_clip(file)
         fit = Fit(rig, convention, body, weights)
         if check > 0.02:
@@ -847,9 +877,11 @@ def main() -> None:
     stage.finish({"mesh": stage.relative(out), "clips": stage.relative(picture)}, {
         "clips": {clip["name"]: clip["metrics"] for clip in clips},
         "bones_moved": sorted({rig.names[k] for clip in clips for k in clip["tracks"]}),
-        "bones_without_a_part": [BONES[convention][j] for j in range(22) if fit.link[j] < 0],
-        "sides_swapped": fit.sides_swapped,
-        "scale": round(fit.scale, 4),
+        "model": model,
+        **({"skeleton": guide.kind} if guide else {
+            "bones_without_a_part": [BONES[convention][j] for j in range(22) if fit.link[j] < 0],
+            "sides_swapped": fit.sides_swapped,
+            "scale": round(fit.scale, 4)}),
         "bytes": out.stat().st_size,
         "timings": timings,
     })

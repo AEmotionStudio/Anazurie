@@ -32,6 +32,17 @@ label = "Rig the model"
 help = "Needs a low-poly mesh, so switch that on as well; without one this stage is skipped. Needs SkinTokens among your models."
 
 [[settings]]
+key = "body"
+type = "string"
+default = "auto"
+choices = ["auto", "limbs", "limbless"]
+label = "Body"
+help = """
+auto: looks at the model and decides.
+limbs: anything with arms, legs, wings or fins. SkinTokens makes the skeleton.
+limbless: a snake, a worm, an eel. The bones are laid along the middle of the body, from tail to head; no model is needed."""
+
+[[settings]]
 key = "tries"
 type = "int"
 default = 4

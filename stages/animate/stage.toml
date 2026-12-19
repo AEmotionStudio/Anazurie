@@ -1,6 +1,6 @@
 name = "animate"
 title = "Animate"
-description = "Optional. Makes motion clips from lines of text and fits them to the rigged model. Two-legged characters only."
+description = "Optional. Makes motion clips from lines of text and fits them to the rigged model: people, and with UniMate also birds, snakes and other creatures."
 order = 9
 command = [".venv/bin/python", "run.py"]
 
@@ -24,25 +24,39 @@ key = "enabled"
 type = "bool"
 default = false
 label = "Animate the model"
-help = "Needs a rigged model, so switch on the low-poly mesh and the rig as well. Skipped by itself when there is no rig, or when the model does not have two legs. Needs HY-Motion or Kimodo among your models."
+help = "Needs a rigged model, so switch on the low-poly mesh and the rig as well. Skipped by itself when there is no rig. Two-legged characters need HY-Motion or Kimodo among your models, animals and other creatures need UniMate."
 
 [[settings]]
 key = "model"
 type = "string"
 default = "auto"
-choices = ["auto", "hy-motion", "kimodo"]
+choices = ["auto", "hy-motion", "kimodo", "unimate"]
 label = "Motion model"
 help = """
+For upright, two-legged characters.
 auto: the first of these that you have set up.
 hy-motion: HY-Motion 1.0. The livelier one for punches and dancing. About 45 seconds a clip. Its licence does not allow use in the EU, the UK or South Korea.
-kimodo: Kimodo. Free to use commercially, everywhere. Good at standing, walking and running, calmer in big moves. A few seconds a clip, 10 seconds long at most, and a much smaller download."""
+kimodo: Kimodo. Free to use commercially, everywhere. Good at standing, walking and running, calmer in big moves. A few seconds a clip, 10 seconds long at most, and a much smaller download.
+unimate: UniMate. Made for creatures; for people the other two are better. Not for commercial use."""
+
+[[settings]]
+key = "creatures"
+type = "string"
+default = "auto"
+choices = ["auto", "unimate", "skip"]
+label = "Creatures"
+help = """
+For everything that is not an upright, two-legged character: birds, snakes, four-legged animals.
+auto: UniMate if you have set it up, otherwise no animation.
+unimate: UniMate. Not for commercial use.
+skip: no animation for creatures."""
 
 [[settings]]
 key = "clips"
 type = "string"
 default = "Idle: A person stands still, relaxed, shifting their weight a little; Walk: A person walks forward at a steady pace; Run: A person runs forward"
 label = "Clips"
-help = "Write each clip as Name: what the person does, with semicolons between clips. Describe plain body movement in English, and say \"a person\" rather than naming your character: the motion model only knows people."
+help = "Write each clip as Name: what the person does, with semicolons between clips. Describe plain body movement in English, and say \"a person\" rather than naming your character: the motion model only knows people. For a creature, start with \"it\" and describe one simple movement: \"Fly: it flies in place, flapping its wings; Slither: it slithers in place\"."
 
 [[settings]]
 key = "seconds"
@@ -81,7 +95,7 @@ key = "lock_feet"
 type = "bool"
 default = true
 label = "Hold feet on the ground"
-help = "Stops feet from sliding while they stand on the ground."
+help = "Stops feet from sliding while they stand on the ground. Not used for creatures."
 
 [[settings]]
 key = "steps"
@@ -90,7 +104,7 @@ default = 0
 min = 0
 max = 100
 label = "Steps"
-help = "Fewer is faster and rougher. 0 uses what suits the motion model: 50 for HY-Motion, 100 for Kimodo."
+help = "Fewer is faster and rougher. 0 uses what suits the motion model: 50 for HY-Motion and UniMate, 100 for Kimodo."
 
 [[settings]]
 key = "guidance"
@@ -99,7 +113,7 @@ default = 0.0
 min = 0.0
 max = 12.0
 label = "Guidance"
-help = "How closely the motion follows your description. 0 uses what suits the motion model: 5 for HY-Motion, 2 for Kimodo."
+help = "How closely the motion follows your description. 0 uses what suits the motion model: 5 for HY-Motion, 2 for Kimodo, 3 for UniMate."
 
 [[settings]]
 key = "reuse_motion"
@@ -122,3 +136,16 @@ when = "model=hy-motion"
 [[requires]]
 model = "kimodo"
 when = "model=kimodo"
+
+[[requires]]
+model = "unimate"
+when = "model=unimate"
+
+[[requires]]
+model = "unimate"
+when = "creatures=unimate"
+
+[[requires]]
+name = "Nothing"
+when = "creatures=skip"
+files = []

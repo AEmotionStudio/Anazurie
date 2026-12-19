@@ -9,6 +9,8 @@ several are tried and each try is measured:
 * when each joint is bent in turn, how much of the surface around it tears,
 * how far its joints are from those of the other tries.
 
+A body without limbs, such as a snake, does not go to the model: limbless.py lays its bones along its middle.
+
 The best try is kept and its weights are tidied: vertices that share a
 position (split along UV seams) get the same weights, so seams do not open
 when the model bends; the weights are smoothed a little; small loose parts
@@ -25,6 +27,7 @@ import json
 import shutil
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +37,8 @@ from riglib import (  # noqa: E402
     BEND, Rig, bone_colours, draw, edges_of, humanoid, perpendicular, posed, rotation, torn_edges, welded,
 )
 from stagelib import Stage  # noqa: E402
+
+import limbless  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
 ROOT = STAGE_DIR.parent.parent
@@ -335,11 +340,6 @@ def main() -> None:
     if not source:
         stage.finish({}, {"skipped": True, "reason": "no game model to rig"})
         return
-    checkpoint = CHECKPOINTS[params["weights"]]
-    if not (NODES / "ComfyUI-SkinTokens" / "nodes_skintokens.py").is_file() or not (COMFY_MODELS / "checkpoints" / checkpoint).exists():
-        raise SystemExit("rig: SkinTokens is not set up; run `scripts/studio.sh models`")
-    stage.require_free_gpu("rig", 3000)
-
     started = time.monotonic()
     timings: dict[str, float] = {}
 
@@ -347,6 +347,20 @@ def main() -> None:
         nonlocal started
         timings[name] = round(time.monotonic() - started, 1)
         started = time.monotonic()
+
+    out = stage.out_dir / "rigged.glb"
+    if params["body"] != "limbs":
+        stage.progress("rig", 0.02, "Looking for limbs")
+        if limbless.rigged(source, out, params["bone_names"], sure=params["body"] == "limbless"):
+            lap("limbless")
+            finish(stage, {"body": "limbless"}, timings, lap)
+            return
+        if params["body"] == "limbless":
+            raise SystemExit("rig: this model cannot be given a skeleton without limbs; set Body to auto")
+    checkpoint = CHECKPOINTS[params["weights"]]
+    if not (NODES / "ComfyUI-SkinTokens" / "nodes_skintokens.py").is_file() or not (COMFY_MODELS / "checkpoints" / checkpoint).exists():
+        raise SystemExit("rig: SkinTokens is not set up; run `scripts/studio.sh models`")
+    stage.require_free_gpu("rig", 3000)
 
     stage.progress("rig", 0.02, "Starting SkinTokens")
     shutil.rmtree(stage.out_dir / "_tries", ignore_errors=True)
@@ -370,14 +384,29 @@ def main() -> None:
 
     stage.progress("tidy", 0.75, "Tidying the weights")
     weights, tidied = tidy(rig, params["smoothing"])
-    out = stage.out_dir / "rigged.glb"
     rig.save(out, weights)
+    lap("tidy")
+    shutil.rmtree(stage.out_dir / "_tries", ignore_errors=True)
+    finish(stage, {
+        "body": "limbs",
+        "weights": params["weights"],
+        "seed_used": best["seed"],
+        "tries": tries,
+        **tidied,
+        "seam_difference_before": best["seam_difference"],
+        "bend_tear_before": best["bend_tear"],
+    }, timings, lap)
+
+
+def finish(stage: Stage, made: dict, timings: dict[str, float], lap: Callable[[str], None]) -> None:
+    """Measure the rigged model, draw its two pictures and hand it on."""
+    params = stage.params
+    out = stage.out_dir / "rigged.glb"
     final = Rig(out)
     tear, worst_joint, worst_share = bend_test(final, final.weights)
-    lap("tidy")
 
     stage.progress("pictures", 0.85, "Drawing the skeleton")
-    low, high = rig.positions.min(axis=0), rig.positions.max(axis=0)
+    low, high = final.positions.min(axis=0), final.positions.max(axis=0)
     centre, size = (low + high) / 2, float((high - low).max()) * 1.08
     colours = (final.weights / np.maximum(final.weights.sum(axis=1, keepdims=True), 1e-12)) @ bone_colours(len(final.names))
     skeleton = stage.out_dir / "skeleton.png"
@@ -395,19 +424,13 @@ def main() -> None:
     pose = stage.out_dir / "pose_test.png"
     draw(moved, final.faces, grey, None, final.parents, centre, max(size, float(reach)), marked).save(pose)
     lap("pictures")
-    shutil.rmtree(stage.out_dir / "_tries", ignore_errors=True)
 
     metrics = {
-        "weights": params["weights"],
-        "seed_used": best["seed"],
-        "tries": tries,
+        **made,
         "bones": len(final.names),
         "bone_names": final.names,
         "humanoid": upright,
         "vertices": int(len(final.positions)),
-        **tidied,
-        "seam_difference_before": best["seam_difference"],
-        "bend_tear_before": best["bend_tear"],
         "bend_tear": round(tear, 4),
         "worst_bend": worst_joint,
         "worst_bend_tear": round(worst_share, 3),

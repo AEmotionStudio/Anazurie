@@ -51,6 +51,7 @@ None of this is part of the repository. Each item is downloaded to the user's ma
 | [ComfyUI-SkinTokens](https://github.com/Aero-Ex/ComfyUI-SkinTokens) | MIT | Optional ComfyUI nodes |
 | [ComfyUI-HyMotion](https://github.com/Aero-Ex/ComfyUI-HyMotion) | States MIT; the HY-Motion model it runs has its own licence | Optional ComfyUI nodes |
 | [Kimodo](https://github.com/nv-tlabs/kimodo) | Apache-2.0 | Run by the animate stage when chosen as the motion model |
+| [UniMate](https://github.com/Friedrich-M/UniMate) | MIT | Its network is loaded by the animate stage to move creatures |
 
 Python packages, including NVIDIA's CUDA libraries, are installed from their publishers under their own terms.
 

@@ -165,6 +165,13 @@ def posed(rig: Rig, weights: np.ndarray, turns: dict[int, np.ndarray]) -> tuple[
     return vertices, joints
 
 
+def skinned(rig: Rig, weights: np.ndarray, turn: np.ndarray, at: np.ndarray) -> np.ndarray:
+    """The vertices of one frame, given how far each bone has turned since rest and where it is, blended by the weights as a game engine does."""
+    shift = at - np.einsum("kab,kb->ka", turn, rig.heads)
+    blended = (weights @ turn.reshape(len(turn), 9)).reshape(-1, 3, 3)
+    return np.einsum("nab,nb->na", blended, rig.positions) + weights @ shift
+
+
 def perpendicular(direction: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     length = np.linalg.norm(direction)
     direction = direction / length if length > 1e-9 else np.array([0.0, 1.0, 0.0])

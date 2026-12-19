@@ -42,7 +42,7 @@ enabled = true
 [[preset]]
 name = "animated-character"
 title = "Animated character"
-description = "The game character, plus animation clips written from text by HY-Motion and fitted to its skeleton: idle, walk and run unless the Animate settings say otherwise. For two-legged characters only. Needs LATO.2, SkinTokens and HY-Motion among your models. About five to six minutes slower than a plain model."
+description = "The game character, plus animation clips written from text and fitted to its skeleton: idle, walk and run unless the Animate settings say otherwise. For two-legged characters; for a bird or a snake, write your own clips in the Animate settings and add UniMate to your models. Needs LATO.2, SkinTokens and HY-Motion or Kimodo among your models. About five to six minutes slower than a plain model."
 
 [preset.settings.retopo]
 enabled = true

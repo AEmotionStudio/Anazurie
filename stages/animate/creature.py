@@ -1,0 +1,347 @@
+"""Motion for a skeleton of any kind: a bird, a snake, a dog, a robot. Used by run.py when the model is not an upright
+two-legged character, or when UniMate is the motion model.
+
+UniMate is told two things about a skeleton: where its joints are and what each one is called. Both matter. It learnt
+from animals whose bones have names such as "Left Wing" and "Tail", and whose snakes hang from the middle of the body.
+So every joint gets such a label here, and a body without limbs is taken apart from its middle instead of from one end.
+The motion is then carried back to the model's own bones.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from riglib import Rig, edges_of, skinned, torn_edges  # noqa: E402
+from stagelib import Stage  # noqa: E402
+
+STAGE_DIR = Path(__file__).resolve().parent
+CODE = STAGE_DIR / "vendor" / "unimate"
+FILES = ["unimate/unimate/models/denoiser/graph_adaln.py", "unimate_models/unimate_uniml3d_f60_v3/checkpoints/checkpoint_step_150000.pt",
+         "unimate_models/unimate_uniml3d_f60_v3/dataset_stats.npy",
+         "unimate_models/unimate_truebones_f60_v2/checkpoints/checkpoint_step_80000.pt", "unimate_models/unimate_truebones_f60_v2/dataset_stats.npy",
+         "unimate_models/flan-t5-base/model.safetensors"]
+
+FPS = 30
+MOST_JOINTS = 71  # that the model takes
+FEWEST_JOINTS = 5
+LIMBLESS = 0.35  # side branches shorter than this share of the longest line of bones: a snake, a worm, a fish
+WING = 1.5  # on a body that does not stand upright, arms longer than this many legs are wings
+MIDLINE = 0.03  # of the model's size: a joint nearer than this to the middle plane is on it
+
+# What the rig calls its bones, and what the motion model learnt to call them.
+NAMED = {
+    "Hips": "Hips", "Spine": "Spine", "Spine1": "Spine", "Spine2": "Spine", "Neck": "Neck", "Head": "Head",
+    "Shoulder": "Shoulder", "Arm": "Upper Arm", "ForeArm": "Forearm", "Hand": "Hand",
+    "UpLeg": "Thigh", "Leg": "Shin", "Foot": "Foot", "ToeBase": "Toe",
+}
+WINGED = re.compile(r"\b(wings?|fl(y|ies|ying)|flap\w*|soar\w*|glid\w*|hover\w*)\b", re.IGNORECASE)
+SOMEONE = re.compile(r"^\s*(an?|the)\s+(person|man|woman|human|figure|character|animal|creature|bird|eagle|snake|dog|cat|horse|dragon|"
+                     r"fish|robot|monster|beast|insect|spider|lizard|it)\b|^\s*(it|he|she|they|someone|somebody)\b", re.IGNORECASE)
+
+
+def described(text: str) -> str:
+    """The description the way UniMate's training descriptions are written: they all begin with "An object"."""
+    text = SOMEONE.sub("An object", text.strip(), count=1)
+    text = re.sub(r"\btheir\b", "its", text)
+    if not text.lower().startswith("an object"):
+        text = "An object " + text[0].lower() + text[1:]
+    return text if text.endswith(".") else text + "."
+
+
+# -- the skeleton shown to the model ------------------------------------------------------------------
+
+
+class Guide:
+    """The skeleton shown to the motion model: ``bones`` are the rig's bones it consists of, parents first."""
+
+    def __init__(self, rig: Rig, text: str, names: list[str]) -> None:
+        """``names``: what each bone is called in Mixamo's naming, whatever the rig itself calls it."""
+        self.rig = rig
+        links: list[set[int]] = [set(c) for c in rig.children]
+        for k, p in enumerate(rig.parents):
+            if p >= 0:
+                links[k].add(p)
+        line = longest_line(rig, links)
+        roots = [k for k, p in enumerate(rig.parents) if p < 0]
+        if len(roots) != 1:
+            raise ValueError("the rig has more than one root bone")
+        whole = sum(np.linalg.norm(rig.heads[k] - rig.heads[p]) for k, p in enumerate(rig.parents) if p >= 0)
+        along = length(rig, line)
+        self.limbless = whole - along < LIMBLESS * along
+        named = False
+        if self.limbless:
+            labels, line, root = limbless_labels(rig, links, line)
+        else:
+            labels, root, named = limb_labels(rig, names, bool(WINGED.search(text)))
+        self.kind = "a body without limbs" if self.limbless else "labelled by bone names" if named else "labelled by the place of the joints"
+        self.root = root
+
+        kept = set(range(len(rig.names)))
+        while len(kept) > MOST_JOINTS:  # leave out the tips that are closest to the bone above them: claws, feathers
+            ends = [k for k in kept if sum(n in kept for n in links[k]) == 1 and k != root]
+            kept.remove(min(ends, key=lambda k: min(np.linalg.norm(rig.heads[k] - rig.heads[n]) for n in links[k] if n in kept)))
+        self.bones, above = [root], {root: -1}
+        for k in self.bones:  # grows while it is read: level by level, as the model's training data is ordered
+            for n in sorted(links[k] - above.keys()):
+                if n in kept:
+                    above[n] = k
+                    self.bones.append(n)
+        place = {k: i for i, k in enumerate(self.bones)}
+        self.parents = np.array([place.get(above[k], -1) for k in self.bones])
+        self.labels = [labels[k] for k in self.bones]
+        # The model expects a body that faces forward (+Z). One with limbs does, as the rig stage needs it to. A snake
+        # lies as it was drawn, curled and turned, and the model hardly moves a body it meets in such a pose. So it
+        # is shown one that lies stretched out, and ``straight`` turns each of the rig's bones from the one to the other.
+        self.straight = straightened(rig, line) if self.limbless else np.tile(np.eye(3), (len(rig.names), 1, 1))
+        rest = rig.heads.copy()
+        for k in rig.order():
+            if rig.parents[k] >= 0:
+                rest[k] = rest[rig.parents[k]] + self.straight[rig.parents[k]] @ (rig.heads[k] - rig.heads[rig.parents[k]])
+        if self.limbless:
+            rest -= rest[root] * [1.0, 0.0, 1.0]
+            rest[:, 1] += (rig.heads[line][:, 1].min() - rig.positions[:, 1].min()) - rest[root][1]
+        self.rest = rest[self.bones]
+
+        # Which joint of the guide turns each of the rig's bones. A bone between the rig's root and the guide's
+        # holds the stretch towards its child, which hangs from that child in the guide.
+        self.turned_by = {k: i for i, k in enumerate(self.bones)}
+        child, k = root, rig.parents[root]
+        while k >= 0:
+            self.turned_by[k] = place[child]
+            child, k = k, rig.parents[k]
+        self.rig_root = place[roots[0]]
+        # What run.py asks of a fit when it writes the clips and their picture.
+        self.link, self.carried = [roots[0]], []
+        self.ground = float(rig.positions[:, 1].min())
+
+    def on_rig(self, turn: np.ndarray, at: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """The motion of the guide's joints as that of the rig's bones: each one's turn since rest, and its place."""
+        rig, frames = self.rig, len(turn)
+        turns, places = np.empty((frames, len(rig.names), 3, 3)), np.empty((frames, len(rig.names), 3))
+        for k in rig.order():
+            p = rig.parents[k]
+            turns[:, k] = turn[:, self.turned_by[k]] @ self.straight[k] if k in self.turned_by else turns[:, p]
+            places[:, k] = at[:, self.rig_root] if p < 0 else places[:, p] + turns[:, p] @ (rig.heads[k] - rig.heads[p])
+        return turns, places
+
+
+def length(rig: Rig, line: list[int]) -> float:
+    return float(np.linalg.norm(np.diff(rig.heads[line], axis=0), axis=1).sum())
+
+
+def longest_line(rig: Rig, links: list[set[int]]) -> list[int]:
+    """The longest way through the skeleton, from one tip to another."""
+    def furthest(start: int) -> list[int]:
+        best, stack = ([start], 0.0), [([start], 0.0)]
+        while stack:
+            way, far = stack.pop()
+            if far > best[1]:
+                best = (way, far)
+            stack += [([*way, n], far + float(np.linalg.norm(rig.heads[n] - rig.heads[way[-1]]))) for n in links[way[-1]] if n not in way]
+        return best[0]
+
+    return furthest(furthest(0)[-1])
+
+
+def straightened(rig: Rig, line: list[int]) -> np.ndarray:
+    """For each bone, the turn that lays the line of bones out straight along +Z, from the tail to the head, with the
+    belly down all the way."""
+    steps = np.diff(rig.heads[line], axis=0)
+    steps /= np.maximum(np.linalg.norm(steps, axis=1, keepdims=True), 1e-12)
+    up = np.empty_like(steps)
+    flat = int(np.argmin(np.abs(steps[:, 1])))  # where the body lies flat, up is up; from there it is carried along
+    up[flat] = [0.0, 1.0, 0.0] - steps[flat, 1] * steps[flat]
+    for i in [*range(flat + 1, len(steps)), *range(flat - 1, -1, -1)]:
+        before, now = i - 1 if i > flat else i + 1, steps[i]
+        a, b = steps[before], now
+        u = up[before]
+        # the smallest turn that takes the stretch before to this one, applied to its upward direction
+        axis, cosine = np.cross(a, b), float(a @ b)
+        up[i] = u + np.cross(axis, u) + np.cross(axis, np.cross(axis, u)) / max(1.0 + cosine, 1e-6)
+        up[i] -= (up[i] @ now) * now
+        up[i] /= max(np.linalg.norm(up[i]), 1e-12)
+    up[flat] /= np.linalg.norm(up[flat])
+    frames = np.stack([np.cross(up, steps), up, steps], axis=1)
+
+    turns = np.full((len(rig.names), 3, 3), np.nan)
+    for i, (a, b) in enumerate(zip(line, line[1:])):
+        turns[a if rig.parents[b] == a else b] = frames[i]  # the bone that holds this stretch
+    for k in rig.order():
+        if np.isnan(turns[k, 0, 0]):  # a tip, or what hangs from the line, goes with the bone it hangs from
+            turns[k] = turns[rig.parents[k]] if rig.parents[k] >= 0 else frames[line.index(k) - 1 if k in line else 0]
+    return turns
+
+
+def limbless_labels(rig: Rig, links: list[set[int]], line: list[int]) -> tuple[list[str], list[int], int]:
+    """A snake, a worm or a fish: the line from the tail to the head, taken apart from its middle."""
+    def thick(end: list[int]) -> float:
+        """How thick the body is at this end of the line."""
+        near = rig.positions[np.isin(rig.weights.argmax(axis=1), end)]
+        if len(near) < 3:
+            return 0.0
+        return float(np.sqrt(np.linalg.svd(near - near.mean(axis=0), compute_uv=False)[1:].prod()) / np.sqrt(len(near)))
+
+    few = max(2, len(line) // 5)
+    size = float(np.ptp(rig.positions, axis=0).max())
+    first, last = rig.heads[line[0]], rig.heads[line[-1]]
+    # The head is the thicker end, the higher one, and the one nearer the viewer.
+    a, b = thick(line[:few]), thick(line[-few:])
+    votes = 2.0 * (b - a) / max(a, b, 1e-9) + 2.0 * (last[1] - first[1]) / size + (last[2] - first[2]) / size
+    ends = [rig.names[line[0]].lower(), rig.names[line[-1]].lower()]
+    if "head" in ends:  # the rig stage has already looked
+        votes = 1.0 if ends[1] == "head" else -1.0
+    if votes < 0:
+        line = line[::-1]
+    run = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(rig.heads[line], axis=0), axis=1))]
+    middle = min(max(int(np.argmin(np.abs(run - run[-1] / 2))), 1), len(line) - 2)
+    labels = [""] * len(rig.names)
+    for i, k in enumerate(line):
+        labels[k] = "Tail" if i < middle else "Hips" if i == middle else "Spine"
+    labels[line[-1]] = "Head"
+    if len(line) - middle > 4:
+        labels[line[-2]] = "Neck"
+    for i, k in enumerate(line):  # what hangs from the line: a jaw, fins
+        todo = list(links[k] - set(line))
+        for n in todo:
+            side = rig.heads[n][0] - rig.heads[k][0]
+            at_head = i >= len(line) - 2
+            labels[n] = "Jaw" if at_head and abs(side) < MIDLINE * size else ("Left" if side > 0 else "Right") + (" Eye" if at_head else " Fin")
+            if not at_head and abs(side) < MIDLINE * size:
+                labels[n] = "Dorsal Fin" if rig.heads[n][1] > rig.heads[k][1] else "Pelvic Fin"
+            for m in links[n] - {k}:
+                if not labels[m] and m not in line:
+                    labels[m] = labels[n]
+                    todo += [c for c in rig.children[m]]
+    for k in rig.order():
+        if not labels[k]:
+            labels[k] = labels[rig.parents[k]] if rig.parents[k] >= 0 else "Spine"
+    return labels, line, line[middle]
+
+
+def names_hold(rig: Rig, names: list[str]) -> bool:
+    """Whether the rig's names fit where its bones are: it has hips, a spine, a head, two arms and two legs, each on its
+    own side, and the feet are the lowest of them."""
+    at = {name: rig.heads[k] for k, name in enumerate(names)}
+    if not all(n in at for n in ("Hips", "Spine", "Head", *(s + b for s in ("Left", "Right") for b in ("Arm", "ForeArm", "UpLeg", "Leg", "Foot")))):
+        return False
+    size = float(np.ptp(rig.positions, axis=0).max())
+    apart = all(at["Left" + b][0] - at["Right" + b][0] > 0.01 * size for b in ("Arm", "ForeArm", "UpLeg", "Foot"))
+    low = all(at[s + "Foot"][1] < min(at["Hips"][1], at["Head"][1]) for s in ("Left", "Right"))
+    return apart and low
+
+
+def limb_labels(rig: Rig, names: list[str], winged: bool) -> tuple[list[str], int, bool]:
+    """Labels for a body with limbs, the joint it hangs from, and whether the rig's own names could be used."""
+    root = next(k for k, p in enumerate(rig.parents) if p < 0)
+    if not names_hold(rig, names):
+        sys.path.insert(0, str(CODE))
+        from data_process.joint_annotation.skeleton_parse import parse_labels  # UniMate's own rules, for rigs without names
+
+        labels = [label or "" for label in parse_labels(rig.parents, rig.heads)]
+        if winged:
+            labels = [re.sub(r"(Shoulder|Upper Arm|Forearm|Hand|[A-Za-z]* ?Finger)$", "Wing", label) for label in labels]
+        return [label or "Bone" for label in labels], root, False
+
+    size = float(np.ptp(rig.positions, axis=0).max())
+    heads = rig.heads
+    at = {name: k for k, name in enumerate(names)}
+    up = heads[at["Head"]] - heads[at["Hips"]]
+    upright = up[1] > 0.7 * np.linalg.norm(up)
+    arm, leg = (max(float(np.linalg.norm(heads[k] - heads[at[b]])) for k in rig.subtree(at[b])) for b in ("LeftArm", "LeftUpLeg"))
+    winged = not upright and (winged or arm > WING * leg)
+    labels = [""] * len(rig.names)
+    for k in rig.order():
+        name, p = names[k], rig.parents[k]
+        side = next((s for s in ("Left", "Right") if name.startswith(s)), "")
+        part = NAMED.get(name[len(side):])
+        above = labels[p] if p >= 0 else ""
+        if part:
+            labels[k] = f"{side} {part}".strip()
+            if winged and part in ("Shoulder", "Upper Arm", "Forearm", "Hand"):
+                labels[k] = f"{side} Wing"
+        elif side and "Hand" in name:
+            finger = next((f for f in ("Thumb", "Index", "Middle", "Ring", "Pinky") if f in name), "")
+            labels[k] = f"{side} Wing" if winged else f"{side} {finger} Finger".replace("  ", " ")
+        elif above.endswith(("Foot", "Toe")):
+            labels[k] = above.replace("Foot", "Toe")
+        elif above.endswith(("Wing", "Tail", "Finger", "Ear", "Jaw")):
+            labels[k] = above
+        elif p >= 0:
+            off = heads[k][0] - heads[p][0]
+            side = "" if abs(heads[k][0] - heads[root][0]) < MIDLINE * size else "Left" if off > 0 else "Right"
+            if above == "Head":
+                labels[k] = f"{side} Ear" if side and heads[k][1] > heads[p][1] else f"{side} Eye" if side else \
+                    "Jaw" if heads[k][1] < heads[p][1] else "Head"
+            elif above == "Hips":
+                labels[k] = f"{side} Tail".strip()
+            elif winged and side:
+                labels[k] = f"{side} Wing"
+            else:
+                labels[k] = above
+        else:
+            labels[k] = "Root"
+    return labels, root, True
+
+
+# -- running the model ---------------------------------------------------------------------------------------
+
+
+def write_motion(stage: Stage, guide: Guide, wanted: list[tuple[str, str]], kept: Path) -> list[Path]:
+    params = stage.params
+    np.savez(kept / "skeleton.npz", parents=guide.parents, rest=guide.rest)
+    # The first window is two seconds, every further one adds one and two thirds; a loop needs one to close it.
+    windows = max(1 + round((params["seconds"] - 2.0) / (50 / FPS)), 2 if params["loop"] else 1)
+    request = kept / "request.json"
+    request.write_text(json.dumps({
+        "out": str(kept), "skeleton": str(kept / "skeleton.npz"), "labels": guide.labels,
+        "model": "animals" if guide.limbless else "general", "steps": params["steps"],
+        "guidance": params["guidance"],
+        "clips": [{"prompt": described(prompt), "seed": params["seed"] + i, "windows": windows, "loop": params["loop"]}
+                  for i, (_, prompt) in enumerate(wanted)]}))
+    with open(stage.out_dir / "unimate.log", "w") as log:
+        running = subprocess.Popen([sys.executable, str(STAGE_DIR / "unimate_motion.py"), str(request)],
+                                   stdout=subprocess.PIPE, stderr=log, text=True)
+        for line in running.stdout:
+            log.write(line)
+            if line.startswith('{"done"'):
+                stage.progress("motion", round(0.1 + 0.7 * json.loads(line)["done"], 3), "Writing the motion")
+        if running.wait():
+            raise SystemExit("animate: UniMate stopped with an error; see animate/unimate.log")
+    return [kept / f"clip{i:02d}.npz" for i in range(len(wanted))]
+
+
+def fitted(guide: Guide, weights: np.ndarray, file: Path, in_place: bool) -> dict:
+    """One clip on the rig: each bone's turn and place, the shape of every frame, and what was measured."""
+    rig = guide.rig
+    made = np.load(file)
+    looped = bool(made["loops"])
+    turn, at = guide.on_rig(made["turn"], made["at"])
+    travel = (at[-1] - at[0]).mean(axis=0) * [1.0, 0.0, 1.0] if looped else np.zeros(3)
+    if looped and in_place:
+        at = at - (np.linspace(0.0, 1.0, len(at))[:, None] * travel)[:, None]
+    shapes = [skinned(rig, weights, turn[t], at[t]) for t in range(len(turn))]
+
+    ground, height = float(rig.positions[:, 1].min()), float(np.ptp(rig.positions, axis=0).max())
+    lowest = min(float(shape[:, 1].min()) for shape in shapes) - ground
+    if lowest < 0 or guide.limbless:  # the model only knows the joints, not how thick the body around them is
+        at, shapes = at - [0.0, lowest, 0.0], [shape - [0.0, lowest, 0.0] for shape in shapes]
+    edges = edges_of(rig.faces)
+    lengths = np.maximum(np.linalg.norm(rig.positions[edges[:, 0]] - rig.positions[edges[:, 1]], axis=1), 1e-12)
+    torn = max(float(lengths[torn_edges(rig.positions, shape, edges, lengths)].sum() / lengths.sum()) for shape in shapes[::2])
+    metrics = {
+        "looped": looped, "comes_back": round(float(made["back"]), 3), "frames": len(turn), "seconds": round((len(turn) - 1) / FPS, 2),
+        "travel": [round(float(v), 4) for v in travel] if looped else None,
+        "raised_by": round(max(-lowest, 0.0) / height, 4), "torn_edges_worst_frame": round(torn, 4),
+        "moves": round(float(max(np.linalg.norm(shape - shapes[0], axis=1).max() for shape in shapes)) / height, 3),
+    }
+    if looped:
+        gap = shapes[-1] - shapes[0] - (0.0 if in_place else travel)
+        metrics["loop_gap"] = round(float(np.abs(gap).max()) / height, 5)
+    return {"frames": len(turn), "turn": turn, "at": at, "shapes": shapes, "metrics": metrics}

@@ -952,6 +952,22 @@ Seen on one take each: idle, walk, run, wave and sit about as good as HY-Motion'
 - The rat's rig has a bone above the hips that holds 11.5 % of the surface. It never moved. In a run it left part of the skirt and a leg behind (23 % of the edges torn in the worst frame, now 0.3 %), and the walk's loop jumped by half the character's height (now 0).
 - Kimodo starts a run from standing and often stops at the end. Such a clip did not loop, or looped with the stop in it. The loop is now looked for in the steady part only. Of 12 running clips of 5 s, 12 loop (2 before); of 12 clips of 8 s, 8 do so cleanly, 3 still include the stop and 1 does not loop.
 
-**UniMate runs on our rigs but is not built in.** It can be fed without Blender, from the skeleton alone. The rat walked and ran. The wooden robot, which the stage skips today because its rig has no proper arms or head names, walked in 2 of 3 takes once its bones were labelled from their place; with the labels from its bone names, which call its arms "Spine", it hardly moved. The slug bent and hopped but never crawled. To be useful it needs better labels, longer clips than 2 s, and a replacement for a helper library that has no licence (inbar-2344/Motion).
+**UniMate** ran on our rigs from the skeleton alone, and was built in afterwards; see the next section.
 
 **Checked:** `setup-kimodo.sh`; Kimodo in a new Python environment without HY-Motion; both models through `studio rerun`; exported GLB poses equal to the stage's. **Not checked:** Kimodo on other characters; the new setting in a browser; the FBX in an engine with the bone above the hips moving.
+
+## Creatures: UniMate, and a skeleton for snakes (2026-12-19)
+
+UniMate (code MIT, weights CC BY-NC 4.0) moves any skeleton from its rest pose, its joint names and a description. `unimate_motion.py` uses only its network; a helper library without a licence (inbar-2344/Motion), Blender and the rest are not needed. Against UniMate's own code on its own example: all inputs the same, output within 0.0009. `creature.py` prepares the skeleton and carries the motion back to the rig.
+
+**What mattered**
+
+- **Names.** The model learnt from bones called "Left Wing" or "Tail". Each joint gets such a label, from the rig's names when they fit where the bones are, otherwise from the place of the joints.
+- **A snake's skeleton.** SkinTokens put no bone in the front third of a snake, so that part was stiff. `stages/rig/limbless.py` finds the middle line of the body and lays up to 29 bones on it. It decides by itself: the body must be slender, one ring in nearly every slice, and change thickness gradually (0.04 and 0.05 on three snakes, 0.25 and more on an eagle, a rat and a robot; limit 0.12). Nine game models tried: two well-formed snakes accepted, six others left to SkinTokens, and one snake whose 3D shape had come out in pieces also left to it.
+- **The pose shown to the model.** Shown a snake curled as it was drawn, the model hardly moved it (joints range over 0.2 to 2.5 % of its length). Shown the same snake stretched out, up to 24 %. The rig follows through an exact turn for each bone.
+- **Which weights.** The general model only sways a snake. The one trained on animals alone winds it, so that one is used for bodies without limbs.
+- **Longer clips and loops.** The model writes 2 s at a time. Further windows continue the last 10 frames, and the last one is made to end where the clip began, so loops close exactly. A motion that ends far from where it began (more than 0.6 of its reach: a strike, a fall) stays 2 s long and plays once.
+
+**Seen, one take each.** Eagle: flying and taking off are convincing wing beats, gliding is partly flapping, and "walks forward" flaps as well. Python and cobra: both slither, with bends that travel along the body; the strike is a lunge of the whole snake. Worst torn edges 0.9 %. A snake that was drawn curled or raised starts its clips stretched out on the ground. Three clips of 5 s take about 35 s, with at most 1.8 GB of graphics memory.
+
+**Checked:** `setup-unimate.sh`; eagle, python and cobra through `studio rerun`; Kimodo on the rat again; the python's GLB opened in Blender, equal to the stage's shapes within 5e-7 in four frames; 30 Rust tests; `pnpm check`. **Not checked:** four-legged animals; the exported FBX of a creature; the new settings in a browser; UniMate on people beyond the first try.

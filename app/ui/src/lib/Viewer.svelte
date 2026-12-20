@@ -2,13 +2,23 @@
   import { onMount } from "svelte";
   import * as THREE from "three";
   import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+  import { BoneEditor, type PlacedJoints } from "./boneEditor";
   import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
   import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
   export type Mode = "textured" | "clay" | "normals" | "wireframe" | "parts";
   export type Light = "soft" | "side" | "front";
 
-  let { url, mode = "textured", light = "soft" }: { url: string | null; mode?: Mode; light?: Light } = $props();
+  // `placed`: the joints the user placed in this model before. `onplace`: the Rig step can run now, with these joints,
+  // or null for the skeleton as it was made; `onperson`: with a standard person's skeleton instead.
+  let {
+    url,
+    mode = "textured",
+    light = "soft",
+    placed = null,
+    onplace,
+    onperson,
+  }: { url: string | null; mode?: Mode; light?: Light; placed?: PlacedJoints | null; onplace?: (joints: PlacedJoints | null) => void; onperson?: () => void } = $props();
 
   let host: HTMLDivElement;
   let phase = $state<"empty" | "loading" | "ready" | "error">("empty");
@@ -72,6 +82,71 @@
   let actions: THREE.AnimationAction[] = [];
   let bones: THREE.SkeletonHelper | null = null;
   const clock = new THREE.Clock();
+
+  // Placing the bones by hand. The Rig step marks the models it can do this for.
+  let editor: BoneEditor | null = null;
+  let mark = $state("");
+  let byHand = $state(false);
+  let editing = $state(false);
+  let joint = $state("");
+  let canUndo = $state(false);
+  let canMirror = $state(false);
+  let snap = $state(true);
+  let mirror = $state(true);
+
+  function startPlacing() {
+    const mesh = [...originals.keys()].find((m) => (m as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh | undefined;
+    if (!renderer || !model || !mesh || recording) return;
+    play(-1);
+    model.updateMatrixWorld(true);
+    editor = new BoneEditor(mesh, mark, placed, camera, renderer.domElement, () => {
+      joint = editor?.label ?? "";
+      canUndo = editor?.canUndo ?? false;
+      draw();
+    });
+    editor.snap = snap;
+    mirror = editor.mirror;
+    canMirror = editor.canMirror;
+    if (bones) bones.visible = false;
+    scene.add(editor.group);
+    editing = true;
+    draw();
+  }
+
+  function stopPlacing() {
+    if (!editor) return;
+    scene.remove(editor.group);
+    editor.dispose();
+    editor = null;
+    editing = false;
+    joint = "";
+    canUndo = false;
+    renderer!.domElement.style.cursor = "";
+    if (bones) bones.visible = showBones;
+    draw();
+  }
+
+  function finishPlacing(then: () => void) {
+    stopPlacing();
+    then();
+  }
+
+  // These run ahead of the orbit controls, which must not turn the view while a dot is dragged.
+  function pointer(event: PointerEvent) {
+    if (!editor || !renderer || (event.type !== "pointerup" && event.target !== renderer.domElement)) return;
+    const taken = event.type === "pointerdown" ? editor.down(event) : event.type === "pointermove" ? editor.move(event) : editor.up();
+    if (taken) event.stopPropagation();
+    if (taken && event.type === "pointerdown") renderer.domElement.setPointerCapture(event.pointerId);
+    renderer.domElement.style.cursor = editor.label ? "grab" : "";
+  }
+
+  function keys(event: KeyboardEvent) {
+    if (!editor || (event.target as HTMLElement).closest?.("input:not([type=checkbox]), textarea, select")) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+      event.preventDefault();
+      editor.undo();
+    }
+  }
   let ticking = 0;
 
   function tick() {
@@ -86,7 +161,7 @@
   }
 
   function play(index: number) {
-    if (!mixer) return;
+    if (!mixer || (editor && index >= 0)) return;
     playing = index;
     mixer.stopAllAction(); // puts the bones back in the rest pose
     if (index >= 0) {
@@ -179,6 +254,9 @@
 
   function disposeModel() {
     if (!model) return;
+    stopPlacing();
+    mark = "";
+    byHand = false;
     cancelAnimationFrame(ticking);
     ticking = 0;
     mixer?.stopAllAction();
@@ -250,6 +328,9 @@
       (gltf) => {
         if (id !== loadId) return;
         model = gltf.scene;
+        const skeleton = gltf.asset.extras?.skeleton as { mark?: string; placed?: boolean } | undefined;
+        mark = skeleton?.mark ?? "";
+        byHand = !!skeleton?.placed;
         let count = 0;
         model.traverse((object) => {
           const mesh = object as THREE.Mesh;
@@ -343,7 +424,13 @@
     });
     resize.observe(host);
 
+    const moves = ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const;
+    for (const name of moves) host.addEventListener(name, pointer, { capture: true });
+    window.addEventListener("keydown", keys);
+
     return () => {
+      for (const name of moves) host.removeEventListener(name, pointer, { capture: true });
+      window.removeEventListener("keydown", keys);
       loadId++;
       resize.disconnect();
       cancelAnimationFrame(frame);
@@ -381,7 +468,24 @@
   {:else if phase === "error"}
     <p class="note">{detail || "The model could not be loaded."}</p>
   {:else}
-    {#if rigged}
+    {#if editing}
+      <div class="rig" role="group" aria-label="Place bones">
+        <button type="button" class="go" disabled={!canUndo || !onplace} title="Runs the Rig step and what follows it: the skin is fitted to the bones where you put them" onclick={() => { const made = editor!.result(); finishPlacing(() => onplace?.(made)); }}>Apply</button>
+        <button type="button" disabled={!canUndo} title="Ctrl+Z" onclick={() => editor?.undo()}>Undo</button>
+        <button type="button" onclick={stopPlacing}>Cancel</button>
+        <label title="Puts the dot in the middle of the limb under the pointer. Off: the dot keeps its distance from you."><input type="checkbox" bind:checked={snap} onchange={() => editor && (editor.snap = snap)} /> Snap to middle</label>
+        {#if canMirror}
+          <label title="The other side follows, as in a mirror. Starts switched off when the two sides of the skeleton differ."><input type="checkbox" bind:checked={mirror} onchange={() => editor && (editor.mirror = mirror)} /> Both sides</label>
+        {/if}
+        {#if byHand}
+          <button type="button" disabled={!onplace} title="Puts every bone back where it was before you moved any" onclick={() => finishPlacing(() => onplace?.(null))}>Start over</button>
+        {/if}
+        {#if onperson}
+          <button type="button" title="For when arms or legs are missing: replaces the skeleton with that of a person, sized to the model, for you to put in place" onclick={() => finishPlacing(() => onperson?.())}>Use a person's skeleton</button>
+        {/if}
+      </div>
+      <span class="joint">{joint}</span>
+    {:else if rigged}
       <div class="rig" role="group" aria-label="Animation">
         {#if clips.length}
           <button type="button" class:on={playing === -1} onclick={() => play(-1)}>Rest pose</button>
@@ -390,6 +494,9 @@
           {/each}
         {/if}
         <button type="button" class:on={showBones} onclick={toggleBones} title="Draw the skeleton over the model">Bones</button>
+        {#if mark && onplace}
+          <button type="button" onclick={startPlacing} title="Drag the joints to where they belong">Place bones</button>
+        {/if}
       </div>
     {/if}
     {#if parts.length}
@@ -404,7 +511,7 @@
       </ul>
     {/if}
     <span class="count">
-      {recording ? "Recording one full turn…" : `${faces.toLocaleString()} triangles · drag to orbit, scroll to zoom, right-drag to pan`}
+      {recording ? "Recording one full turn…" : editing ? "Drag a dot to where the joint belongs; with Shift, everything below it comes along · drag beside the dots to orbit" : `${faces.toLocaleString()} triangles · drag to orbit, scroll to zoom, right-drag to pan`}
     </span>
   {/if}
 </div>
@@ -457,6 +564,28 @@
     font-size: 0.82rem;
     cursor: pointer;
   }
+  .rig button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .rig label {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.25rem 0.5rem;
+    border-radius: 6px;
+    background: rgb(30 33 37 / 0.85);
+    font-size: 0.82rem;
+  }
+  .joint {
+    position: absolute;
+    right: 0.75rem;
+    bottom: 0.6rem;
+    font-size: 0.95rem;
+    pointer-events: none;
+  }
+  .rig button.go:not(:disabled),
   .rig button.on {
     border-color: var(--accent);
     background: var(--accent-soft);

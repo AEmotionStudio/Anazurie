@@ -9,6 +9,8 @@ several are tried and each try is measured:
 * when each joint is bent in turn, how much of the surface around it tears,
 * how far its joints are from those of the other tries.
 
+Joints the user dragged to other places, and a standard person's skeleton, are put in by placed.py; SkinTokens then only makes the weights.
+
 A body without limbs, such as a snake, does not go to the model: limbless.py lays its bones along its middle.
 
 The best try is used, unless the settings name another; all are drawn side by side and kept, so that choosing another,
@@ -41,6 +43,7 @@ from riglib import (  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
 import limbless  # noqa: E402
+import placed  # noqa: E402
 from facing import facing, read_shape, turn_model  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
@@ -200,10 +203,12 @@ def penalty(m: dict) -> float:
 WORST_PENALTY = 1.5
 POOR = ("No usable skeleton came out of {tries} tries, so the model goes on without one. It works best when the picture shows "
         "the character upright, with the arms well away from the body: switch on Neutral pose to have it redrawn like that. "
-        "You can also run this step again with a new seed.")
+        "You can also run this step again with a new seed, or put the bones right yourself: show Skeleton to correct and press Place bones.")
 FACES = {"forward": 0.0, "right": 90.0, "left": -90.0, "away": 180.0}  # degrees, for what the setting says
 TURNED = ("The model was seen from the side, so it was turned by {degrees} degrees to face forward. If it faces the wrong way now, "
           "set Faces in the Rig settings and run this step again.")
+OTHER = ("The joints you placed belong to another skeleton or an earlier shape of this model, so they were not used. "
+         "Use Place bones again if this skeleton needs it.")
 ASTRAY_WARN = 0.05  # share of a limbless body's surface that lies away from its middle line
 COILED = ("The body touches itself, as a coiled snake does, so its bones pass a loop by and that piece will not bend along. Use a "
           "picture where the body lies stretched out and no part of it touches another.")
@@ -313,19 +318,20 @@ class Progress:
         self.stage.progress("rig", round(self.low + self.span * (fraction or 0.0), 3), self.message)
 
 
-def workflow(checkpoint: str, seed: int, params: dict) -> dict:
+def workflow(checkpoint: str, seed: int, params: dict, given: bool = False) -> dict:
     return {
         "model": {"class_type": "SkinTokensModelLoader", "inputs": {"model_name": checkpoint}},
         "file": {"class_type": "Load3DAdvanced", "inputs": {"model_file": "model.glb", "viewport_state": {}, "width": 512, "height": 512}},
         "rig": {"class_type": "SkinTokensGenerator", "inputs": {
             "model": ["model", 0], "model_3d": ["file", 0], "seed": seed, "num_beams": 10, "top_k": 5, "top_p": 0.95,
-            "temperature": 1.0, "repetition_penalty": 2.0, "use_skeleton": False, "bone_names": params["bone_names"],
+            "temperature": 1.0, "repetition_penalty": 2.0, "use_skeleton": given, "bone_names": params["bone_names"],
             "postprocess": False, "skeleton_style": params["skeleton_style"]}},
         "save": {"class_type": "SaveGLB", "inputs": {"mesh": ["rig", 0], "filename_prefix": f"rig_{seed}"}},
     }
 
 
-def run_model(stage: Stage, source: Path, checkpoint: str, seeds: list[int]) -> dict[int, Path]:
+def run_model(stage: Stage, source: Path, checkpoint: str, seeds: list[int], folder: str = "_tries", given: bool = False) -> dict[int, Path]:
+    """One rigged model for each seed. ``given``: the model has its skeleton already, and only the weights are made."""
     from comfylib import MODEL_PATHS, Comfy, newest
 
     work = stage.out_dir / "_comfy"
@@ -345,9 +351,9 @@ def run_model(stage: Stage, source: Path, checkpoint: str, seeds: list[int]) -> 
         comfy.wait_ready()
         for i, seed in enumerate(seeds):
             progress.low, progress.span = 0.15 + 0.45 * i / len(seeds), 0.45 / len(seeds)
-            progress.message = f"Rigging, try {i + 1} of {len(seeds)}"
+            progress.message = "Fitting the skin to the bones" if given else f"Rigging, try {i + 1} of {len(seeds)}"
             try:
-                comfy.run(workflow(checkpoint, seed, stage.params), {}, {"rig": 10.0}, timeout_minutes=10, expected_seconds=10.0)
+                comfy.run(workflow(checkpoint, seed, stage.params, given), {}, {"rig": 10.0}, timeout_minutes=10, expected_seconds=10.0)
             except SystemExit as failure:
                 # One seed can fail to finish a skeleton; the others still count.
                 stage.log(f"try with seed {seed} failed: {failure}")
@@ -356,7 +362,7 @@ def run_model(stage: Stage, source: Path, checkpoint: str, seeds: list[int]) -> 
                 continue
             written = newest(comfy.dirs["output"], f"rig_{seed}_", ".glb")
             if written:
-                made[seed] = stage.out_dir / "_tries" / f"seed_{seed}.glb"
+                made[seed] = stage.out_dir / folder / f"seed_{seed}.glb"
                 made[seed].parent.mkdir(exist_ok=True)
                 shutil.move(written, made[seed])
     finally:
@@ -386,11 +392,14 @@ def main() -> None:
         started = time.monotonic()
 
     out = stage.out_dir / "rigged.glb"
-    if params["body"] != "limbs":
+    wanted = placed.read(params["joints"])
+    if params["body"] in ("auto", "limbless"):
         stage.progress("rig", 0.02, "Looking for limbs")
         body = limbless.rigged(source, out, params["bone_names"], sure=params["body"] == "limbless")
         if body is not None:
             lap("limbless")
+            if wanted:
+                stage.log("placed joints are not used on a body without limbs")
             made = {"body": "limbless", "used_models": [], "astray": round(body.astray, 4)}
             finish(stage, made, timings, lap, doubts=[COILED] if body.astray > ASTRAY_WARN else [])
             return
@@ -409,13 +418,73 @@ def main() -> None:
         if seen:
             doubts = [TURNED.format(degrees=abs(round(towards)))]
     checkpoint = CHECKPOINTS[params["weights"]]
+    if params["body"] == "person":
+        base = stage.out_dir / "person.glb"
+        if not placed.person(source, base, params["bone_names"]):
+            raise SystemExit("rig: this model cannot be given a person's skeleton")
+        with_look(base, None, base)
+        made, pictures, chosen, usable = {"body": "person"}, {}, Rig(base), True
+    else:
+        chosen, base, made, pictures, usable = best_try(stage, source, checkpoint, lap)
+    mark = placed.mark_of(base)
+    moves = wanted["at"] if wanted else {}
+    if wanted and wanted["skeleton"] != mark:
+        moves = {}
+        doubts.append(OTHER)
+    if moves or params["body"] == "person":
+        chosen, kept = fit_skin(stage, chosen, moves, mark, checkpoint)
+        usable = True
+        made |= {"joints_placed": len(moves), "skin_reused": kept}
+        lap("skin")
+
+    stage.progress("tidy", 0.75, "Tidying the weights")
+    weights, tidied = tidy(chosen, params["smoothing"])
+    chosen.save(out, weights)
+    with_look(out, source, out)
+    placed.save_marked(out, mark, bool(moves))
+    lap("tidy")
+    finish(stage, {"weights": params["weights"], "faced": round(towards, 1), **made, **tidied}, timings, lap, usable, doubts, pictures=pictures)
+
+
+def fit_skin(stage: Stage, rig: Rig, moves: dict[int, np.ndarray], mark: str, checkpoint: str) -> tuple[Rig, bool]:
+    """Put the joints where the user wants them and have SkinTokens make the weights anew. Also whether they are from the last run."""
+    params, folder = stage.params, stage.out_dir / "_placed"
+    made_from = {"version": 1, "skeleton": mark, "at": {str(k): v.tolist() for k, v in sorted(moves.items())}, "weights": params["weights"], "seed": params["seed"]}
+    bones = placed.counted(rig, params["bone_names"])
+    placed.move(rig, moves)
+    skinned = folder / f"seed_{params['seed']}.glb"
+    kept = take_over(stage.job_dir, "rig", "_placed", made_from) and skinned.is_file()
+    if not kept:
+        need_model(checkpoint)
+        stage.require_free_gpu("rig", 3000)
+        stage.progress("rig", 0.05, "Starting SkinTokens")
+        shutil.rmtree(folder, ignore_errors=True)
+        ready = stage.out_dir / "placed.glb"
+        placed.for_the_model(rig, bones, ready)
+        if not run_model(stage, ready, checkpoint, [params["seed"]], "_placed", given=True):
+            raise SystemExit("rig: SkinTokens could not fit the skin to these bones; see rig/comfy.log. Another seed may work.")
+        ready.unlink()
+        with_look(skinned, None, skinned)
+        keep_note(folder, made_from)
+    rig.weights = placed.weights_from(skinned, rig)
+    return rig, kept
+
+
+def need_model(checkpoint: str) -> None:
+    if not (NODES / "ComfyUI-SkinTokens" / "nodes_skintokens.py").is_file() or not (COMFY_MODELS / "checkpoints" / checkpoint).exists():
+        raise SystemExit("rig: SkinTokens is not set up; run `scripts/studio.sh models`")
+
+
+def best_try(stage: Stage, source: Path, checkpoint: str, lap: Callable[[str], None]) -> tuple[Rig, Path, dict, dict[str, str], bool]:
+    """Let SkinTokens make several skeletons and choose one: the rig, its file, what to note about it, pictures, and whether it is any good."""
+    params = stage.params
     tries_dir = stage.out_dir / "_tries"
     made_from = {"version": 1, "shape": shape_of(source), **{key: params[key] for key in ("seed", "tries", "weights", "bone_names", "skeleton_style")}}
     kept = take_over(stage.job_dir, "rig", "_tries", made_from)
     if kept:
         stage.log("using the skeletons kept from the last run")
-    elif not (NODES / "ComfyUI-SkinTokens" / "nodes_skintokens.py").is_file() or not (COMFY_MODELS / "checkpoints" / checkpoint).exists():
-        raise SystemExit("rig: SkinTokens is not set up; run `scripts/studio.sh models`")
+    else:
+        need_model(checkpoint)
 
     seeds = [params["seed"] + i for i in range(params["tries"])]
     if not kept:
@@ -454,26 +523,16 @@ def main() -> None:
     usable = best["penalty"] <= WORST_PENALTY or not params["check"] or bool(params["use_try"])
     if not usable:
         stage.log(f"no usable skeleton: the best penalty is {best['penalty']}, the limit {WORST_PENALTY}")
-    rig = rigs[best["seed"]]
     lap("judge")
-
-    stage.progress("tidy", 0.75, "Tidying the weights")
-    weights, tidied = tidy(rig, params["smoothing"])
-    rig.save(out, weights)
-    with_look(out, source, out)
-    lap("tidy")
-    finish(stage, {
+    return rigs[best["seed"]], made[best["seed"]], {
         "body": "limbs",
-        "weights": params["weights"],
         "seed_used": best["seed"],
         "try_used": best["seed"] - params["seed"] + 1,
         "tries_reused": kept,
-        "faced": round(towards, 1),
         "tries": tries,
-        **tidied,
         "seam_difference_before": best["seam_difference"],
         "bend_tear_before": best["bend_tear"],
-    }, timings, lap, usable, doubts, pictures={"tries": stage.relative(picture)})
+    }, {"tries": stage.relative(picture)}, usable
 
 
 def finish(stage: Stage, made: dict, timings: dict[str, float], lap: Callable[[str], None], usable: bool = True,
@@ -519,7 +578,7 @@ def finish(stage: Stage, made: dict, timings: dict[str, float], lap: Callable[[s
         "bytes": out.stat().st_size,
         "timings": timings,
     }
-    model = {"mesh": stage.relative(out)} if usable else {}
+    model = {"mesh" if usable else "draft": stage.relative(out)}
     stage.finish({**model, "skeleton": stage.relative(skeleton), "pose_test": stage.relative(pose), **(pictures or {})}, metrics)
 
 

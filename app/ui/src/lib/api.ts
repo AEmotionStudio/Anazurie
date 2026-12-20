@@ -11,6 +11,8 @@ export interface Setting {
   choices?: (string | number)[];
   label?: string;
   help?: string;
+  /** Set by the page in its own way; not in the settings form. */
+  hidden?: boolean;
 }
 
 export interface Manifest {

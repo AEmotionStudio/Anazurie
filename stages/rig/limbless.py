@@ -214,21 +214,13 @@ def skeleton(body: Body, convention: str) -> tuple[list[str], list[int], np.ndar
     return names, parents, heads, weights
 
 
-def rigged(source: Path, out: Path, convention: str, sure: bool = False) -> Body | None:
-    """Write the model with such a skeleton and return its body, or None when the model has limbs."""
-    doc, blob = read_glb(source)
+def write_skinned(doc: dict, blob: bytes, names: list[str], parents: list[int], heads: np.ndarray, weights: np.ndarray, out: Path) -> bool:
+    """Write a model without a skeleton with this one. False when the file is laid out in a way this does not handle."""
     holders = [i for i, node in enumerate(doc["nodes"]) if "mesh" in node]
     primitives = [p for m in doc["meshes"] for p in m["primitives"]]
     if len(holders) != 1 or len(primitives) != 1 or any(k in doc["nodes"][holders[0]] for k in ("matrix", "rotation", "scale", "translation")):
-        return None
+        return False
     prim = primitives[0]
-    positions = accessor(doc, blob, prim["attributes"]["POSITION"]).astype(np.float64)
-    faces = accessor(doc, blob, prim["indices"]).reshape(-1, 3).astype(np.int64)
-    body = body_of(positions, faces, sure)
-    if body is None:
-        return None
-    names, parents, heads, weights = skeleton(body, convention)
-
     more = Appender(doc, blob)
 
     def add(array: np.ndarray, component: int, kind: str, target: int | None = None) -> int:
@@ -255,4 +247,22 @@ def rigged(source: Path, out: Path, convention: str, sure: bool = False) -> Body
     doc["nodes"][holders[0]]["skin"] = len(doc["skins"]) - 1
     doc["scenes"][doc.get("scene", 0)]["nodes"].append(start)
     write_glb(out, doc, more.blob())
+    return True
+
+
+def rigged(source: Path, out: Path, convention: str, sure: bool = False) -> Body | None:
+    """Write the model with such a skeleton and return its body, or None when the model has limbs."""
+    doc, blob = read_glb(source)
+    holders = [i for i, node in enumerate(doc["nodes"]) if "mesh" in node]
+    primitives = [p for m in doc["meshes"] for p in m["primitives"]]
+    if len(holders) != 1 or len(primitives) != 1 or any(k in doc["nodes"][holders[0]] for k in ("matrix", "rotation", "scale", "translation")):
+        return None
+    prim = primitives[0]
+    positions = accessor(doc, blob, prim["attributes"]["POSITION"]).astype(np.float64)
+    faces = accessor(doc, blob, prim["indices"]).reshape(-1, 3).astype(np.int64)
+    body = body_of(positions, faces, sure)
+    if body is None:
+        return None
+    names, parents, heads, weights = skeleton(body, convention)
+    write_skinned(doc, blob, names, parents, heads, weights, out)
     return body

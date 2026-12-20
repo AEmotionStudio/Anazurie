@@ -6,7 +6,7 @@
   // `prefix` keeps the ids apart when the page shows this form more than once.
   let { stages, values = $bindable(), ownShape = false, prefix = "", cannot = $bindable("") }: { stages: Manifest[]; values: Params; ownShape?: boolean; prefix?: string; cannot?: string } = $props();
 
-  const shown = (m: Manifest) => m.settings.filter((s) => s.type !== "path");
+  const shown = (m: Manifest) => m.settings.filter((s) => s.type !== "path" && !s.hidden);
 
   function current(stage: string, s: Setting): unknown {
     return values[stage]?.[s.key] ?? s.default ?? (s.type === "bool" ? false : "");

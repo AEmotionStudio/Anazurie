@@ -2,6 +2,12 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-20: place the bones by hand
+
+- **Drag a joint to where it belongs.** Show **Rigged model** or **Animated**, press **Place bones** in the corner of the view and drag the dots. A dot goes to the middle of the arm or leg under the pointer, the other side follows like a mirror, and **Undo** takes a step back. **Apply** fits the skin to your skeleton in about 15 seconds and runs the animation again. **Start over** brings back the skeleton as it was made.
+- **A skeleton that is not good enough is no longer thrown away.** It appears as **Skeleton to correct**: put it right with Place bones and the job goes on with it.
+- **A person's skeleton to start from**, for when the made skeletons miss an arm or a leg: **Use a person's skeleton** while placing bones, or Body = person in the Rig settings. It is sized to the model.
+
 ## 2026-12-20: glass
 
 - **Glass no longer turns solid white.** A dome, visor or bottle in the picture gets a blue-grey tint before painting. It stays a solid surface that cannot be seen through, and the job says so.

@@ -24,6 +24,9 @@ pub struct Setting {
     pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub help: Option<String>,
+    /// Set by the page in its own way, so the settings form leaves it out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 /// A stage the job can stop at for the user to look at its result.

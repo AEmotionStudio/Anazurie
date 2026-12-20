@@ -20,6 +20,7 @@
   } from "./lib/api";
   import logo from "./lib/logo.svg";
   import JobCard from "./lib/JobCard.svelte";
+  import type { PlacedJoints } from "./lib/boneEditor";
   import Settings from "./lib/Settings.svelte";
   import Viewer, { type Light, type Mode } from "./lib/Viewer.svelte";
   import { preview } from "./lib/preview";
@@ -76,6 +77,7 @@
     { key: "animate.mesh", label: "Animated" },
     { key: "rig.mesh", label: "Rigged model" },
     { key: "lowbake.mesh", label: "Game model" },
+    { key: "rig.draft", label: "Skeleton to correct" },
     { key: "bake.mesh", label: "Final" },
     { key: "texture.mesh", label: "Textured" },
     { key: "parts.mesh", label: "Parts" },
@@ -177,6 +179,32 @@
     const kept = selected.params.export ?? {};
     try {
       upsert(await rerunJob(selected.id, "export", { export: { ...kept, formats, model: exportModel, height_m: Math.min(100, Math.max(0.01, Number(exportHeight) || 1.7)) } }));
+    } catch (error) {
+      problem = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  // The joints the user placed in this job before, and running its Rig step again with others.
+  const joints = $derived.by((): PlacedJoints | null => {
+    try {
+      const given = selected?.params.rig?.joints;
+      return typeof given === "string" && given ? JSON.parse(given) : null;
+    } catch {
+      return null;
+    }
+  });
+  const canPlace = $derived(
+    !!selected && !!shown && ["animate.mesh", "rig.mesh", "rig.draft"].includes(shown.key) && !shown.file.startsWith("previous/") && !["queued", "running", "review"].includes(selected.status),
+  );
+
+  async function rig(changes: Record<string, unknown>) {
+    if (!selected) return;
+    problem = "";
+    // File wiring stays on the server; only send plain settings back.
+    const files = stages.find((m) => m.name === "rig")?.settings.filter((s) => s.type === "path").map((s) => s.key) ?? [];
+    const kept = Object.fromEntries(Object.entries(selected.params.rig ?? {}).filter(([key]) => !files.includes(key)));
+    try {
+      upsert(await rerunJob(selected.id, "rig", { rig: { ...kept, ...changes } }));
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
     }
@@ -522,7 +550,11 @@
       {#if shown?.image && shownUrl}
         <div class="picture" class:checker={shown.key === "cutout.cutout"}><img src={shownUrl} alt={shown.label} /></div>
       {:else}
-        <Viewer bind:this={viewer} url={shownUrl} mode={shownMode} {light} />
+        <Viewer bind:this={viewer} url={shownUrl} mode={shownMode} {light}
+          placed={joints}
+          onplace={canPlace ? (made) => rig({ joints: made ? JSON.stringify(made) : "" }) : undefined}
+          onperson={canPlace && selected?.params.rig?.body !== "person" ? () => rig({ body: "person", joints: "" }) : undefined}
+        />
       {/if}
     </div>
     {#if shown?.key === "bake.mesh"}
@@ -535,7 +567,10 @@
       <p class="tip">Six moments of every clip, one clip to a row. The motion is written for a person and fitted to this model, so look for feet through the floor, arms through the body and a cloak or weapon bending where it should not.</p>
     {/if}
     {#if shown?.key === "rig.mesh"}
-      <p class="tip">The game model with its skeleton and skin weights inside the file. Bones draws the skeleton over it; the Skeleton and Pose test pictures show how the rig holds up.</p>
+      <p class="tip">The game model with its skeleton and skin weights inside the file. Bones draws the skeleton over it; the Skeleton and Pose test pictures show how the rig holds up. A joint in the wrong place? Place bones lets you drag it.</p>
+    {/if}
+    {#if shown?.key === "rig.draft"}
+      <p class="tip">The best skeleton the Rig step could make, not good enough to use as it is. Press Place bones in the corner of the view and drag the joints to where they belong; after Apply the job goes on with your skeleton.</p>
     {/if}
     {#if shown?.key === "rig.skeleton"}
       <p class="tip">The skeleton over the model from the front, side and back. Each colour is the area one bone moves; where colours blend, two bones share the surface.</p>

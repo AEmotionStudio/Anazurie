@@ -152,7 +152,11 @@ fn parse_sets(sets: &[String]) -> Result<Value, String> {
     for item in sets {
         let (path, raw) = item.split_once('=').ok_or_else(|| format!("--set {item}: expected STAGE.KEY=VALUE"))?;
         let (stage, key) = path.split_once('.').ok_or_else(|| format!("--set {item}: expected STAGE.KEY=VALUE"))?;
-        let value = serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.to_string()));
+        // No setting holds a list or a table; text that looks like one, such as placed joints, stays text.
+        let value = match serde_json::from_str(raw) {
+            Ok(Value::Array(_) | Value::Object(_)) | Err(_) => Value::String(raw.to_string()),
+            Ok(value) => value,
+        };
         let entry = out.entry(stage.to_string()).or_insert_with(|| Value::Object(Map::new()));
         if let Some(obj) = entry.as_object_mut() {
             obj.insert(key.to_string(), value);
@@ -499,6 +503,8 @@ mod tests {
         assert_eq!(v["geometry"]["max_tokens"], 75000);
         assert_eq!(v["geometry"]["enhance"], true);
         assert_eq!(v["texture"]["image"], "input/a.png");
+        let placed = r#"{"skeleton":"ab","at":{"3":[0,1,2]}}"#;
+        assert_eq!(parse_sets(&[format!("rig.joints={placed}")]).unwrap()["rig"]["joints"], placed);
         assert!(parse_sets(&["nodot=1".into()]).is_err());
         assert!(parse_sets(&["a.b".into()]).is_err());
     }

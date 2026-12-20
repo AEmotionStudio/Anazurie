@@ -15,6 +15,11 @@ file = "rigged.glb"
 description = "The model with a skeleton and skin weights"
 
 [[outputs]]
+key = "draft"
+file = "rigged.glb"
+description = "Only when no skeleton was good enough: the best of them, to be put right by hand"
+
+[[outputs]]
 key = "skeleton"
 file = "skeleton.png"
 description = "The skeleton over the model, front, side and back. Each colour is the area one bone moves."
@@ -40,12 +45,13 @@ help = "Needs a low-poly mesh, so switch that on as well; without one this stage
 key = "body"
 type = "string"
 default = "auto"
-choices = ["auto", "limbs", "limbless"]
+choices = ["auto", "limbs", "limbless", "person"]
 label = "Body"
 help = """
 auto: looks at the model and decides.
 limbs: anything with arms, legs, wings or fins. SkinTokens makes the skeleton.
-limbless: a snake, a worm, an eel. The bones are laid along the middle of the body, from tail to head; no model is needed."""
+limbless: a snake, a worm, an eel. The bones are laid along the middle of the body, from tail to head; no model is needed.
+person: a standard person's skeleton with 22 bones, sized to the model. For when the made skeletons miss arms or legs: put its dots in place with Place bones in the viewer."""
 
 [[settings]]
 key = "faces"
@@ -77,6 +83,14 @@ min = 0
 max = 12
 label = "Use try"
 help = "0: the one that bends best. When that skeleton is wrong, look at the All tries picture and enter the number of a better one; the skeletons are not made again."
+
+[[settings]]
+key = "joints"
+type = "string"
+default = ""
+label = "Placed joints"
+hidden = true
+help = "Where the user put the joints, written by Place bones in the viewer: {\"skeleton\": mark, \"at\": {bone number: [x, y, z]}}. Empty: the skeleton as it was made."
 
 [[settings]]
 key = "seed"

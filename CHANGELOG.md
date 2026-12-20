@@ -2,6 +2,12 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-20: the Unity package, checked in Unity
+
+- **Unity no longer has to guess which bone is which.** It got a foot, the hands, the head or fingers wrong on 5 of 13 characters. The package now tells it, and all 13 are right.
+- **Fewer steps by hand.** Normals, tangents, the normal map, the data pictures and Humanoid are set by files in the package. Copy the `.meta` files along with the others.
+- The note no longer says that it was not tried in Unity.
+
 ## 2026-12-20: better results
 
 - **No more streaks in hidden places.** Inside clothes, under coats and along inner arms and legs the texture had bands of colour and dotted seams. Places that no view shows well now take a smooth colour from around them. This adds 10 to 15 seconds.

@@ -1,6 +1,6 @@
 # Trying an export in Unity and Unreal
 
-The packages for Unity and Unreal follow the engines' documentation, but nobody has opened them there yet. This is a list for doing it once by hand. Allow about 20 minutes for each engine. The check in Unreal is not planned for now; its list stays for anyone who wants to do it.
+The Unity package was checked in Unity 6000.6.9f1 (URP) on 2026-12-20, by a script; what it found is at the end of [build-plan.md](build-plan.md). A Mixamo or Asset Store animation was not tried. The Unreal package follows the documentation only, and nobody has opened it there. That check is not planned for now. The lists stay for anyone who wants to do it by hand. Allow about 20 minutes for each engine.
 
 Use two finished jobs: a two-legged character and an animal, both animated. For each, open **Export** in the page, tick **Unity** and **Unreal**, and download the zips. Follow the `README.txt` in each zip, step by step, as if you had never seen it.
 
@@ -29,4 +29,4 @@ Use two finished jobs: a two-legged character and an animal, both animated. For 
 | Clips | All there, play, and do not shrink or fly off |
 | Two-legged: IK Retargeter from the mannequin | The chains are found by themselves, and a mannequin walk looks right |
 
-Send back what did not match, with a picture where it helps. Then the notes in `stages/export/run.py` can drop the sentence saying they were not tried.
+Send back what did not match, with a picture where it helps. Once Unreal was tried, its note in `stages/export/run.py` can drop the sentence saying it was not.

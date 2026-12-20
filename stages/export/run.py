@@ -35,6 +35,7 @@ STAGE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(STAGE_DIR.parent))
 sys.path.insert(0, str(STAGE_DIR))
 import licences  # noqa: E402
+import unity  # noqa: E402
 from character import UNREAL_NAMES, Character, resized_glb  # noqa: E402
 from fbxlib import write_fbx  # noqa: E402
 from stagelib import Stage  # noqa: E402
@@ -235,14 +236,15 @@ def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, hei
         if engine == "unity":
             head = [f"{title} for Unity", "",
                     f"character.fbx holds {holds()}. It is {height_m:g} m tall (the file is in centimetres, which Unity converts), Y up, "
-                    "standing on the floor. The pictures lie beside it.", "", UNTRIED.format(engine="Unity")]
-            steps.append("Copy every file of this folder into one folder under Assets, all at once, so Unity finds the pictures.")
+                    "standing on the floor. The pictures lie beside it. The import was checked in Unity 6.6 with URP."]
+            steps.append("Copy every file of this folder into one folder under Assets, all at once, with the .meta files: they hold the import "
+                         "settings, so Unity reads the normals and the pictures the right way" +
+                         (" and knows which bone is which" if character.bones and person else "") + ". Keep the name character.fbx.")
             if normal is not None:
                 files["normal.png"] = character.pictures["normal"] if extension(character.pictures["normal"]) == ".png" else png(normal)
                 pictures["NormalMap"] = ("normal.png", None)
-                steps.append("Unity makes a material with the colour and normal pictures. If it asks to mark normal.png as a normal map, accept.")
-            steps.append("Select character.fbx. On the Model tab set Normals and Tangents to Import and press Apply: the normal map was made for "
-                         "the ones in the file. On the Materials tab press Extract Materials, so the material can be changed.")
+                steps.append("Unity makes a material with the colour and normal pictures.")
+            steps.append("Select character.fbx. On the Materials tab press Extract Materials, so the material can be changed.")
             if parts:
                 # Unity's standard materials read metallic from red and smoothness (the opposite of roughness) from alpha, and
                 # occlusion from green, so one picture serves them and HDRP's mask map.
@@ -252,13 +254,16 @@ def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, hei
                         "in HDRP it is the Mask Map), and the Smoothness slider below it to 1")
                 if "occlusion" in parts:
                     files["occlusion.png"] = png(parts["occlusion"])
-                    step += ". Set Occlusion to occlusion.png"
-                steps.append(step + ". Select each of those pictures and untick sRGB (Color Texture).")
+                    step += ". Set Occlusion Map to occlusion.png"
+                steps.append(step + ".")
             steps.append("If small holes show, at a collar or in glasses, set Render Face to Both in the material.")
             if character.bones and person:
-                steps.append("On the Rig tab set Animation Type to Humanoid and press Apply, so animations made for other humanoid characters "
-                             "fit. Unity matches the bones by their names. Then press Configure, and under Pose choose Enforce T-Pose: the "
-                             "character was not modelled in one.")
+                if unity.human_bones(character.bones):
+                    step = "The character is already set to Humanoid, so animations made for other humanoid characters fit. On the Rig tab press Configure"
+                else:
+                    step = ("On the Rig tab set Animation Type to Humanoid and press Apply, so animations made for other humanoid characters fit. "
+                            "Then press Configure, check that Unity matched the bones rightly")
+                steps.append(step + ", and under Pose choose Enforce T-Pose and press Apply: the character was not modelled in one.")
             elif character.bones:
                 steps.append("On the Rig tab leave Animation Type at Generic. This skeleton is not that of an upright person, so Humanoid does not work.")
             if loops:
@@ -296,6 +301,12 @@ def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, hei
                 steps.append(f"Turn on Loop where you use the clips that repeat: {', '.join(loops)}.")
         info.update(fbx_file(character, work, pictures))
         files["character.fbx"] = work.read_bytes()
+        if engine == "unity":
+            job = stage.out_dir.parent.name
+            for name in ("normal.png", "metallic_smoothness.png", "occlusion.png"):
+                if name in files:
+                    files[f"{name}.meta"] = unity.picture_meta(f"{job}/{name}", normal=name == "normal.png")
+            files["character.fbx.meta"] = unity.model_meta(f"{job}/character.fbx", character, unity.human_bones(character.bones) if person else {})
         work.unlink()
 
     note = "\n".join([*head, "", *[f"{k}. {step}" for k, step in enumerate(steps, 1)]]) + "\n"

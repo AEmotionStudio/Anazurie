@@ -1128,4 +1128,14 @@ Group 7 of `TODO.md`. Run `turned` of the benchmark, from the low-poly textures 
 
 **Kept work.** `_tries` and `_motion` carry a note of what they were made from (`made_from.json`); a rerun takes them over from `previous/` when it is the same. Rig and Animate on the swordsman after a new texture: 26 seconds, about 3 minutes 20 before.
 
-**Not checked.** Unity: the command line tool is not signed in and there is no active licence. Grazing animals seen from the side, whose head is not the highest end. A full run from a picture to the export with all of this together.
+**Not checked.** Grazing animals seen from the side, whose head is not the highest end. A full run from a picture to the export with all of this together.
+
+## The Unity package in Unity (2026-12-20)
+
+Unity 6000.6.9f1 with URP, run without its window by a script that did the steps of the note. Swordsman, pirate skeleton (1.8 m) and dog (0.7 m), animated.
+
+**Bones.** Left to match the bones itself, Unity was wrong on 5 of the benchmark's 13 people, although the names are Mixamo's: right foot = toe (skeleton), hands = a finger (swordsman), head = neck, thumb = little finger. Leaving out the end bones changed nothing. `stages/export/unity.py` now writes `character.fbx.meta` with the match. Unity drops the match when the bones' places at rest are not in the file too. With them all 13 are right. On the skeleton this also removed a warning about the foot's rotation, and standing still it sinks 9 mm into the floor, no longer 34 mm.
+
+**Checked.** No errors about the file. Size, feet on the floor, facing +Z, material with colour and normal map, Extract Materials, metallic and occlusion pictures, Humanoid valid, Enforce T-Pose (12 of 13; the figure with 72 bones has to be posed by hand), clips play and repeat without a jump, the swordsman's clips on the skeleton.
+
+**Not checked.** An animation from Mixamo or the Asset Store. The windows themselves: names of tabs and buttons come from Unity's documentation, those of the material also from URP's source. HDRP and the built-in pipeline. Older versions of Unity.

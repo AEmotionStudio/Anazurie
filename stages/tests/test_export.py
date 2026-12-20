@@ -4,7 +4,6 @@ import json
 import zipfile
 
 import numpy as np
-import pytest
 from conftest import load
 
 run = load("export")
@@ -24,22 +23,39 @@ def note(stage_of, figure, engine, humanoid):
 
 def test_a_person_is_set_up_as_a_humanoid(stage_of, figure):
     text, _ = note(stage_of, figure, "unity", True)
-    assert "Animation Type to Humanoid" in text and "Enforce T-Pose" in text
+    assert "Humanoid" in text and "Enforce T-Pose" in text
     assert "SkeletonProfileHumanoid" in note(stage_of, figure, "godot", True)[0]
 
 
 def test_an_animal_is_not(stage_of, figure):
     text, _ = note(stage_of, figure, "unity", False)
-    assert "at Generic" in text and "to Humanoid" not in text
+    assert "at Generic" in text and "set to Humanoid" not in text
     assert "SkeletonProfileHumanoid" not in note(stage_of, figure, "godot", False)[0]
     assert "mannequin" not in note(stage_of, figure, "unreal", False)[0]
 
 
-@pytest.mark.parametrize("engine", ["unity", "unreal"])
-def test_the_notes_admit_what_was_not_tried_and_keep_the_normals(stage_of, figure, engine):
-    text, _ = note(stage_of, figure, engine, True)
-    assert "have not been tried" in text
-    assert ("Normals and Tangents to Import" if engine == "unity" else "Import Normals and Tangents") in text
+def test_the_note_for_unreal_admits_it_was_not_tried_and_keeps_the_normals(stage_of, figure):
+    text, _ = note(stage_of, figure, "unreal", True)
+    assert "have not been tried" in text and "Import Normals and Tangents" in text
+    assert "have not been tried" not in note(stage_of, figure, "unity", True)[0]
+
+
+def test_unity_is_told_which_bone_is_which(figure):
+    import unity
+    from character import Character
+
+    character = Character(figure)
+    assert unity.human_bones(["Hips", "Head"]) == {}  # not enough for a person: Unity has to guess
+    character.bones = list(unity.HUMAN_NAMES.values())
+    character.parents = [-1, *range(len(character.bones) - 1)]
+    character.local = np.tile(np.eye(4), (len(character.bones), 1, 1))
+    character.local[0, :3, 3] = (10.0, 90.0, 5.0)
+    human = unity.human_bones(character.bones)
+    text = unity.model_meta("job/character.fbx", character, human).decode()
+    assert "- boneName: RightFoot\n      humanName: RightFoot" in text and "- boneName: LeftHandPinky1\n      humanName: Left Little Proximal" in text
+    assert "position: {x: -0.10000000, y: 0.90000000, z: 0.05000000}" in text  # metres, x the other way round
+    assert "animationType" not in unity.model_meta("job/character.fbx", character, {}).decode()
+    assert text == unity.model_meta("job/character.fbx", character, human).decode()  # the same number every time
 
 
 def test_the_licences_come_along(tmp_path):

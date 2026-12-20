@@ -175,6 +175,10 @@ def looping(stage: Stage, kind: str) -> list[str]:
     return [name for name, clip in metrics_of(stage, "animate").get("clips", {}).items() if clip.get("looped")]
 
 
+UNTRIED = ("These steps follow {engine}'s documentation. They have not been tried in {engine} itself yet, so a menu may be named a little "
+           "differently.")
+
+
 def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, height_m: float) -> dict:
     """A zip for one engine: the model the way that engine reads it best, its pictures, and a note on importing."""
     from PIL import Image, ImageChops
@@ -182,6 +186,7 @@ def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, hei
     character = Character(model)
     factor, shift = sizing(character, height_m)
     loops = looping(stage, kind)
+    person = metrics_of(stage, "rig").get("humanoid") is True
     files: dict[str, bytes] = {}
     info: dict[str, object] = {}
     work = stage.out_dir / f"_{engine}"
@@ -207,7 +212,7 @@ def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, hei
         steps.append("Copy character.glb into your project folder. Godot imports it by itself.")
         if loops:
             steps.append(f"The clips that repeat ({', '.join(loops)}) are named with -loop at the end, which makes Godot's importer set them to loop.")
-        if character.bones:
+        if character.bones and person:
             steps.append("To use animations made for other characters: double-click the file, pick the Skeleton3D node, and under "
                          "Retarget set Bone Map to a new BoneMap with the profile SkeletonProfileHumanoid.")
     else:
@@ -222,24 +227,32 @@ def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, hei
         if engine == "unity":
             head = [f"{title} for Unity", "",
                     f"character.fbx holds {holds()}. It is {height_m:g} m tall (the file is in centimetres, which Unity converts), Y up, "
-                    "standing on the floor. The pictures lie beside it."]
+                    "standing on the floor. The pictures lie beside it.", "", UNTRIED.format(engine="Unity")]
             steps.append("Copy every file of this folder into one folder under Assets, all at once, so Unity finds the pictures.")
             if normal is not None:
                 files["normal.png"] = character.pictures["normal"] if extension(character.pictures["normal"]) == ".png" else png(normal)
                 pictures["NormalMap"] = ("normal.png", None)
                 steps.append("Unity makes a material with the colour and normal pictures. If it asks to mark normal.png as a normal map, accept.")
+            steps.append("Select character.fbx. On the Model tab set Normals and Tangents to Import and press Apply: the normal map was made for "
+                         "the ones in the file. On the Materials tab press Extract Materials, so the material can be changed.")
             if parts:
-                # Unity's standard materials read metallic from red and smoothness (the opposite of roughness) from alpha.
+                # Unity's standard materials read metallic from red and smoothness (the opposite of roughness) from alpha, and
+                # occlusion from green, so one picture serves them and HDRP's mask map.
                 metal, smooth = parts["metallic"], ImageChops.invert(parts["roughness"])
-                files["metallic_smoothness.png"] = png(Image.merge("RGBA", (metal, metal, metal, smooth)))
-                step = "In the material, set Metallic Map to metallic_smoothness.png (metallic in red, smoothness in alpha)"
+                files["metallic_smoothness.png"] = png(Image.merge("RGBA", (metal, parts.get("occlusion") or Image.new("L", metal.size, 255), Image.new("L", metal.size, 0), smooth)))
+                step = ("In the material, set Metallic Map to metallic_smoothness.png (metallic in red, occlusion in green, smoothness in alpha; "
+                        "in HDRP it is the Mask Map), and the Smoothness slider below it to 1")
                 if "occlusion" in parts:
                     files["occlusion.png"] = png(parts["occlusion"])
-                    step += " and Occlusion to occlusion.png"
+                    step += ". Set Occlusion to occlusion.png"
                 steps.append(step + ". Select each of those pictures and untick sRGB (Color Texture).")
-            if character.bones:
-                steps.append("Select character.fbx. On the Rig tab set Animation Type to Humanoid and press Apply, so animations made "
-                             "for other humanoid characters fit. Unity matches the bones by their names.")
+            steps.append("If small holes show, at a collar or in glasses, set Render Face to Both in the material.")
+            if character.bones and person:
+                steps.append("On the Rig tab set Animation Type to Humanoid and press Apply, so animations made for other humanoid characters "
+                             "fit. Unity matches the bones by their names. Then press Configure, and under Pose choose Enforce T-Pose: the "
+                             "character was not modelled in one.")
+            elif character.bones:
+                steps.append("On the Rig tab leave Animation Type at Generic. This skeleton is not that of an upright person, so Humanoid does not work.")
             if loops:
                 steps.append(f"On the Animation tab tick Loop Time for the clips that repeat: {', '.join(loops)}.")
         else:
@@ -248,10 +261,11 @@ def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, hei
                 character.add_root()
             head = [f"{title} for Unreal Engine 5", "",
                     f"character.fbx holds {holds()}. It is {height_m:g} m tall, in centimetres, Y up (Unreal turns it upright on import), "
-                    "standing on the floor. The pictures lie beside it."]
+                    "standing on the floor. The pictures lie beside it.", "", UNTRIED.format(engine="Unreal")]
             step = "Drag every file of this folder into the Content Browser."
             if character.bones:
                 step += " For character.fbx tick Skeletal Mesh" + (" and Import Animations." if character.clips else ".")
+            step += " Set Normal Import Method to Import Normals and Tangents: the normal map was made for the ones in the file."
             steps.append(step)
             wiring = ["albedo to Base Color"] if "albedo" in character.pictures else []
             if normal is not None:
@@ -266,8 +280,8 @@ def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, hei
                 wiring.append("from orm, red to Ambient Occlusion, green to Roughness and blue to Metallic")
                 steps.append("Open orm and turn sRGB off.")
             if wiring:
-                steps.append("In the material, connect " + "; ".join(wiring) + ".")
-            if character.bones:
+                steps.append("In the material, connect " + "; ".join(wiring) + ". If small holes show, at a collar or in glasses, tick Two Sided.")
+            if character.bones and person:
                 steps.append("The bones the Unreal mannequin also has carry its names, under a bone called root, so the engine's retargeting "
                              "tools can match them. The bones do not point the way the mannequin's do, so its animations need retargeting, not copying.")
             if loops:

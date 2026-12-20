@@ -85,9 +85,9 @@ label = "Bone names"
 help = """
 Choose what matches the program you will use the model in.
 mixamo: fits Mixamo animations.
-ue5: Unreal Engine.
-vroid: VRM avatars.
-articulated: plain numbers (bone_0, bone_1)."""
+ue5: Unreal Engine (not tried yet).
+vroid: VRM avatars (not tried yet).
+articulated: plain numbers (bone_0, bone_1; not tried yet)."""
 
 [[settings]]
 key = "skeleton_style"

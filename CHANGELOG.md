@@ -2,6 +2,10 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-20: a brush for the skin weights
+
+- **Paint weights** in the viewer, beside Place bones: the model shows one bone's share of the skin in colour, and the brush adds to it, takes from it or evens it out, on both sides at once if you like. Alt-click picks the bone under the pointer; a clip can be played to see the result. **Apply** reruns the Rig step in a few seconds with your weights kept, and **Start over** goes back to the weights as made.
+
 ## 2026-12-20: animations of your own
 
 - **Your own animation files**, FBX or GLB, such as ones from Mixamo: add them at the top of the **Clip library**, and every animation in them is fitted to your character. People are told by their bone names, four-legged animals by the shape of their skeleton. From the command line: `studio clip JOB FILE…` and the Animate setting `own`.

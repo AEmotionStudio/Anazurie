@@ -80,3 +80,20 @@ def test_reading_the_setting():
 def test_a_bone_that_is_not_there(tmp_path):
     with pytest.raises(SystemExit, match="no bone 22"):
         placed.move(person(tmp_path), {22: np.zeros(3)})
+
+
+def test_painted_weights_are_put_in_as_given(tmp_path):
+    rig = person(tmp_path)
+    assert placed.read_painted("") is None
+    painted = placed.read_painted(json.dumps({"skeleton": "ab", "at": {"0": [[3, 0.25], [9, 0.75]], "5": [[18, 2]]}}))
+    assert painted["at"][0] == [(3, 0.25), (9, 0.75)]
+    assert placed.paint(tmp_path / "person.glb", painted) == 2
+    after = Rig(tmp_path / "person.glb")
+    assert after.weights[0, 3] == pytest.approx(0.25, abs=1e-3) and after.weights[0, 9] == pytest.approx(0.75, abs=1e-3)
+    assert after.weights[5, 18] == pytest.approx(1.0, abs=1e-3)  # shares are made whole
+    np.testing.assert_allclose(after.weights[1:5], rig.weights[1:5], atol=1e-3)  # the others are as they were
+    with pytest.raises(SystemExit):
+        placed.paint(tmp_path / "person.glb", {"skeleton": "ab", "at": {10**7: [(0, 1.0)]}})
+    for wrong in ('{"at": {}}', '{"skeleton": "a", "at": {"1": [[0, -1]]}}', '{"skeleton": "a", "at": {"1": []}}'):
+        with pytest.raises(SystemExit):
+            placed.read_painted(wrong)

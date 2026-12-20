@@ -3,6 +3,7 @@
   import * as THREE from "three";
   import { OrbitControls } from "three/addons/controls/OrbitControls.js";
   import { BoneEditor, type PlacedJoints } from "./boneEditor";
+  import { WeightBrush, type BrushMode, type PaintedWeights } from "./weightBrush";
   import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
   import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
@@ -10,7 +11,8 @@
   export type Light = "soft" | "side" | "front";
 
   // `placed`: the joints the user placed in this model before. `onplace`: the Rig step can run now, with these joints,
-  // or null for the skeleton as it was made; `onperson`: with a standard person's skeleton instead.
+  // or null for the skeleton as it was made; `onperson`: with a standard person's skeleton instead. `painted` and
+  // `onpaint`: the same for the weights painted with the brush.
   let {
     url,
     mode = "textured",
@@ -18,7 +20,18 @@
     placed = null,
     onplace,
     onperson,
-  }: { url: string | null; mode?: Mode; light?: Light; placed?: PlacedJoints | null; onplace?: (joints: PlacedJoints | null) => void; onperson?: () => void } = $props();
+    painted = null,
+    onpaint,
+  }: {
+    url: string | null;
+    mode?: Mode;
+    light?: Light;
+    placed?: PlacedJoints | null;
+    onplace?: (joints: PlacedJoints | null) => void;
+    onperson?: () => void;
+    painted?: PaintedWeights | null;
+    onpaint?: (weights: PaintedWeights | null) => void;
+  } = $props();
 
   let host: HTMLDivElement;
   let phase = $state<"empty" | "loading" | "ready" | "error">("empty");
@@ -94,6 +107,52 @@
   let snap = $state(true);
   let mirror = $state(true);
 
+  // Painting the weights.
+  let brush: WeightBrush | null = null;
+  let painting = $state(false);
+  let paintBone = $state(0);
+  let paintBones = $state.raw<{ index: number; label: string }[]>([]);
+  let paintMode = $state<BrushMode>("add");
+  let paintSize = $state(5);
+  let paintStrength = $state(30);
+  let paintMirror = $state(true);
+  let paintCanMirror = $state(false);
+  let paintUndo = $state(false);
+  let paintCount = $state(0);
+
+  function startPainting() {
+    const mesh = [...originals.keys()].find((m) => (m as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh | undefined;
+    if (!renderer || !model || !mesh || recording) return;
+    play(-1);
+    model.updateMatrixWorld(true);
+    brush = new WeightBrush(mesh, mark, painted, camera, renderer.domElement, () => {
+      paintBone = brush?.bone ?? 0;
+      paintUndo = brush?.canUndo ?? false;
+      paintCount = brush?.painted ?? 0;
+      draw();
+    });
+    paintBones = brush.bones;
+    paintBone = brush.bone;
+    paintCanMirror = brush.canMirror;
+    paintMirror = brush.mirror;
+    paintCount = brush.painted;
+    Object.assign(brush, { mode: paintMode, radius: paintSize / 100, strength: paintStrength / 100 });
+    scene.add(brush.group);
+    painting = true;
+    draw();
+  }
+
+  function stopPainting() {
+    if (!brush) return;
+    scene.remove(brush.group);
+    brush.dispose();
+    brush = null;
+    painting = false;
+    paintUndo = false;
+    renderer!.domElement.style.cursor = "";
+    draw();
+  }
+
   function startPlacing() {
     const mesh = [...originals.keys()].find((m) => (m as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh | undefined;
     if (!renderer || !model || !mesh || recording) return;
@@ -133,6 +192,12 @@
 
   // These run ahead of the orbit controls, which must not turn the view while a dot is dragged.
   function pointer(event: PointerEvent) {
+    if (brush && renderer && playing < 0 && (event.type === "pointerup" || event.target === renderer.domElement)) {
+      const taken = event.type === "pointerdown" ? brush.down(event) : event.type === "pointermove" ? brush.move(event) : brush.up();
+      if (taken) event.stopPropagation();
+      if (taken && event.type === "pointerdown") renderer.domElement.setPointerCapture(event.pointerId);
+      return;
+    }
     if (!editor || !renderer || (event.type !== "pointerup" && event.target !== renderer.domElement)) return;
     const taken = event.type === "pointerdown" ? editor.down(event) : event.type === "pointermove" ? editor.move(event) : editor.up();
     if (taken) event.stopPropagation();
@@ -141,6 +206,11 @@
   }
 
   function keys(event: KeyboardEvent) {
+    if (brush && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && !(event.target as HTMLElement).closest?.("input:not([type=checkbox]):not([type=range]), textarea")) {
+      event.preventDefault();
+      brush.undo();
+      return;
+    }
     if (!editor || (event.target as HTMLElement).closest?.("input:not([type=checkbox]), textarea, select")) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
       event.preventDefault();
@@ -255,6 +325,7 @@
   function disposeModel() {
     if (!model) return;
     stopPlacing();
+    stopPainting();
     mark = "";
     byHand = false;
     cancelAnimationFrame(ticking);
@@ -485,6 +556,32 @@
         {/if}
       </div>
       <span class="joint">{joint}</span>
+    {:else if painting}
+      <div class="rig" role="group" aria-label="Paint weights">
+        <button type="button" class="go" disabled={!paintUndo || !onpaint} title="Runs the Rig step again with these weights, and what follows it" onclick={() => { const made = brush!.result(); stopPainting(); onpaint?.(made); }}>Apply</button>
+        <button type="button" disabled={!paintUndo} title="Ctrl+Z" onclick={() => brush?.undo()}>Undo</button>
+        <button type="button" onclick={stopPainting}>Cancel</button>
+        <select aria-label="Bone" title="The bone whose share you paint; Alt-click on the model picks the one that moves that spot most" bind:value={paintBone} onchange={() => brush?.choose(paintBone)}>
+          {#each paintBones as b (b.index)}<option value={b.index}>{b.label}</option>{/each}
+        </select>
+        {#each [["add", "Add"], ["remove", "Take away"], ["smooth", "Even out"]] as [value, label] (value)}
+          <button type="button" class:on={paintMode === value} onclick={() => { paintMode = value as BrushMode; if (brush) brush.mode = paintMode; }}>{label}</button>
+        {/each}
+        <label title="How wide the brush is, as a share of the model's height">Size <input type="range" min="1" max="25" bind:value={paintSize} oninput={() => brush && (brush.radius = paintSize / 100)} /></label>
+        <label title="How much one pass changes">Strength <input type="range" min="5" max="100" bind:value={paintStrength} oninput={() => brush && (brush.strength = paintStrength / 100)} /></label>
+        {#if paintCanMirror}
+          <label title="The same bone on the other side is painted as in a mirror"><input type="checkbox" bind:checked={paintMirror} onchange={() => brush && (brush.mirror = paintMirror)} /> Both sides</label>
+        {/if}
+        {#if painted && painted.skeleton === mark}
+          <button type="button" disabled={!onpaint} title="Back to the weights as the Rig step made them" onclick={() => { stopPainting(); onpaint?.(null); }}>Start over</button>
+        {/if}
+        {#if clips.length}
+          <select aria-label="Try a clip" title="Play a clip to see how the skin moves; painting waits while it plays" value={playing} onchange={(e) => play(Number((e.currentTarget as HTMLSelectElement).value))}>
+            <option value={-1}>Rest pose</option>
+            {#each clips as name, i (i)}<option value={i}>{name}</option>{/each}
+          </select>
+        {/if}
+      </div>
     {:else if rigged}
       <div class="rig" role="group" aria-label="Animation">
         {#if clips.length}
@@ -496,6 +593,9 @@
         <button type="button" class:on={showBones} onclick={toggleBones} title="Draw the skeleton over the model">Bones</button>
         {#if mark && onplace}
           <button type="button" onclick={startPlacing} title="Drag the joints to where they belong">Place bones</button>
+        {/if}
+        {#if mark && onpaint}
+          <button type="button" onclick={startPainting} title="Paint how strongly each bone moves the skin">Paint weights</button>
         {/if}
       </div>
     {/if}
@@ -511,7 +611,7 @@
       </ul>
     {/if}
     <span class="count">
-      {recording ? "Recording one full turn…" : editing ? "Drag a dot to where the joint belongs; with Shift, everything below it comes along · drag beside the dots to orbit" : `${faces.toLocaleString()} triangles · drag to orbit, scroll to zoom, right-drag to pan`}
+      {recording ? "Recording one full turn…" : painting ? (playing >= 0 ? "Painting waits while a clip plays · choose Rest pose to go on" : `Paint on the model · Alt-click picks the bone there · drag beside the model to orbit · ${paintCount.toLocaleString()} vertices painted`) : editing ? "Drag a dot to where the joint belongs; with Shift, everything below it comes along · drag beside the dots to orbit" : `${faces.toLocaleString()} triangles · drag to orbit, scroll to zoom, right-drag to pan`}
     </span>
   {/if}
 </div>

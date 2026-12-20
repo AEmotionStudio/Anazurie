@@ -136,3 +136,38 @@ def save_marked(path: Path, mark: str, by_hand: bool) -> None:
     doc, blob = read_glb(path)
     doc.setdefault("asset", {"version": "2.0"}).setdefault("extras", {})["skeleton"] = {"mark": mark, "placed": by_hand}
     write_glb(path, doc, bytes(blob))
+
+
+def read_painted(text: str) -> dict | None:
+    """The ``painted`` setting, written by the weight brush in the page: {"skeleton": mark, "at": {vertex number:
+    [[bone number, weight], ...]}}, the whole weights of each vertex the user painted. None when empty."""
+    if not text.strip():
+        return None
+    try:
+        given = json.loads(text)
+        at = {int(v): [(int(b), float(w)) for b, w in row] for v, row in given["at"].items()}
+        mark = str(given["skeleton"])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise SystemExit("rig: the painted weights cannot be read; run it with rig.painted empty") from None
+    if any(not row or any(not np.isfinite(w) or w < 0 for _, w in row) for row in at.values()):
+        raise SystemExit("rig: every painted vertex needs weights of 0 or more")
+    return {"skeleton": mark, "at": at}
+
+
+def paint(path: Path, painted: dict) -> int:
+    """Give the painted vertices of the rigged model the weights the user gave them. Returns how many."""
+    rig = Rig(path)
+    weights = rig.weights.copy()
+    count, bones = weights.shape
+    if any(v >= count or v < 0 or any(b >= bones or b < 0 for b, _ in row) for v, row in painted["at"].items()):
+        raise SystemExit("rig: the painted weights are for another model")
+    for v, row in painted["at"].items():
+        weights[v] = 0.0
+        for b, w in row:
+            weights[v, b] += w
+        total = weights[v].sum()
+        if total <= 0:
+            raise SystemExit("rig: a painted vertex lost all its weight")
+        weights[v] /= total
+    rig.save(path, weights)
+    return len(painted["at"])

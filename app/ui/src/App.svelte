@@ -21,6 +21,7 @@
   import logo from "./lib/logo.svg";
   import JobCard from "./lib/JobCard.svelte";
   import type { PlacedJoints } from "./lib/boneEditor";
+  import type { PaintedWeights } from "./lib/weightBrush";
   import ClipLibrary from "./lib/ClipLibrary.svelte";
   import Settings from "./lib/Settings.svelte";
   import Viewer, { type Light, type Mode } from "./lib/Viewer.svelte";
@@ -189,6 +190,14 @@
   const joints = $derived.by((): PlacedJoints | null => {
     try {
       const given = selected?.params.rig?.joints;
+      return typeof given === "string" && given ? JSON.parse(given) : null;
+    } catch {
+      return null;
+    }
+  });
+  const paintedWeights = $derived.by((): PaintedWeights | null => {
+    try {
+      const given = selected?.params.rig?.painted;
       return typeof given === "string" && given ? JSON.parse(given) : null;
     } catch {
       return null;
@@ -586,6 +595,8 @@
         <Viewer bind:this={viewer} url={shownUrl} mode={shownMode} {light}
           placed={joints}
           onplace={canPlace ? (made) => rig({ joints: made ? JSON.stringify(made) : "" }) : undefined}
+          painted={paintedWeights}
+          onpaint={canPlace ? (made) => rig({ painted: made ? JSON.stringify(made) : "" }) : undefined}
           onperson={canPlace && selected?.params.rig?.body !== "person" ? () => rig({ body: "person", joints: "" }) : undefined}
         />
       {/if}

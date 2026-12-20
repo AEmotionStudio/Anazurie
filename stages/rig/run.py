@@ -207,6 +207,8 @@ POOR = ("No usable skeleton came out of {tries} tries, so the model goes on with
 FACES = {"forward": 0.0, "right": 90.0, "left": -90.0, "away": 180.0}  # degrees, for what the setting says
 TURNED = ("The model was seen from the side, so it was turned by {degrees} degrees to face forward. If it faces the wrong way now, "
           "set Faces in the Rig settings and run this step again.")
+UNPAINTED = ("The weights you painted belong to another skeleton or an earlier shape of this model, so they were not used. "
+             "Paint them again on this one.")
 OTHER = ("The joints you placed belong to another skeleton or an earlier shape of this model, so they were not used. "
          "Use Place bones again if this skeleton needs it.")
 ASTRAY_WARN = 0.05  # share of a limbless body's surface that lies away from its middle line
@@ -443,6 +445,11 @@ def main() -> None:
     with_look(out, source, out)
     placed.save_marked(out, mark, bool(moves))
     lap("tidy")
+    painted = placed.read_painted(params["painted"])
+    if painted and painted["skeleton"] != mark:
+        doubts.append(UNPAINTED)
+    elif painted:
+        made["vertices_painted"] = placed.paint(out, painted)
     finish(stage, {"weights": params["weights"], "faced": round(towards, 1), **made, **tidied}, timings, lap, usable, doubts, pictures=pictures)
 
 

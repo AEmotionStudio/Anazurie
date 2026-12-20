@@ -93,6 +93,14 @@ hidden = true
 help = "Where the user put the joints, written by Place bones in the viewer: {\"skeleton\": mark, \"at\": {bone number: [x, y, z]}}. Empty: the skeleton as it was made."
 
 [[settings]]
+key = "painted"
+type = "string"
+default = ""
+label = "Painted weights"
+hidden = true
+help = "Weights the user painted, written by Paint weights in the viewer: {\"skeleton\": mark, \"at\": {vertex number: [[bone number, weight], ...]}}. Empty: the weights as they were made."
+
+[[settings]]
 key = "seed"
 type = "int"
 default = 0

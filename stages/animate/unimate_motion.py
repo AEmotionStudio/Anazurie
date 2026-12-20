@@ -46,6 +46,7 @@ MODELS = {"general": ("unimate_uniml3d_f60_v3", "checkpoint_step_150000.pt"),
 WINDOW = 60  # frames the model writes at once, at 30 a second
 TAKES = 4  # of the first window, for a walk and other movements that repeat
 OVERLAP = 10  # frames that two windows share
+EASED = 8  # frames on each side of a join over which a jump is spread
 ACROSS = 2.0  # the model's size for every skeleton: the longest way from one joint to another along the bones
 COMES_BACK = 0.6  # of its own reach: a motion that ends nearer than this to how it began is made into a loop
 CALM = 0.05  # of a model that is ACROSS in size: a motion that gets no further than this is measured against this instead
@@ -96,6 +97,53 @@ def decoded(motion: np.ndarray, parents: np.ndarray, rest: np.ndarray) -> tuple[
     root = np.cumsum(np.einsum("tba,tb->ta", to_matrix(motion[:, 0, 3:9]), speed), axis=0)
     root[:, 1] = motion[:, 0, 1]
     turn, at = own.copy(), np.empty((frames, count, 3))
+    at[:, 0] = root
+    for k in range(1, count):
+        p = parents[k]
+        turn[:, k] = turn[:, p] @ own[:, k]
+        at[:, k] = at[:, p] + turn[:, p] @ (rest[k] - rest[p])
+    return turn, at
+
+
+def eased(turn: np.ndarray, at: np.ndarray, parents: np.ndarray, rest: np.ndarray, joins: list[int], loops: bool) -> tuple[np.ndarray, np.ndarray]:
+    """The motion without the small jump where one window ends and the next begins. ``joins``: the last frame of each
+    window but the last, and of a loop. What a joint does there beyond its usual step is spread over the frames on both sides. In a
+    loop the last frame is the first one again, and the frames go round."""
+    from scipy.spatial.transform import Rotation
+
+    frames, count = turn.shape[:2]
+    own = turn.copy()
+    own[:, 1:] = np.swapaxes(turn[:, parents[1:]], -1, -2) @ turn[:, 1:]
+    root = at[:, 0].copy()
+    travel = np.zeros(3)
+    if loops:  # without the travel and without the last frame it is a ring
+        travel = root[-1] - root[0]
+        frames -= 1
+        own, root = own[:frames], root[:frames] - np.arange(frames)[:, None] / frames * travel
+    share = 0.25 * (1.0 + np.cos(np.pi * np.arange(EASED) / EASED))  # half on each side, less and less further away
+
+    def step(a: int, b: int) -> np.ndarray:
+        """Each joint's turn from one frame to another, in its own frame."""
+        return Rotation.from_matrix(np.swapaxes(own[a], -1, -2) @ own[b]).as_rotvec()
+
+    for last in joins:
+        before, a, b, after = (last + i for i in (-1, 0, 1, 2))
+        if loops:
+            before, a, b, after = (i % frames for i in (before, a, b, after))
+        elif before < 0 or after >= frames:
+            continue
+        jump = step(a, b) - (step(before, a) + step(b, after)) / 2
+        moved = root[b] - root[a] - (root[a] - root[before] + root[after] - root[b]) / 2
+        for i, part in enumerate(share):
+            for k, sign in ((a - i, 1.0), (b + i, -1.0)):
+                if loops or 0 <= k < frames:
+                    k %= frames
+                    own[k] = own[k] @ Rotation.from_rotvec(sign * part * jump).as_matrix()
+                    root[k] += sign * part * moved
+    if loops:
+        own = np.concatenate([own, own[:1]])
+        root = np.concatenate([root + np.arange(frames)[:, None] / frames * travel, root[:1] + travel])
+    turn, at = own.copy(), np.empty_like(at)
     at[:, 0] = root
     for k in range(1, count):
         p = parents[k]
@@ -295,6 +343,8 @@ def main() -> None:
         if looped[i]:  # the last frames are the first ones again: keep just one of them
             chain = chain[:len(chain) - OVERLAP + 1]
         turn, at = decoded(chain, parents, writer.rest)
+        joins = list(range(WINDOW - 1, len(chain) - 2, WINDOW - OVERLAP)) + ([len(chain) - 2] if looped[i] else [])
+        turn, at = eased(turn, at, parents, writer.rest, joins, looped[i])
         np.savez(out / f"clip{i:02d}.npz", turn=turn, at=at / writer.size + writer.origin, loops=looped[i], back=back[i])
     print(json.dumps({"peak_mib": round(torch.cuda.max_memory_reserved() / 2**20) if device == "cuda" else 0}), flush=True)
 

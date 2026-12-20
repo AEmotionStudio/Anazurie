@@ -82,6 +82,10 @@ export class BoneEditor {
   readonly canMirror: boolean;
 
   private places: THREE.Vector3[];
+  /** Where the joints were when the editor opened. */
+  private readonly origin: THREE.Vector3[];
+  /** The model as it was, while it bends with the joints where they were put (see bend). */
+  private saved: { positions: THREE.Vector3[]; inverses: THREE.Matrix4[]; index: Float32Array; weight: Float32Array } | null = null;
   private readonly parents: number[];
   private readonly partner: number[];
   private readonly person: boolean;
@@ -106,6 +110,7 @@ export class BoneEditor {
   ) {
     const bones = mesh.skeleton.bones;
     this.places = bones.map((b) => b.getWorldPosition(new THREE.Vector3()));
+    this.origin = this.places.map((p) => p.clone());
     this.parents = bones.map((b) => bones.indexOf(b.parent as THREE.Bone));
     this.moved = new Set(earlier?.skeleton === mark ? Object.keys(earlier.at).map(Number) : []);
     // A dot for each bone that moves something, and for the body's main joints; finger bones without any skin would only be in the way.
@@ -221,7 +226,103 @@ export class BoneEditor {
     return true;
   }
 
+  /** On: the skeleton takes the joints where they were put, and the skin around the bones that changed is shared among
+   * them and their neighbours by how near each is, roughly as the Rig step will fit it, so that a clip played now shows
+   * where the model bends. Off: the model as it was, to go on placing. */
+  bend(on: boolean) {
+    const skeleton = this.mesh.skeleton;
+    const bones = skeleton.bones;
+    const { skinIndex, skinWeight } = this.mesh.geometry.attributes as Record<string, THREE.BufferAttribute>;
+    if (!on) {
+      if (!this.saved) return;
+      const saved = this.saved;
+      bones.forEach((b, i) => b.position.copy(saved.positions[i]));
+      skeleton.boneInverses = saved.inverses;
+      for (let i = 0; i < saved.index.length; i++) {
+        skinIndex.array[i] = saved.index[i];
+        skinWeight.array[i] = saved.weight[i];
+      }
+      skinIndex.needsUpdate = skinWeight.needsUpdate = true;
+      bones.forEach((b) => b.updateMatrixWorld(true));
+      this.saved = null;
+      return;
+    }
+    if (this.saved) return;
+    this.saved = {
+      positions: bones.map((b) => b.position.clone()),
+      inverses: skeleton.boneInverses.map((m) => m.clone()),
+      index: Float32Array.from(skinIndex.array),
+      weight: Float32Array.from(skinWeight.array),
+    };
+    const depth = (i: number): number => (this.parents[i] < 0 ? 0 : 1 + depth(this.parents[i]));
+    for (const i of bones.map((_, i) => i).sort((a, b) => depth(a) - depth(b))) {
+      const bone = bones[i];
+      bone.parent?.updateWorldMatrix(true, false);
+      bone.position.copy(bone.parent ? bone.parent.worldToLocal(this.places[i].clone()) : this.places[i]);
+      bone.updateMatrixWorld(true);
+    }
+    skeleton.calculateInverses();
+    this.reweigh(skinIndex, skinWeight);
+  }
+
+  private reweigh(skinIndex: THREE.BufferAttribute, skinWeight: THREE.BufferAttribute) {
+    const count = this.places.length;
+    const children = Array.from({ length: count }, () => [] as number[]);
+    this.parents.forEach((p, k) => p >= 0 && children[p].push(k));
+    const box = new THREE.Box3().setFromPoints(this.origin);
+    const height = Math.max(box.max.y - box.min.y, 1e-6);
+    // A bone changed when the way to one of its children did: it is longer, shorter or turned.
+    const changed = new Set<number>();
+    for (let b = 0; b < count; b++)
+      for (const c of children[b]) {
+        const now = this.places[c].clone().sub(this.places[b]);
+        if (now.distanceTo(this.origin[c].clone().sub(this.origin[b])) > 1e-4 * height) changed.add(b);
+      }
+    if (!changed.size) return;
+    const near = new Set(changed);
+    for (const b of changed) {
+      if (this.parents[b] >= 0) near.add(this.parents[b]);
+      children[b].forEach((c) => near.add(c));
+    }
+    const toMesh = this.mesh.matrixWorld.clone().invert();
+    const at = this.places.map((p) => p.clone().applyMatrix4(toMesh));
+    const ends = at.map((p, b) => (children[b].length ? children[b].reduce((sum, c) => sum.add(at[c]), new THREE.Vector3()).divideScalar(children[b].length) : p));
+    const segment = new THREE.Line3();
+    const closest = new THREE.Vector3();
+    const point = new THREE.Vector3();
+    const soft = (0.02 * height) ** 2;
+    const position = this.mesh.geometry.attributes.position;
+    for (let v = 0; v < skinIndex.count; v++) {
+      const row = new Map<number, number>();
+      for (let c = 0; c < 4; c++) {
+        const w = skinWeight.getComponent(v, c);
+        if (w > 0) row.set(skinIndex.getComponent(v, c), (row.get(skinIndex.getComponent(v, c)) ?? 0) + w);
+      }
+      if ([...row].reduce((sum, [b, w]) => sum + (changed.has(b) ? w : 0), 0) < 0.01) continue;
+      const share = [...row].reduce((sum, [b, w]) => sum + (near.has(b) ? w : 0), 0);
+      point.fromBufferAttribute(position, v);
+      const scores = [...near]
+        .map((b) => {
+          segment.set(at[b], ends[b]).closestPointToPoint(point, true, closest);
+          return [b, 1 / (closest.distanceToSquared(point) + soft) ** 2] as [number, number];
+        })
+        .sort((x, y) => y[1] - x[1])
+        .slice(0, 3);
+      const total = scores.reduce((sum, [, s]) => sum + s, 0);
+      for (const b of near) row.delete(b);
+      for (const [b, s] of scores) row.set(b, (s / total) * share);
+      const kept = [...row].sort((x, y) => y[1] - x[1]).slice(0, 4);
+      const sum = kept.reduce((s, [, w]) => s + w, 0) || 1;
+      for (let c = 0; c < 4; c++) {
+        skinIndex.setComponent(v, c, kept[c]?.[0] ?? 0);
+        skinWeight.setComponent(v, c, (kept[c]?.[1] ?? 0) / sum);
+      }
+    }
+    skinIndex.needsUpdate = skinWeight.needsUpdate = true;
+  }
+
   dispose() {
+    this.bend(false);
     (this.solid.material as THREE.Material).dispose();
     const material = this.points.material as THREE.PointsMaterial;
     material.map?.dispose();

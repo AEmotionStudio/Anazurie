@@ -247,6 +247,7 @@
 
   function stopPlacing() {
     if (!editor) return;
+    play(-1);
     scene.remove(editor.group);
     editor.dispose();
     editor = null;
@@ -271,7 +272,7 @@
       if (taken && event.type === "pointerdown") renderer.domElement.setPointerCapture(event.pointerId);
       return;
     }
-    if (!editor || !renderer || (event.type !== "pointerup" && event.target !== renderer.domElement)) return;
+    if (!editor || !renderer || playing >= 0 || (event.type !== "pointerup" && event.target !== renderer.domElement)) return;
     const taken = event.type === "pointerdown" ? editor.down(event) : event.type === "pointermove" ? editor.move(event) : editor.up();
     if (taken) event.stopPropagation();
     if (taken && event.type === "pointerdown") renderer.domElement.setPointerCapture(event.pointerId);
@@ -304,9 +305,14 @@
   }
 
   function play(index: number) {
-    if (!mixer || ((editor || handles) && index >= 0)) return;
+    if (!mixer || (handles && index >= 0)) return;
     playing = index;
     mixer.stopAllAction(); // puts the bones back in the rest pose
+    // Placing bones, a clip plays with the joints where they were put; at rest they are dragged on the model as it was.
+    if (editor) {
+      editor.bend(index >= 0);
+      editor.group.visible = index < 0;
+    }
     if (index >= 0) {
       actions[index].reset().play();
       clock.getDelta();
@@ -627,6 +633,12 @@
         {#if byHand}
           <button type="button" disabled={!onplace} title="Puts every bone back where it was before you moved any" onclick={() => finishPlacing(() => onplace?.(null))}>Start over</button>
         {/if}
+        {#if clips.length}
+          <select aria-label="Try a clip" title="Play a clip with the bones where you put them, to see where the model bends. The skin is fitted roughly here; the Rig step fits it properly after Apply. Dragging waits while it plays." value={playing} onchange={(e) => play(Number((e.currentTarget as HTMLSelectElement).value))}>
+            <option value={-1}>Rest pose</option>
+            {#each clips as name, i (i)}<option value={i}>{name}</option>{/each}
+          </select>
+        {/if}
         {#if onperson}
           <button type="button" title="For when arms or legs are missing: replaces the skeleton with that of a person, sized to the model, for you to put in place" onclick={() => finishPlacing(() => onperson?.())}>Use a person's skeleton</button>
         {/if}
@@ -699,7 +711,7 @@
       </ul>
     {/if}
     <span class="count">
-      {recording ? "Recording one full turn…" : arming ? "Drag the arrows to move the weapon, or the rings to turn it, in the hand's own directions · drag beside it to orbit" : painting ? (playing >= 0 ? "Painting waits while a clip plays · choose Rest pose to go on" : paintNote ? paintNote : paintMode === "piece" ? `Click a piece of the model, such as a sword modelled with it, to give all of it to the chosen bone, so that it stays stiff · ${paintCount.toLocaleString()} vertices painted` : `Paint on the model · Alt-click picks the bone there · drag beside the model to orbit · ${paintCount.toLocaleString()} vertices painted`) : editing ? "Drag a dot to where the joint belongs; with Shift, everything below it comes along · drag beside the dots to orbit" : `${faces.toLocaleString()} triangles · drag to orbit, scroll to zoom, right-drag to pan`}
+      {recording ? "Recording one full turn…" : arming ? "Drag the arrows to move the weapon, or the rings to turn it, in the hand's own directions · drag beside it to orbit" : painting ? (playing >= 0 ? "Painting waits while a clip plays · choose Rest pose to go on" : paintNote ? paintNote : paintMode === "piece" ? `Click a piece of the model, such as a sword modelled with it, to give all of it to the chosen bone, so that it stays stiff · ${paintCount.toLocaleString()} vertices painted` : `Paint on the model · Alt-click picks the bone there · drag beside the model to orbit · ${paintCount.toLocaleString()} vertices painted`) : editing ? (playing >= 0 ? "Bending with the bones where you put them; the skin around them is fitted roughly, and properly by the Rig step after Apply · choose Rest pose to go on placing" : "Drag a dot to where the joint belongs; with Shift, everything below it comes along · drag beside the dots to orbit") : `${faces.toLocaleString()} triangles · drag to orbit, scroll to zoom, right-drag to pan`}
     </span>
   {/if}
 </div>

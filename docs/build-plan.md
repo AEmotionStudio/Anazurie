@@ -1213,3 +1213,11 @@ The cut-out leaves glass half transparent over an area. Laid on white for the pa
 **Checked.** The body found for all eight Mesh2Motion skeletons and for our dog, horse, dragon and snake (printed and read through). Our snake, lying along x: all seven snake clips in 37 seconds, worst torn edges 0 to 0.3 %. Our dragon, rigged as a person sitting up, with wings from its shoulder and head: five dragon clips and the bird's Flap, torn edges at most 0.8 %. The dog's fox clips again: torn edges as before within 0.3 points, Sit 2.1 % (1.5 % before). 82 Python tests (3 new: a spider's eight legs from one anchor bone a side, a snake along x, front legs held up taking the clip's front legs).
 
 **Not checked.** A bird, spider, shark or kaiju made in Anazurie: none of the test characters is one. Flying clips are put on the ground like the others. Our dragon's curled tail is taken for a leg. In the browser: the body list was built and type-checked, not clicked through.
+
+## Bending while placing bones (2026-12-20)
+
+**Built.** `BoneEditor.bend` in `app/ui/src/lib/boneEditor.ts`. Playing a clip in Place bones saves the bones' places, their inverse bind matrices and the skin weights, moves the bones to the dots (parents first, in each parent's frame) and binds the skeleton there again. A bone counts as changed when the way to one of its children is longer, shorter or turned. The skin of a vertex is redone only where changed bones hold at least 1 % of it: the share held by those bones and their parents and children goes to the nearest three of them by distance to each bone (from its joint to the middle of its children), weighted by 1/(d² + (2 % of the height)²)²; four bones a vertex, as before. Rest pose puts everything back, and dragging waits while a clip plays.
+
+**Checked.** In Chromium on the swordsman: Place bones, Run played before and after dragging the left elbow toward the wrist; the arm bends lower, the model does not tear, Rest pose brings the dots back and Undo stays available. Type check and build clean.
+
+**Not checked.** The same moment of a clip before and after a move (the page's own clock could not be held still from the test), so how closely the rough weights foretell SkinTokens' after Apply is not measured; an animal's skeleton.

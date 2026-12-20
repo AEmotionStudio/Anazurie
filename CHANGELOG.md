@@ -2,6 +2,10 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-20: bending while placing bones
+
+- **Try a clip** in Place bones: the model plays it with the joints where you put them, the skin near the moved joints shared out roughly by distance, so you see where an elbow or knee will bend before pressing Apply. Rest pose goes back to placing.
+
 ## 2026-12-20: ready clips for more animals
 
 - **Clips for birds, dragons, kaiju, sharks, snakes and spiders** in the Clip library, 51 more from Mesh2Motion. Every animal's clips now fit any skeleton that is not a person's, by its shape: its line from head to tail and its legs, wings and arms, matched by kind, side and place. Choose the body above the list. A library set up before needs `scripts/studio.sh models` once more for the new animals.

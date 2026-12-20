@@ -37,6 +37,10 @@ SAMPLES = 100_000  # surface points measured from, per mesh
 REFERENCE_SAMPLES = 1_000_000  # surface points measured to; their spacing (about 0.001) is the floor of the result
 
 
+GRID = 243  # steps from one end of the model to the other on which LATO.2 places its vertices
+SNAP_STEPS = 1.5
+
+
 def models_dir() -> Path:
     return Path(os.environ.get("STUDIO_LATO2_MODELS", ROOT / "models" / "lato2"))
 
@@ -114,6 +118,49 @@ def fix_winding(mesh: trimesh.Trimesh, reference: trimesh.Trimesh) -> tuple[trim
     flip = wrong[label]
     faces[flip] = faces[flip][:, ::-1]
     return trimesh.Trimesh(vertices=vertices, faces=faces, process=False), int(flip.sum())
+
+
+def onto_surface(mesh: trimesh.Trimesh, reference: trimesh.Trimesh) -> tuple[trimesh.Trimesh, int]:
+    """Move each vertex onto the surface it stands for. The model places them on a grid of GRID steps, so teeth, collars
+    and glasses come out crumpled. A vertex moves at most SNAP_STEPS of those, only to a surface that faces the same
+    way, and not where a triangle would fold over. Returns the mesh and how many vertices moved."""
+    from scipy.spatial import cKDTree
+
+    limit = SNAP_STEPS * float(np.ptp(reference.vertices, axis=0).max()) / GRID
+    points, face = trimesh.sample.sample_surface(reference, 1_500_000, seed=0)
+    start, faces = np.asarray(mesh.vertices, dtype=np.float64), np.asarray(mesh.faces)
+    out = np.asarray(mesh.vertex_normals)
+    reach, near = cKDTree(points).query(start, k=24, distance_upper_bound=1.5 * limit, workers=-1)
+    found = np.isfinite(reach)
+    facing = np.zeros(found.shape)
+    facing[found] = (np.asarray(reference.face_normals)[face[near[found]]] * np.repeat(out[:, None], 24, axis=1)[found]).sum(axis=1)
+    good = found & (facing > 0.5)
+    has = np.flatnonzero(good.any(axis=1))
+    chosen = face[near[has, good[has].argmax(axis=1)]]
+    goal = start.copy()
+    goal[has] = trimesh.triangles.closest_point(np.asarray(reference.triangles)[chosen], start[has])
+    goal[np.linalg.norm(goal - start, axis=1) > limit] = start[np.linalg.norm(goal - start, axis=1) > limit]
+
+    def normals(vertices: np.ndarray) -> np.ndarray:
+        a, b, c = vertices[faces[:, 0]], vertices[faces[:, 1]], vertices[faces[:, 2]]
+        n = np.cross(b - a, c - a)
+        return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-20)
+
+    before = normals(start)
+    pairs = np.asarray(mesh.face_adjacency)
+    flat = (before[pairs[:, 0]] * before[pairs[:, 1]]).sum(axis=1)
+    place = goal.copy()
+    for _ in range(20):  # put back what folds, until nothing does
+        now = normals(place)
+        turned = (now * before).sum(axis=1) < 0.3
+        folded = ((now[pairs[:, 0]] * now[pairs[:, 1]]).sum(axis=1) < -0.5) & (flat >= -0.5)
+        turned[pairs[folded].ravel()] = True
+        back = np.unique(faces[turned])
+        back = back[(place[back] != start[back]).any(axis=1)]
+        if not len(back):
+            break
+        place[back] = start[back]
+    return trimesh.Trimesh(vertices=place, faces=faces, process=False), int((place != start).any(axis=1).sum())
 
 
 def topology(mesh: trimesh.Trimesh) -> dict:
@@ -250,6 +297,7 @@ def main() -> None:
         raise SystemExit("retopo: nothing was left of the mesh after cleaning")
     prepared = load_mesh(source)
     mesh, faces_turned = fix_winding(mesh, prepared)
+    mesh, moved = onto_surface(mesh, prepared)
     timings["clean"] = time.monotonic() - t
 
     stage.progress("measure", 0.95, "Measuring the result")
@@ -284,6 +332,7 @@ def main() -> None:
             **counts,
             "parts_removed": parts_removed,
             "faces_turned": faces_turned,
+            "vertices_moved_onto_surface": moved,
             "as_returned": raw_counts,
             "distance": distance,
             "bytes": out_path.stat().st_size,

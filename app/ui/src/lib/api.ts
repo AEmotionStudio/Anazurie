@@ -207,3 +207,18 @@ export const removeOwnClip = (job: string, name: string) =>
   call<{ files: OwnClipFile[] }>(`/api/jobs/${job}/clips/${encodeURIComponent(name)}`, { method: "DELETE" });
 export const getLibrary = () => call<{ clips: LibraryClip[] }>("/api/library");
 export const libraryVideo = (file: string) => `/api/library/videos/${file.split("/").map(encodeURIComponent).join("/")}`;
+
+/** Where a weapon sits in the hand (stages/rig/weapon.py): from the hand's joint, turned, and its size against its own file. */
+export interface Grip {
+  at: [number, number, number];
+  turn: [number, number, number, number];
+  size: number;
+}
+/** Give the character a weapon to hold, a GLB file or the game model of another job. Returns its path in the job. */
+export function addWeapon(job: string, from: File | string) {
+  const form = new FormData();
+  if (typeof from === "string") form.append("from", from);
+  else form.append("file", from);
+  return call<{ weapon: string; name: string }>(`/api/jobs/${job}/weapon`, { method: "POST", body: form });
+}
+export const removeWeapon = (job: string) => call<{ weapon: string }>(`/api/jobs/${job}/weapon`, { method: "DELETE" });

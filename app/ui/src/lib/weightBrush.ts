@@ -20,6 +20,9 @@ function heat(share: number, out: THREE.Color): THREE.Color {
   return out.setHSL((1 - Math.min(Math.max(share, 0), 1)) * 0.66, 0.9, 0.5);
 }
 
+/** The bone a weapon in the hand hangs from (stages/rig/weapon.py). */
+export const HELD = /^weapon_[rl]$/;
+
 export class WeightBrush {
   readonly group = new THREE.Group();
   bone = 0;
@@ -33,6 +36,8 @@ export class WeightBrush {
 
   private readonly rows: Row[];
   private readonly touched: Set<number>;
+  /** Vertices of a weapon in the hand: they stay on their bone. */
+  private readonly held: boolean[];
   // For each stroke, each vertex it changed: its weights before, and whether it had been painted before.
   private readonly history: Map<number, { row: Row; was: boolean }>[] = [];
   private stroke: Map<number, { row: Row; was: boolean }> | null = null;
@@ -78,8 +83,10 @@ export class WeightBrush {
     this.middle = (box.min.x + box.max.x) / 2;
     this.parents = bones.map((b) => bones.indexOf(b.parent as THREE.Bone));
 
+    const weapons = new Set(bones.flatMap((b, i) => (HELD.test(b.name) ? [i] : [])));
+    this.held = this.rows.map((row) => [...row.keys()].some((b) => weapons.has(b)));
     const used = new Set<number>();
-    this.rows.forEach((row) => row.forEach((_, b) => used.add(b)));
+    this.rows.forEach((row) => row.forEach((_, b) => weapons.has(b) || used.add(b)));
     const person = bones.some((b) => /^(Hips|pelvis|J_Bip_C_Hips)$/.test(b.name));
     this.bones = bones.map((b, index) => ({ index, label: friendly(b.name, person) })).filter((b) => used.has(b.index));
     this.bone = this.bones[0]?.index ?? 0;
@@ -213,7 +220,7 @@ export class WeightBrush {
     const near: [number, number][] = [];
     this.places.forEach((p, v) => {
       const d = p.distanceTo(point);
-      if (d < r) near.push([v, (1 - (d / r) ** 2) ** 2]);
+      if (d < r && !this.held[v]) near.push([v, (1 - (d / r) ** 2) ** 2]);
     });
     if (!near.length) return;
     const mean = near.reduce((sum, [v]) => sum + (this.rows[v].get(bone) ?? 0), 0) / near.length;

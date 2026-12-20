@@ -101,6 +101,31 @@ hidden = true
 help = "Weights the user painted, written by Paint weights in the viewer: {\"skeleton\": mark, \"at\": {vertex number: [[bone number, weight], ...]}}. Empty: the weights as they were made."
 
 [[settings]]
+key = "weapon"
+type = "string"
+default = ""
+label = "Weapon"
+hidden = true
+help = "A model to hold in the hand, as a GLB file inside the job folder: chosen with Weapon under the view. Empty: none."
+
+[[settings]]
+key = "weapon_hand"
+type = "string"
+default = "right"
+choices = ["right", "left"]
+label = "Weapon hand"
+hidden = true
+help = "Which hand holds the weapon."
+
+[[settings]]
+key = "weapon_grip"
+type = "string"
+default = ""
+label = "Weapon grip"
+hidden = true
+help = "Where the weapon sits, written by Place weapon in the viewer: {\"at\": [x, y, z] from the hand's joint, \"turn\": [x, y, z, w], \"size\": s}. Empty: the handle in the palm, the blade forward."
+
+[[settings]]
 key = "seed"
 type = "int"
 default = 0

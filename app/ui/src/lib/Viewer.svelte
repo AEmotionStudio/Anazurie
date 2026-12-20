@@ -2,8 +2,10 @@
   import { onMount } from "svelte";
   import * as THREE from "three";
   import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+  import { TransformControls } from "three/addons/controls/TransformControls.js";
   import { BoneEditor, type PlacedJoints } from "./boneEditor";
-  import { WeightBrush, type BrushMode, type PaintedWeights } from "./weightBrush";
+  import { WeightBrush, HELD, type BrushMode, type PaintedWeights } from "./weightBrush";
+  import type { Grip } from "./api";
   import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
   import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
@@ -12,7 +14,8 @@
 
   // `placed`: the joints the user placed in this model before. `onplace`: the Rig step can run now, with these joints,
   // or null for the skeleton as it was made; `onperson`: with a standard person's skeleton instead. `painted` and
-  // `onpaint`: the same for the weights painted with the brush.
+  // `onpaint`: the same for the weights painted with the brush. `grip`: where the weapon in the hand sits now;
+  // `ongrip`: the Rig step can run with it somewhere else, or null for the place it finds itself.
   let {
     url,
     mode = "textured",
@@ -22,6 +25,8 @@
     onperson,
     painted = null,
     onpaint,
+    grip = null,
+    ongrip,
   }: {
     url: string | null;
     mode?: Mode;
@@ -31,6 +36,8 @@
     onperson?: () => void;
     painted?: PaintedWeights | null;
     onpaint?: (weights: PaintedWeights | null) => void;
+    grip?: Grip | null;
+    ongrip?: (grip: Grip | null) => void;
   } = $props();
 
   let host: HTMLDivElement;
@@ -153,6 +160,70 @@
     draw();
   }
 
+  // Placing the weapon in the hand: its bone is moved and turned with handles, and made larger or smaller.
+  let weapon = $state.raw<THREE.Bone | null>(null);
+  let handles: TransformControls | null = null;
+  let arming = $state(false);
+  let armTool = $state<"translate" | "rotate">("translate");
+  let armSize = $state(100);
+  let armMoved = $state(false);
+  let armFrom: { position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 } | null = null;
+
+  function startArming() {
+    if (!renderer || !model || !weapon || recording) return;
+    play(-1);
+    armFrom = { position: weapon.position.clone(), quaternion: weapon.quaternion.clone(), scale: weapon.scale.clone() };
+    armSize = 100;
+    armMoved = false;
+    handles = new TransformControls(camera, renderer.domElement);
+    handles.setSpace("local");
+    handles.setMode(armTool);
+    handles.size = 0.8;
+    handles.attach(weapon);
+    handles.addEventListener("dragging-changed", (event) => (controls.enabled = !event.value));
+    handles.addEventListener("objectChange", () => (armMoved = true));
+    handles.addEventListener("change", draw);
+    scene.add(handles.getHelper());
+    arming = true;
+    draw();
+  }
+
+  function stopArming(keep = false) {
+    if (!handles) return;
+    if (!keep && weapon && armFrom) {
+      weapon.position.copy(armFrom.position);
+      weapon.quaternion.copy(armFrom.quaternion);
+      weapon.scale.copy(armFrom.scale);
+    }
+    scene.remove(handles.getHelper());
+    handles.detach();
+    handles.dispose();
+    handles = null;
+    controls.enabled = true;
+    arming = false;
+    draw();
+  }
+
+  /** The grip the weapon is in now: its bone's change since the start, put onto the grip it was made with. */
+  function armed(): Grip | null {
+    if (!weapon || !armFrom || !grip) return null;
+    const change = weapon.quaternion.clone().multiply(armFrom.quaternion.clone().invert());
+    const turn = change.multiply(new THREE.Quaternion(...grip.turn)).normalize();
+    const round = (x: number) => Math.round(x * 1e6) / 1e6;
+    return {
+      at: weapon.position.toArray().map(round) as [number, number, number],
+      turn: turn.toArray().map(round) as [number, number, number, number],
+      size: round(grip.size * (weapon.scale.x / armFrom.scale.x)),
+    };
+  }
+
+  function resize() {
+    if (!weapon || !armFrom) return;
+    weapon.scale.copy(armFrom.scale).multiplyScalar(armSize / 100);
+    armMoved = true;
+    draw();
+  }
+
   function startPlacing() {
     const mesh = [...originals.keys()].find((m) => (m as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh | undefined;
     if (!renderer || !model || !mesh || recording) return;
@@ -231,7 +302,7 @@
   }
 
   function play(index: number) {
-    if (!mixer || (editor && index >= 0)) return;
+    if (!mixer || ((editor || handles) && index >= 0)) return;
     playing = index;
     mixer.stopAllAction(); // puts the bones back in the rest pose
     if (index >= 0) {
@@ -324,6 +395,8 @@
 
   function disposeModel() {
     if (!model) return;
+    stopArming();
+    weapon = null;
     stopPlacing();
     stopPainting();
     mark = "";
@@ -412,6 +485,7 @@
             mesh.frustumCulled = false; // its box is that of the rest pose; a clip can carry it outside
           }
           if (!mesh.geometry.attributes.normal) mesh.geometry.computeVertexNormals();
+          if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) weapon ??= (mesh as THREE.SkinnedMesh).skeleton.bones.find((b) => HELD.test(b.name)) ?? null;
           const g = mesh.geometry;
           count += (g.index ? g.index.count : g.attributes.position.count) / 3;
         });
@@ -582,6 +656,15 @@
           </select>
         {/if}
       </div>
+    {:else if arming}
+      <div class="rig" role="group" aria-label="Place weapon">
+        <button type="button" class="go" disabled={!armMoved} title="Runs the Rig step again with the weapon here, and what follows it" onclick={() => { const made = armed(); stopArming(true); if (made) ongrip?.(made); }}>Apply</button>
+        <button type="button" onclick={() => stopArming()}>Cancel</button>
+        <button type="button" class:on={armTool === "translate"} onclick={() => { armTool = "translate"; handles?.setMode("translate"); }}>Move</button>
+        <button type="button" class:on={armTool === "rotate"} onclick={() => { armTool = "rotate"; handles?.setMode("rotate"); }}>Turn</button>
+        <label title="Larger or smaller than now">Size <input type="range" min="25" max="300" bind:value={armSize} oninput={resize} /> {armSize} %</label>
+        <button type="button" title="Back to where the Rig step puts it by itself: the handle in the palm, the blade forward" onclick={() => { stopArming(); ongrip?.(null); }}>Start over</button>
+      </div>
     {:else if rigged}
       <div class="rig" role="group" aria-label="Animation">
         {#if clips.length}
@@ -597,6 +680,9 @@
         {#if mark && onpaint}
           <button type="button" onclick={startPainting} title="Paint how strongly each bone moves the skin">Paint weights</button>
         {/if}
+        {#if weapon && grip && ongrip}
+          <button type="button" onclick={startArming} title="Move, turn and size the weapon in the hand">Place weapon</button>
+        {/if}
       </div>
     {/if}
     {#if parts.length}
@@ -611,7 +697,7 @@
       </ul>
     {/if}
     <span class="count">
-      {recording ? "Recording one full turn…" : painting ? (playing >= 0 ? "Painting waits while a clip plays · choose Rest pose to go on" : `Paint on the model · Alt-click picks the bone there · drag beside the model to orbit · ${paintCount.toLocaleString()} vertices painted`) : editing ? "Drag a dot to where the joint belongs; with Shift, everything below it comes along · drag beside the dots to orbit" : `${faces.toLocaleString()} triangles · drag to orbit, scroll to zoom, right-drag to pan`}
+      {recording ? "Recording one full turn…" : arming ? "Drag the arrows to move the weapon, or the rings to turn it, in the hand's own directions · drag beside it to orbit" : painting ? (playing >= 0 ? "Painting waits while a clip plays · choose Rest pose to go on" : `Paint on the model · Alt-click picks the bone there · drag beside the model to orbit · ${paintCount.toLocaleString()} vertices painted`) : editing ? "Drag a dot to where the joint belongs; with Shift, everything below it comes along · drag beside the dots to orbit" : `${faces.toLocaleString()} triangles · drag to orbit, scroll to zoom, right-drag to pan`}
     </span>
   {/if}
 </div>

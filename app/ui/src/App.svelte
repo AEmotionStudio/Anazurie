@@ -23,6 +23,8 @@
   import type { PlacedJoints } from "./lib/boneEditor";
   import type { PaintedWeights } from "./lib/weightBrush";
   import ClipLibrary from "./lib/ClipLibrary.svelte";
+  import WeaponPanel from "./lib/WeaponPanel.svelte";
+  import type { Grip } from "./lib/api";
   import Settings from "./lib/Settings.svelte";
   import Viewer, { type Light, type Mode } from "./lib/Viewer.svelte";
   import { preview } from "./lib/preview";
@@ -219,6 +221,28 @@
       problem = error instanceof Error ? error.message : String(error);
     }
   }
+
+  // The weapon in the hand: where the Rig step put it, as its result says.
+  const canArm = $derived(!!selected && !!selected.stages.rig?.outputs.mesh && !["queued", "running", "review"].includes(selected.status));
+  let grip = $state.raw<Grip | null>(null);
+  let hasHands = $state(false); // only a two-legged character's skeleton has hands to hold with
+  $effect(() => {
+    const id = selected?.id;
+    const made = selected?.stages.rig?.seconds;
+    void selected?.stages.rig?.started; // read again after every run
+    const held = selected?.params.rig?.weapon;
+    grip = null;
+    hasHands = false;
+    if (!id || made == null) return;
+    fetch(fileUrl(id, "rig/result.json"))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => {
+        if (id !== selected?.id) return;
+        grip = held ? (r?.metrics?.weapon_grip ?? null) : null;
+        hasHands = r?.metrics?.humanoid === true;
+      })
+      .catch(() => {});
+  });
 
   // The ready-made clips of the job, and running its Animate step again with others.
   const canAnimate = $derived(
@@ -597,6 +621,8 @@
           onplace={canPlace ? (made) => rig({ joints: made ? JSON.stringify(made) : "" }) : undefined}
           painted={paintedWeights}
           onpaint={canPlace ? (made) => rig({ painted: made ? JSON.stringify(made) : "" }) : undefined}
+          {grip}
+          ongrip={canPlace ? (made) => rig({ weapon_grip: made ? JSON.stringify(made) : "" }) : undefined}
           onperson={canPlace && selected?.params.rig?.body !== "person" ? () => rig({ body: "person", joints: "" }) : undefined}
         />
       {/if}
@@ -660,6 +686,9 @@
         Download:
         {#each downloads as d (d.key)}<a href={d.url}>{d.label}</a>{/each}
       </p>
+    {/if}
+    {#if canArm && hasHands && selected}
+      <WeaponPanel job={selected} others={jobs} onchange={rig} />
     {/if}
     {#if canAnimate && selected}
       <ClipLibrary job={selected.id} chosen={readyClips} chosenOwn={ownClips} wordsToo={selected?.params.animate?.model !== "library"} onapply={animateWith} />

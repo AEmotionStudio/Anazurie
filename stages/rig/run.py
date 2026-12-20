@@ -44,6 +44,7 @@ from stagelib import Stage  # noqa: E402
 
 import limbless  # noqa: E402
 import placed  # noqa: E402
+import weapon  # noqa: E402
 from facing import facing, read_shape, turn_model  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
@@ -450,6 +451,13 @@ def main() -> None:
         doubts.append(UNPAINTED)
     elif painted:
         made["vertices_painted"] = placed.paint(out, painted)
+    if params["weapon"]:
+        held = stage.job_path(params["weapon"])
+        if not held.is_file():
+            raise SystemExit(f"rig: the weapon's file {params['weapon']} is missing; choose the weapon again")
+        stage.progress("weapon", 0.8, "Putting the weapon in the hand")
+        made |= weapon.attach(out, held, params["bone_names"], params["weapon_hand"], weapon.read_grip(params["weapon_grip"]))
+        lap("weapon")
     finish(stage, {"weights": params["weights"], "faced": round(towards, 1), **made, **tidied}, timings, lap, usable, doubts, pictures=pictures)
 
 

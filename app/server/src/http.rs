@@ -56,6 +56,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/jobs/{id}/slim", post(slim_job))
         .route("/api/jobs/{id}/clips", get(job_clips).post(add_clips).layer(DefaultBodyLimit::max(200 * 1024 * 1024)))
         .route("/api/jobs/{id}/clips/{name}", delete(remove_clip))
+        .route("/api/jobs/{id}/weapon", post(add_weapon).delete(remove_weapon).layer(DefaultBodyLimit::max(200 * 1024 * 1024)))
         .route("/api/jobs/{id}/cancel", post(cancel_job))
         .route("/api/jobs/{id}/run", post(rerun_job))
         .route("/api/jobs/{id}/continue", post(continue_job))
@@ -253,6 +254,50 @@ async fn remove_clip(State(app): Shared, Path((id, name)): Path<(String, String)
     }
     std::fs::remove_file(crate::fbx::clips_dir(&dir).join(&name)).map_err(|_| not_found())?;
     Ok(Json(clip_list(&dir)))
+}
+
+/// Where a job keeps the weapon its character holds, as the rig stage's `weapon` setting names it.
+const WEAPON: &str = "input/weapon/weapon.glb";
+
+/// Give the job's character a weapon to hold: a GLB file (a `file` field) or another job's game model (a `from` field
+/// naming the job). The rig stage puts it in the hand once its `weapon` setting names it.
+async fn add_weapon(State(app): Shared, Path(id): Path<String>, mut form: Multipart) -> Result<Json<Value>, ApiError> {
+    let dir = app.hub.job_dir(&id).ok_or_else(not_found)?;
+    let mut kept = None;
+    while let Some(field) = form.next_field().await.map_err(|e| bad(format!("upload failed: {e}")))? {
+        match field.name() {
+            Some("file") => {
+                let file = field.file_name().unwrap_or("weapon.glb").to_string();
+                if !file.to_lowercase().ends_with(".glb") {
+                    return Err(bad(format!("{file}: only a GLB file can be held; an FBX or .gltf file can be saved as .glb in Blender")));
+                }
+                let data = field.bytes().await.map_err(|e| bad(format!("upload failed: {e}")))?;
+                if data.len() < 20 || &data[..4] != b"glTF" {
+                    return Err(bad(format!("{file} is not a GLB file")));
+                }
+                kept = Some((data.to_vec(), file));
+            }
+            Some("from") => {
+                let other = field.text().await.map_err(|e| bad(format!("upload failed: {e}")))?;
+                let job = app.hub.job_dir(&other).ok_or_else(|| bad("there is no such job"))?;
+                let data = std::fs::read(job.join("lowbake").join("game_model.glb"))
+                    .map_err(|_| bad("that job has no game model yet: it is made in the Low-poly textures step"))?;
+                kept = Some((data, format!("job {other}")));
+            }
+            _ => continue,
+        }
+    }
+    let (data, name) = kept.ok_or_else(|| bad("no weapon was sent"))?;
+    let path = dir.join(WEAPON);
+    std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| bad(e.to_string()))?;
+    std::fs::write(&path, data).map_err(|e| bad(e.to_string()))?;
+    Ok(Json(json!({ "weapon": WEAPON, "name": name })))
+}
+
+async fn remove_weapon(State(app): Shared, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    let dir = app.hub.job_dir(&id).ok_or_else(not_found)?;
+    let _ = std::fs::remove_file(dir.join(WEAPON));
+    Ok(Json(json!({ "weapon": "" })))
 }
 
 /// Free space on every job that is not in progress.

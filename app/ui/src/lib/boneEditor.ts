@@ -112,7 +112,7 @@ export class BoneEditor {
     const used = new Set<number>();
     const { skinIndex, skinWeight } = mesh.geometry.attributes;
     for (let v = 0; v < skinIndex.count; v++) for (let c = 0; c < 4; c++) if (skinWeight.getComponent(v, c) > 0) used.add(skinIndex.getComponent(v, c));
-    this.dots = bones.map((_, i) => i).filter((i) => used.has(i) || BODY.has(bones[i].name));
+    this.dots = bones.map((_, i) => i).filter((i) => (used.has(i) || BODY.has(bones[i].name)) && !/^weapon_[rl]$/.test(bones[i].name));
 
     mesh.geometry.computeBoundingBox();
     const box = mesh.geometry.boundingBox!;

@@ -1,0 +1,52 @@
+"""Mesh work: the low-poly mesh moved onto the detailed one, and cutting into parts."""
+
+import numpy as np
+import pytest
+import trimesh
+from conftest import load
+
+
+def test_vertices_on_a_grid_go_back_onto_the_surface():
+    retopo = load("retopo")
+    detailed = trimesh.creation.icosphere(subdivisions=5, radius=0.5)
+    low = trimesh.creation.icosphere(subdivisions=3, radius=0.5)
+    step = 1.0 / retopo.GRID
+    low = trimesh.Trimesh(np.round(low.vertices / step) * step, low.faces, process=False)
+    off = lambda mesh: np.abs(np.linalg.norm(mesh.vertices, axis=1) - 0.5).mean()
+    moved, count = retopo.onto_surface(low, detailed)
+    assert count > 0.9 * len(low.vertices) and off(moved) < 0.2 * off(low)
+    assert np.linalg.norm(moved.vertices - low.vertices, axis=1).max() <= retopo.SNAP_STEPS * step * 1.001
+    assert retopo.topology(moved)["folded_edges"] == 0 and moved.is_watertight
+
+
+def test_a_vertex_far_from_any_surface_stays():
+    retopo = load("retopo")
+    low = trimesh.creation.icosphere(subdivisions=2, radius=0.4)
+    moved, count = retopo.onto_surface(low, trimesh.creation.icosphere(subdivisions=4, radius=0.5))
+    assert count == 0 and np.allclose(moved.vertices, low.vertices)
+
+
+@pytest.mark.parametrize("cuts", [1, 2, 3])
+def test_parts_are_closed_and_add_up(cuts):
+    import partslib
+
+    ball = trimesh.creation.icosphere(subdivisions=3)
+    places, corner = np.asarray(ball.vertices, np.float64), np.asarray(ball.faces)
+    middle = places[corner].mean(axis=1)
+    labels = sum((middle[:, k] > 0.1 * k).astype(int) << k for k in range(cuts))
+    made = partslib.cut(places, corner, labels)
+    places = np.concatenate([places, made.extra]) if len(made.extra) else places
+    total = 0.0
+    for part in np.unique(labels):
+        faces = np.concatenate([corner[labels == part], *made.caps[int(part)]])
+        assert partslib.open_edges(faces) == 0
+        total += partslib.volume(places, faces)
+    assert total == pytest.approx(ball.volume, rel=1e-6)
+
+
+def test_small_loose_bits_are_dropped():
+    bridge = load("bridge")
+    body, crumb = trimesh.creation.icosphere(subdivisions=4), trimesh.creation.box(extents=[.01] * 3)
+    crumb.apply_translation([3, 0, 0])
+    kept, removed = bridge.drop_small_parts(trimesh.util.concatenate([body, crumb]), 0.005)
+    assert removed == 1 and len(kept.faces) == len(body.faces)

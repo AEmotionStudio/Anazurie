@@ -39,6 +39,8 @@ export interface StageState {
   /** What the user should know about the result: a doubt, or why a stage that was switched on did nothing. */
   warnings?: string[];
   /** The models that made the result, and what their licences allow. */
+  /** Kept from the version before, because nothing it depends on had changed. */
+  reused?: boolean;
   models?: { id: string; title: string; terms: "open" | "conditions" | "noncommercial"; licence: string; url: string }[];
 }
 
@@ -148,13 +150,22 @@ export function fileUrl(job: string, relative: string, download = false): string
   return `/api/jobs/${job}/files/${path}${download ? "?download=1" : ""}`;
 }
 
-/** Live job updates. Returns a function that stops listening. */
-export function listen(onJob: (job: Job) => void, onDeleted: (id: string) => void, onReconnect: () => void): () => void {
+/** Live job updates. Returns a function that stops listening. `onLost` gets what to tell the user while there are none, and "" when they are back. */
+export function listen(onJob: (job: Job) => void, onDeleted: (id: string) => void, onReconnect: () => void, onLost: (why: string) => void): () => void {
   const source = new EventSource("/api/events");
   let opened = false;
   source.addEventListener("open", () => {
     if (opened) onReconnect();
     opened = true;
+    onLost("");
+  });
+  source.addEventListener("error", () => {
+    // The browser tries again by itself, unless the server refused: after a restart the key in this page is an old one.
+    onLost(
+      source.readyState === EventSource.CLOSED
+        ? "Anazurie was restarted. Open the new link from its terminal; this page no longer gets any news."
+        : "No connection to Anazurie. What you see here may be out of date. Is it still running in its terminal?",
+    );
   });
   source.addEventListener("job", (event) => {
     const data = JSON.parse((event as MessageEvent<string>).data);

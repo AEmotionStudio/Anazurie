@@ -258,7 +258,7 @@ Each finished job says on its card when a model it used is for non-commercial us
 
 | Model | Used for | Licence | Worth knowing |
 |---|---|---|---|
-| [FLUX.2 klein 9B](https://huggingface.co/black-forest-labs/FLUX.2-klein-base-9B), with the [UltraTex](https://huggingface.co/Comfy-Org/UltraTex) add-ons | Texture (Best quality) | FLUX Non-Commercial License | The model may only be used non-commercially; paid work needs a licence from Black Forest Labs. The licence lets you use the results for any purpose, but not to train a competing model, and asks for content filtering or a review of results before they are shared. |
+| [FLUX.2 klein 9B](https://huggingface.co/black-forest-labs/FLUX.2-klein-base-9B), with the [UltraTex](https://huggingface.co/Comfy-Org/UltraTex) add-ons | Texture (Best quality) | FLUX Non-Commercial License | Treat what it makes as not for sale unless you have a licence from Black Forest Labs: one paragraph of the licence allows commercial use of results, another forbids it, and the publisher's site asks for a [paid licence](https://bfl.ai/licensing) for work you are paid for. Results may not be used to train a competing model. It also asks for content filtering, or a review of results before they are shared. |
 | [DINOv3](https://github.com/facebookresearch/dinov3) | Cut-out (inside BEN3) and Geometry (TRELLIS.2, Pixal3D and Direct3D-V3 read the picture with it) | DINOv3 License | Meta's own terms. Commercial use is allowed; some uses, such as military ones, are not. |
 | [TRELLIS.2](https://huggingface.co/Comfy-Org/TRELLIS.2) | Rough shape (default); texture (Commercial-friendly) | MIT | |
 | [Direct3D-V3 1.1](https://huggingface.co/wushuang98/Direct3D-V3-1.1) | Detail (default) | MIT | |

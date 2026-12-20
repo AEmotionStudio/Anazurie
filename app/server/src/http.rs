@@ -127,7 +127,7 @@ async fn guard(State(app): Shared, request: Request, next: Next) -> Response {
     headers.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
     headers.insert("content-security-policy", HeaderValue::from_static(CSP));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-store"));
     response
 }
 
@@ -364,7 +364,10 @@ async fn create_job(State(app): Shared, mut form: Multipart) -> Result<Json<Job>
                 (None, true) => "Untitled".to_string(),
             };
             app.hub.register(&id, &name, params, &uploads, prompt.as_deref(), review);
-            app.hub.enqueue(&id, None, false).map_err(|e| (StatusCode::CONFLICT, e))?;
+            if let Err(why) = app.hub.enqueue(&id, None, false) {
+                let _ = app.hub.delete(&id); // it never started, so nothing is lost and no dead card stays behind
+                return Err((StatusCode::CONFLICT, why));
+            }
             app.hub.get(&id).map(Json).ok_or_else(not_found)
         }
         Err(e) => {
@@ -397,7 +400,7 @@ fn content_type(path: &FsPath) -> &'static str {
 }
 
 /// Send a file that must lie inside `base`. Symlinks that lead outside are refused.
-async fn send_file(base: &FsPath, relative: &str, download: bool) -> Result<Response, ApiError> {
+async fn send_file(base: &FsPath, relative: &str, download: bool, known: Option<&HeaderValue>) -> Result<Response, ApiError> {
     let relative = PathBuf::from(relative);
     if !is_safe_relative(&relative) {
         return Err(not_found());
@@ -412,7 +415,15 @@ async fn send_file(base: &FsPath, relative: &str, download: bool) -> Result<Resp
     if !meta.is_file() {
         return Err(not_found());
     }
+    // The browser may keep a copy, but asks each time whether it is still the same.
+    let changed = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+    let tag = format!("\"{:x}-{changed:x}\"", meta.len());
+    if known.is_some_and(|k| k.as_bytes() == tag.as_bytes()) {
+        return Ok((StatusCode::NOT_MODIFIED, [(header::ETAG, tag), (header::CACHE_CONTROL, "private, no-cache".into())]).into_response());
+    }
     let mut response = Response::builder()
+        .header(header::ETAG, tag)
+        .header(header::CACHE_CONTROL, "private, no-cache")
         .header(header::CONTENT_TYPE, content_type(&full))
         .header(header::CONTENT_LENGTH, meta.len());
     if download {
@@ -426,7 +437,7 @@ async fn send_file(base: &FsPath, relative: &str, download: bool) -> Result<Resp
         response = response.header(header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\""));
     }
     response
-        .body(Body::from_stream(ReaderStream::new(file)))
+        .body(Body::from_stream(ReaderStream::with_capacity(file, 1 << 20)))
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
@@ -436,16 +447,16 @@ struct FileQuery {
     download: Option<String>,
 }
 
-async fn job_file(State(app): Shared, Path((id, path)): Path<(String, String)>, Query(q): Query<FileQuery>) -> Result<Response, ApiError> {
+async fn job_file(State(app): Shared, Path((id, path)): Path<(String, String)>, Query(q): Query<FileQuery>, headers: HeaderMap) -> Result<Response, ApiError> {
     let dir = app.hub.job_dir(&id).ok_or_else(not_found)?;
-    send_file(&dir, &path, q.download.is_some()).await
+    send_file(&dir, &path, q.download.is_some(), headers.get(header::IF_NONE_MATCH)).await
 }
 
 async fn static_file(State(app): Shared, request: Request) -> Response {
     let dist = app.hub.root.join("app").join("ui").join("dist");
     let path = request.uri().path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
-    match send_file(&dist, path, false).await {
+    match send_file(&dist, path, false, request.headers().get(header::IF_NONE_MATCH)).await {
         Ok(response) => response,
         Err(_) if path == "index.html" => (
             StatusCode::OK,
@@ -497,12 +508,16 @@ mod tests {
         std::fs::write(inside.join("ok.txt"), "ok").unwrap();
         std::fs::write(base.join("secret.txt"), "secret").unwrap();
         std::os::unix::fs::symlink(base.join("secret.txt"), inside.join("link.txt")).unwrap();
-        assert!(send_file(&inside, "ok.txt", false).await.is_ok());
-        assert!(send_file(&inside, "../secret.txt", false).await.is_err());
-        assert!(send_file(&inside, "/etc/passwd", false).await.is_err());
-        assert!(send_file(&inside, "link.txt", false).await.is_err());
-        assert!(send_file(&inside, "missing.txt", false).await.is_err());
-        assert!(send_file(&inside, ".", false).await.is_err());
+        let first = send_file(&inside, "ok.txt", false, None).await.unwrap();
+        let tag = first.headers().get(header::ETAG).cloned();
+        assert_eq!(send_file(&inside, "ok.txt", false, tag.as_ref()).await.unwrap().status(), StatusCode::NOT_MODIFIED);
+        std::fs::write(inside.join("ok.txt"), "another text").unwrap();
+        assert_eq!(send_file(&inside, "ok.txt", false, tag.as_ref()).await.unwrap().status(), StatusCode::OK);
+        assert!(send_file(&inside, "../secret.txt", false, None).await.is_err());
+        assert!(send_file(&inside, "/etc/passwd", false, None).await.is_err());
+        assert!(send_file(&inside, "link.txt", false, None).await.is_err());
+        assert!(send_file(&inside, "missing.txt", false, None).await.is_err());
+        assert!(send_file(&inside, ".", false, None).await.is_err());
         std::fs::remove_dir_all(&base).unwrap();
     }
 }

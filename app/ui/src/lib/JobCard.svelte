@@ -141,6 +141,8 @@
                 {formatSeconds(now / 1000 - s.started)}
               {:else if s.status === "done" && (s.skipped || (Object.keys(s.outputs).length === 0 && (s.seconds ?? 0) < 2))}
                 Skipped
+              {:else if s.status === "done" && s.reused}
+                Unchanged
               {:else if (s.status === "done" || s.status === "review") && s.seconds != null}
                 {formatSeconds(s.seconds)}
               {:else}

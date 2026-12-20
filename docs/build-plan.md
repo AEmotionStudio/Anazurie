@@ -1096,7 +1096,7 @@ The wish was ComfyUI-MeshSegmenter, which runs PartField. PartLLM (SIGGRAPH Asia
 | torn edges when bent | about the same | 0.012 → 0.006 | about the same |
 | open edges | 0 | 0 | 0 → 450 |
 
-The skeleton's open edges come from the prepared mesh, which LATO.2 closes and the reduction does not. LATO.2 stays the default until the owner decides.
+The skeleton's open edges come from the prepared mesh, which LATO.2 closes and the reduction does not. LATO.2 stays the default (the owner, 2026-12-20).
 
 **Snakes.** The benchmark's snake was drawn coiled; the coil grew together, so the walk along the body took the short way and left a loop (15 to 18 % of the surface) hanging on one bone. Small loops straighten out by themselves in `body_of`, large ones do not. The drawing is now asked for stretched out and seen from the side (asking for it "from the front" gave the same coil). A pose in the description, such as "raised up", is then not followed; **Pose: as described** does that. The benchmark's snake again, start to end: torn edges 0.0124 → 0.0003, no lump, no warning. LATO.2 leaves the thin end of the tail ragged. More than 5 % of the surface away from the line gives a warning.
 
@@ -1107,3 +1107,11 @@ The skeleton's open edges come from the prepared mesh, which LATO.2 closes and t
 **Rehearsal of a clean installation.** A copy of exactly what git holds, in a new folder with a space in its name and without the CUDA toolkit set: `setup-geometry.sh`, `setup-bridge.sh`, `setup-texture.sh` and the program part of `setup-retopo.sh` all finished, nothing was compiled, and the packages were the same versions as here. It used uv's cache and this computer's own system libraries, and downloaded no models, so it does not replace the test on another computer.
 
 **Licences.** A finished stage notes its models in `job.json`: those its result names, otherwise those its settings ask for.
+
+## Everyday use (2026-12-20)
+
+**Built.** The list is group 6 in `TODO.md`. `reuse = true` in a `stage.toml` says that a stage reads nothing but its settings and its `inputs`; a rerun from an earlier stage then copies its result from `previous/` when both are the same as before (`keep_unchanged` in `app/server/src/jobs.rs`). Only `retopo` and `unwrap` have it.
+
+**Checked.** In headless Chromium at 1920x1080 on a copy of a benchmark job: the start button in sight, the licence line, a refused rerun shown on the card, a new texture with the low-poly mesh and UVs kept, the tab title, and the notices after stopping and restarting the server. Server and stage tests.
+
+**Not checked.** The chooser's warnings on a computer that really is too small. A slow answer from ComfyUI (not provoked). Hi3D and Enhance after the old reference step was taken out of Geometry.

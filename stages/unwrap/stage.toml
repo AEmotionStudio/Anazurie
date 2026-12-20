@@ -3,6 +3,7 @@ title = "Low-poly UVs"
 description = "Lays the low-poly mesh out flat, so a texture can be put on it. Only runs when a low-poly mesh was made."
 order = 6
 command = [".venv/bin/python", "run.py"]
+reuse = true  # reads nothing but its settings and the input below
 
 [[inputs]]
 key = "mesh"

@@ -160,9 +160,8 @@ fn stage_rows(root: &Path, manifests: &[Manifest], models: &[Model], warnings: &
         };
         let mut parts = Vec::new();
         if !env_ok {
-            let script = format!("scripts/setup-{}.sh", m.name);
-            let how = if root.join(&script).is_file() { script } else { "set this stage up".into() };
-            parts.push(term::red(&format!("environment missing → {how}")));
+            // Not the setup script itself: some of those download models, and only this command asks about licences.
+            parts.push(term::red("environment missing → scripts/studio.sh models"));
         }
         for f in &found {
             let option = !f.by_default && m.on_by_default();
@@ -275,6 +274,9 @@ pub async fn banner(hub: &Hub, port: u16, url: &str) {
             }
         }
         None => out.push(row("Memory", &term::dim("unknown"))),
+    }
+    if !hub.unreadable.is_empty() {
+        warnings.push(format!("the record of {} could not be read, so the page does not show it; its files are still in jobs/", hub.unreadable.join(", ")));
     }
     warnings.extend(crate::models::setup_notice(&hub.root, &hub.models));
     let gpus = tokio::task::spawn_blocking(sysinfo::gpus).await.unwrap_or_default();

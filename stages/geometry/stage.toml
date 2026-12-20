@@ -62,13 +62,6 @@ direct3d-v3: Direct3D-V3 1.1, the usual choice.
 hi3d: Hi3D, a second opinion when you do not like the first result. It has not been tested together with Enhance. About two minutes at 1024. Needs to be among your models (scripts/studio.sh models)."""
 
 [[settings]]
-key = "enhance"
-type = "bool"
-default = false
-label = "Official Qwen reference (32 GB download)"
-help = "Leave this off and use the Enhance stage, which does the same with files you already have. This is the original, full-size version of that step. Ignored when Enhance is on or you supplied a clay image."
-
-[[settings]]
 key = "resolution"
 type = "int"
 default = 1024
@@ -137,7 +130,7 @@ default = 4000000
 min = 0
 max = 20000000
 label = "Output triangles"
-help = "The detailed mesh is reduced to this many triangles. 0 keeps them all."
+help = "The detailed mesh is reduced to this many triangles. 0 keeps them all; otherwise 10,000 is the least."
 
 [[settings]]
 key = "one_stage_on_gpu"

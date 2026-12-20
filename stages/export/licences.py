@@ -8,7 +8,7 @@ from pathlib import Path
 
 FILE = "LICENCES.txt"
 SUMMARY = {
-    "noncommercial": "Made with models that may only be used non-commercially: {names}. Read below what that means for paid work.",
+    "noncommercial": "Made with models that may only be used non-commercially: {names}. Do not sell the result before you have read below and settled it with their publishers.",
     "conditions": "Made with models that allow commercial use within conditions: {names}.",
     "open": "All models used allow commercial use.",
 }

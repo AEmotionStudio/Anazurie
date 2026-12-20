@@ -2,6 +2,7 @@
 
 import json
 
+import numpy as np
 import pytest
 from conftest import load
 from PIL import Image
@@ -61,3 +62,19 @@ def test_the_pose_suits_the_skeleton(stage_of, tmp_path, prompt, rig, wanted):
     stage = stage_of("concept", {"pose": "auto", "framing": True, "prompt": prompt})
     (tmp_path / "job" / "job.json").write_text(json.dumps({"params": {"rig": rig}}))
     assert concept.wanted_pose(stage) == (getattr(concept, wanted) if wanted else "")
+
+
+def test_a_cropped_figure_is_noticed():
+    alpha = np.zeros((100, 100))
+    alpha[10:95, 30:70] = 1
+    cutout = load("cutout")
+    assert cutout.cut_off(alpha) == []
+    alpha[10:, 30:70] = 1
+    assert cutout.cut_off(alpha) == ["bottom"]
+
+
+def test_too_few_triangles_are_refused_before_anything_runs(stage_of):
+    geometry = load("geometry")
+    with pytest.raises(SystemExit, match="at least 10000"):
+        geometry.orchestrate(stage_of("geometry", {"target_faces": 5000}))
+    assert geometry.plan_steps(stage_of("geometry")) == ["coarse_trellis", "refine"]

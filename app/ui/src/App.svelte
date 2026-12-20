@@ -48,6 +48,8 @@
   let dragging = $state(false);
   let sending = $state(false);
   let problem = $state("");
+  let lost = $state("");
+  let cannot = $state("");
   let selectedId = $state<string | null>(null);
   let mode = $state<Mode>("textured");
   let pick = $state<string | null>(null);
@@ -192,7 +194,8 @@
   const shownUrl = $derived(selected && shown ? fileUrl(selected.id, shown.file) : null);
   const downloads = $derived.by(() => {
     if (!selected) return [];
-    return stages.flatMap((m) => {
+    // The most finished files first.
+    return [...stages].reverse().flatMap((m) => {
       const state = selected.stages[m.name];
       if (state?.status !== "done" && state?.status !== "review") return [];
       return Object.entries(state.outputs)
@@ -220,7 +223,7 @@
     getPresets().then((p) => (presets = p), () => {});
     refreshDisk();
     refresh();
-    const stop = listen(upsert, (id) => (jobs = jobs.filter((j) => j.id !== id)), refresh);
+    const stop = listen(upsert, (id) => (jobs = jobs.filter((j) => j.id !== id)), refresh, (why) => (lost = why));
     const tick = setInterval(() => (now = Date.now()), 1000);
     return () => {
       stop();
@@ -297,6 +300,27 @@
     if (selectedId && !jobs.some((j) => j.id === selectedId)) selectedId = jobs[0]?.id ?? null;
   });
 
+  // So that the browser's tab says how things stand while the user does something else.
+  const working = $derived(jobs.find((j) => j.status === "running"));
+  const asking = $derived(jobs.some((j) => j.status === "review"));
+  let finished = $state("");
+  let wasWorking: string | null = null;
+  $effect(() => {
+    if (working) {
+      wasWorking = working.id;
+      finished = "";
+    } else if (wasWorking) {
+      const job = jobs.find((j) => j.id === wasWorking);
+      wasWorking = null;
+      finished = job?.status === "done" ? "Done" : job?.status === "failed" ? "Failed" : "";
+    }
+  });
+  $effect(() => {
+    const step = working && stages.findIndex((m) => working.stages[m.name]?.status === "running") + 1;
+    const state = lost ? "No connection" : asking ? "Waiting for you" : working ? `Step ${step || 1} of ${stages.length}` : finished;
+    document.title = state ? `${state} · Anazurie` : "Anazurie";
+  });
+
   // Disk use changes when a job stops working; look again then.
   let busy = 0;
   $effect(() => {
@@ -305,6 +329,8 @@
     busy = count;
   });
 </script>
+
+{#if lost}<p class="lost" role="alert">{lost}</p>{/if}
 
 <div class="layout">
   <section class="left">
@@ -452,12 +478,15 @@
       {#if preset?.description}<p class="tip">{preset.description}</p>{/if}
     {/if}
 
-    <Settings stages={settingStages} bind:values={params} ownShape={source === "photos" && photos.length === 1 && !!coarse} />
+    <Settings stages={settingStages} bind:values={params} bind:cannot ownShape={source === "photos" && photos.length === 1 && !!coarse} />
 
-    <button type="button" class="primary start" disabled={!ready || sending} onclick={start}>
+    <div class="go">
+    {#if cannot}<p class="problem">{cannot} cannot run yet; the notice above says why.</p>{/if}
+    <button type="button" class="primary start" disabled={!ready || sending || !!cannot} onclick={start}>
       {sending ? "Sending…" : source === "photos" && photos.length > 1 ? `Make ${photos.length} models` : "Make model"}
     </button>
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+    </div>
   </section>
 
   <section class="middle">
@@ -855,9 +884,25 @@
   .preset select {
     flex: 1;
   }
+  .lost {
+    position: fixed;
+    inset: 0 0 auto 0;
+    z-index: 10;
+    margin: 0;
+    padding: 0.6rem 1rem;
+    background: #7a2e26;
+    color: #fff;
+    text-align: center;
+  }
+  /* Always in sight, however long the settings above it are. */
+  .go {
+    position: sticky;
+    bottom: 0;
+    padding: 0.75rem 0 0.25rem;
+    background: var(--bg);
+  }
   .start {
     width: 100%;
-    margin-top: 0.75rem;
     padding: 0.6rem;
   }
   .problem {

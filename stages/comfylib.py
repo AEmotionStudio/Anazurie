@@ -155,7 +155,10 @@ class Comfy:
             while True:
                 if self.process.poll() is not None:
                     raise SystemExit(f"{stage.name}: ComfyUI stopped unexpectedly (code {self.process.returncode}); see comfy.log")
-                entry = http("GET", f"{self.base}/history/{prompt_id}").get(prompt_id)
+                try:
+                    entry = http("GET", f"{self.base}/history/{prompt_id}").get(prompt_id)
+                except (urllib.error.URLError, ConnectionError, TimeoutError):
+                    entry = None  # busy with a long step; the time limit below still holds
                 if entry:
                     status = entry.get("status", {})
                     if status.get("status_str") == "error" or not status.get("completed", True):

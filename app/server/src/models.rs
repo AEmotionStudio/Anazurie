@@ -452,14 +452,42 @@ fn accept(root: &Path, picked: Vec<Model>, adding: bool) -> Result<Vec<Model>, S
 }
 
 /// Programs that have to be there before models can be fetched and used.
-const ENVIRONMENTS: [(&str, &str); 3] = [
-    ("stages/geometry/.venv/bin/python", "scripts/setup-geometry.sh"),
-    ("stages/bridge/.venv/bin/python", "scripts/setup-bridge.sh"),
-    ("stages/texture/ComfyUI/main.py", "scripts/setup-texture.sh"),
+/// Each with the space it takes in GB.
+const ENVIRONMENTS: [(&str, &str, f64); 3] = [
+    ("stages/geometry/.venv/bin/python", "scripts/setup-geometry.sh", 6.0),
+    ("stages/bridge/.venv/bin/python", "scripts/setup-bridge.sh", 0.3),
+    ("stages/texture/ComfyUI/main.py", "scripts/setup-texture.sh", 7.0),
 ];
 
+/// Space for the Python environments that are still to be made, in GB.
+fn programs_gb(root: &Path, wanted: &[&Model], scripts: &[&str]) -> f64 {
+    let basic: f64 = ENVIRONMENTS.iter().filter(|(_, script, _)| scripts.contains(script)).map(|(_, _, gb)| gb).sum();
+    // The three motion models share one.
+    let own = [("stages/retopo/.venv", vec!["setup-retopo"], 7.0), ("stages/animate/.venv", vec!["setup-animate", "setup-kimodo", "setup-unimate"], 7.0),
+        ("stages/parts/vendor/.venv", vec!["setup-parts"], 7.0)];
+    let needed = |names: &[&str]| wanted.iter().any(|m| m.run.iter().any(|c| names.iter().any(|n| c.contains(n))));
+    basic + own.iter().filter(|(folder, names, _)| !root.join(folder).exists() && needed(names)).map(|(_, _, gb)| gb).sum::<f64>()
+}
+
+/// What this computer is too small for, said before anything is downloaded.
+fn too_small(gpus: &[sysinfo::Gpu], memory: Option<u64>) -> Vec<String> {
+    let mut out = Vec::new();
+    match gpus.first() {
+        None => out.push("No NVIDIA graphics card was found (nvidia-smi did not answer). Every model needs one.".into()),
+        Some(g) if g.total_mib < 11_000 => out.push(format!(
+            "The {} has {:.0} GB of graphics memory. Anazurie was made for 12 GB; on this card most jobs will stop.",
+            g.name, g.total_mib as f64 / 1024.0
+        )),
+        _ => {}
+    }
+    if let Some(bytes) = memory.filter(|b| *b < 24_000_000_000) {
+        out.push(format!("This computer has {:.0} GB of memory. Painting a texture needs about 16 GB for itself, so 32 GB is advised.", bytes as f64 / 1e9));
+    }
+    out
+}
+
 fn unfinished(root: &Path) -> Vec<&'static str> {
-    ENVIRONMENTS.iter().filter(|(file, script)| !root.join(file).exists() || setup(root, script) != Setup::Done).map(|(_, script)| *script).collect()
+    ENVIRONMENTS.iter().filter(|(file, script, _)| !root.join(file).exists() || setup(root, script) != Setup::Done).map(|(_, script, _)| *script).collect()
 }
 
 /// What to tell the user at the start when a setup broke off, or when an update brought newer programs.
@@ -486,6 +514,7 @@ fn download(root: &Path, picked: &[Model]) -> Result<(), String> {
         return Ok(());
     }
     let total = to_download(root, picked);
+    let programs = programs_gb(root, &wanted, &scripts);
     println!("\n{}", term::accent("Download"));
     for m in &wanted {
         println!("  {} {:>6.1} GB", term::pad(&term::bold(&m.title), 34), m.size_gb);
@@ -494,11 +523,11 @@ fn download(root: &Path, picked: &[Model]) -> Result<(), String> {
         println!("  {}", term::dim(&format!("and newer programs for {}", updates.iter().map(|m| m.title.as_str()).collect::<Vec<_>>().join(", "))));
     }
     if !scripts.is_empty() {
-        println!("  {}", term::dim("and the programs that run them: Python environments of several GB each"));
+        println!("  {}", term::dim(&format!("and the programs that run them: up to {programs:.0} GB of Python environments")));
     }
     let free = sysinfo::free_space(root).map(|b| b as f64 / 1e9);
     println!("  {} {total:>6.1} GB{}", term::pad("Together", 34), free.map(|f| term::dim(&format!("   ({f:.0} GB free on this disk)"))).unwrap_or_default());
-    if free.is_some_and(|f| f < total + 5.0) {
+    if free.is_some_and(|f| f < total + programs + 5.0) {
         println!("  {}", term::red("That does not fit on this disk with room to work. Free some space, or choose fewer models."));
     }
     if !yes("\n  Download now?") {
@@ -556,6 +585,9 @@ pub fn choose(root: &Path, models: &[Model]) -> Result<(), String> {
         let (all, left) = (picked.iter().map(|m| m.size_gb).sum::<f64>(), to_download(root, picked));
         if left < 0.05 { format!("{all:.0} GB, all on this computer") } else if all - left < 0.05 { format!("{all:.0} GB to download") } else { format!("{all:.0} GB, {left:.0} GB still to download") }
     };
+    for why in too_small(&sysinfo::gpus(), sysinfo::memory().map(|m| m.total)) {
+        println!("\n  {}", term::yellow(&why));
+    }
     println!("\n{}", term::accent("Which models should Anazurie use?"));
     println!("  Anazurie comes without models. Choose the ones you want; nothing is downloaded until you have");
     println!("  accepted the licences, and you can change your mind later with `scripts/studio.sh models`.");
@@ -604,6 +636,14 @@ pub fn can_ask() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_small_computer_is_told_before_the_download() {
+        let card = |total_mib| sysinfo::Gpu { name: "Card".into(), total_mib, used_mib: 0, driver: String::new(), utilization: None, temperature: None };
+        assert!(too_small(&[card(12_282)], Some(33_000_000_000)).is_empty());
+        assert_eq!(too_small(&[card(8_188)], Some(16_000_000_000)).len(), 2);
+        assert_eq!(too_small(&[], None).len(), 1);
+    }
 
     #[test]
     fn a_setup_that_broke_off_or_changed_is_noticed() {

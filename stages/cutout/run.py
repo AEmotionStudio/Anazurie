@@ -27,6 +27,7 @@ IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 OWN_TRANSPARENCY_SHARE = 0.01
 # Alpha this low cannot be seen, but later stages would still count it when they frame the object. BEN3 leaves single
 # pixels of 1 or 2 (of 255) far from it: two characters came out 16 and 24 % smaller in the picture the shape is built from.
+CUT_SHARE = 0.05  # of an edge's length; an ear tip or a blade just touching it does no harm
 FAINT = 8
 
 os.environ.setdefault("HF_HUB_CACHE", str(ROOT / "models" / "hf" / "hub"))
@@ -65,6 +66,12 @@ def load_ben3(device: str):
     from ben3 import BEN3
 
     return BEN3(str(BEN3_WEIGHTS), device=device)
+
+
+def cut_off(alpha) -> list[str]:
+    """The edges of the picture that the object runs into over at least CUT_SHARE of their length."""
+    edges = {"top": alpha[:2], "bottom": alpha[-2:], "left": alpha[:, :2], "right": alpha[:, -2:]}
+    return [name for name, edge in edges.items() if float((edge > 0.5).mean()) > CUT_SHARE]
 
 
 def main() -> None:
@@ -114,6 +121,9 @@ def main() -> None:
         warning = "Almost nothing was kept. The object may be too small in the photo or blend into the background."
     elif coverage > 0.9:
         warning = "Almost the whole photo was kept. The background may not have been removed."
+    elif sides := cut_off(alpha):
+        warning = (f"The object touches the {' and '.join(sides)} edge of the picture, so a part of it may be missing, such as the feet. "
+                   "The model ends where the picture ends; a picture that shows it whole works better.")
     if warning:
         stage.log(warning)
     white = (rgba[:, :, :3] * alpha[:, :, None] + 255.0 * (1.0 - alpha[:, :, None])).round().astype(np.uint8)

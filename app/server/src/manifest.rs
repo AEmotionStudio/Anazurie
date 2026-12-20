@@ -142,7 +142,11 @@ pub struct Manifest {
     pub order: i64,
     pub command: Vec<String>,
     #[serde(default)]
-    pub inputs: Vec<Value>,
+    pub inputs: Vec<Input>,
+    /// The result depends on nothing but the settings and the `inputs`: a rerun from an earlier stage keeps it when those
+    /// are the same as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reuse: bool,
     #[serde(default)]
     pub outputs: Vec<Value>,
     #[serde(default)]
@@ -154,6 +158,17 @@ pub struct Manifest {
     /// Folder the manifest was read from. Not part of the file or the API.
     #[serde(skip)]
     pub dir: PathBuf,
+}
+
+/// A file a stage reads: an output of an earlier stage, or a setting that names a file.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Input {
+    #[serde(default)]
+    pub from: Option<String>,
+    #[serde(default)]
+    pub output: Option<String>,
+    #[serde(flatten)]
+    pub rest: Map<String, Value>,
 }
 
 /// A named set of setting changes (`stages/presets.toml`), offered in the UI

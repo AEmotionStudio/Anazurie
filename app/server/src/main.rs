@@ -230,6 +230,7 @@ async fn follow(hub: &Arc<Hub>, id: &str, start: impl FnOnce() -> Result<(), Str
             let name = term::pad(&m.name, 9);
             term::print(&match (s.status, &s.error) {
                 (Status::Done, _) if s.skipped => format!("  {} {name} {}", term::dim("–"), term::dim("off")),
+                (Status::Done, _) if s.reused => format!("  {} {name} {}", term::green("✓"), term::dim("unchanged, kept")),
                 (Status::Done, _) => format!("  {} {name} {took}", term::green("✓")),
                 (Status::Review, _) => format!("  {} {name} {took} {}", term::cyan("◆"), term::cyan("ready to check")),
                 (Status::Failed, Some(e)) => format!("  {} {name} {}", term::red("✗"), term::red(&format!("FAILED: {e}"))),

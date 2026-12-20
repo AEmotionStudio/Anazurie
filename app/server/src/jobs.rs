@@ -63,11 +63,14 @@ pub struct StageState {
     /// The models that made the result, with what their licences allow.
     #[serde(default)]
     pub models: Vec<UsedModel>,
+    /// Kept from the version before, because nothing it depends on had changed.
+    #[serde(default)]
+    pub reused: bool,
 }
 
 impl StageState {
     fn new(status: Status) -> Self {
-        StageState { status, fraction: None, message: None, started: None, seconds: None, error: None, outputs: BTreeMap::new(), skipped: false, warnings: Vec::new(), models: Vec::new() }
+        StageState { status, fraction: None, message: None, started: None, seconds: None, error: None, outputs: BTreeMap::new(), skipped: false, warnings: Vec::new(), models: Vec::new(), reused: false }
     }
 }
 
@@ -159,6 +162,8 @@ pub struct Hub {
     pub manifests: Vec<Manifest>,
     pub models: Vec<Model>,
     pub presets: Vec<manifest::Preset>,
+    /// Job folders whose job.json could not be read; they are left alone and not shown.
+    pub unreadable: Vec<String>,
     /// Held for as long as this process lives, so two never run jobs at once.
     _lock: std::fs::File,
     inner: Mutex<Inner>,
@@ -316,11 +321,14 @@ impl Hub {
                         Use the page, or stop the other one first."
                 .into());
         }
-        let mut jobs = BTreeMap::new();
+        let (mut jobs, mut unreadable) = (BTreeMap::new(), Vec::new());
         for entry in std::fs::read_dir(&jobs_dir).map_err(|e| e.to_string())?.flatten() {
             let file = entry.path().join("job.json");
             let Ok(text) = std::fs::read_to_string(&file) else { continue };
-            let Ok(mut job) = serde_json::from_str::<Job>(&text) else { continue };
+            let Ok(mut job) = serde_json::from_str::<Job>(&text) else {
+                unreadable.push(entry.file_name().to_string_lossy().into_owned());
+                continue;
+            };
             if entry.file_name().to_str() != Some(job.id.as_str()) || !manifest::is_safe_name(&job.id) {
                 continue;
             }
@@ -353,6 +361,7 @@ impl Hub {
             manifests,
             models,
             presets,
+            unreadable,
             _lock: lock,
             inner: Mutex::new(Inner { jobs, queue: VecDeque::new(), running: None }),
             wake: Notify::new(),
@@ -577,6 +586,7 @@ impl Hub {
             for m in self.manifests[start..].iter().filter(|m| runs_in(&job, m)) {
                 let given = job.params.get(&m.name).and_then(Value::as_object).cloned().unwrap_or_default();
                 shelf.resolve(m, &given)?;
+                self.has_inputs(&job, m, start)?;
             }
         }
         let mut resume = resume;
@@ -625,6 +635,25 @@ impl Hub {
         }
         self.update(id, |_| {});
         self.wake.notify_one();
+        Ok(())
+    }
+
+    /// Whether the files a stage reads from stages before the rerun's start are still there; Free space deletes the large ones.
+    fn has_inputs(&self, job: &Job, m: &Manifest, start: usize) -> Result<(), String> {
+        let dir = self.root.join("jobs").join(&job.id);
+        for input in &m.inputs {
+            let (Some(from), Some(output)) = (&input.from, &input.output) else { continue };
+            let Some(source) = self.manifests[..start].iter().find(|s| s.name == *from) else { continue };
+            let Some(state) = job.stages.get(from).filter(|s| s.status == Status::Done && !s.skipped) else { continue };
+            let gone = match state.outputs.get(output) {
+                Some(rel) => !dir.join(rel).is_file(),
+                None => source.is_bulky(output),
+            };
+            if gone {
+                let maker = self.manifests.iter().find(|s| state.outputs.get(output).is_some_and(|rel| Path::new(rel).starts_with(&s.name))).unwrap_or(source);
+                return Err(format!("{} needs a file that Free space deleted. Run the job again from {} to make it anew", m.title, maker.title));
+            }
+        }
         Ok(())
     }
 
@@ -800,6 +829,47 @@ impl Hub {
         Ok(true)
     }
 
+    /// Take a stage's result over from the version just set aside, when its settings and the files it reads are the same.
+    /// Returns false when it has to run.
+    fn keep_unchanged(&self, id: &str, m: &Manifest) -> bool {
+        let Some(job) = self.get(id) else { return false };
+        let Some(old) = job.previous.as_ref().and_then(|p| p.stages.get(&m.name)) else { return false };
+        if old.status != Status::Done || old.skipped || old.outputs.is_empty() {
+            return false;
+        }
+        let dir = self.root.join("jobs").join(id);
+        let before = dir.join(PREVIOUS);
+        if !old.outputs.values().all(|rel| before.join(rel).is_file()) {
+            return false;
+        }
+        let given = job.params.get(&m.name).and_then(Value::as_object).cloned().unwrap_or_default();
+        let Ok(params) = Shelf::open(&self.root, &self.models).resolve(m, &given) else { return false };
+        let then = std::fs::read(before.join(&m.name).join("params.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+        if then != Some(Value::Object(params)) {
+            return false;
+        }
+        for input in &m.inputs {
+            let (Some(from), Some(output)) = (&input.from, &input.output) else { return false };
+            // A stage from before the rerun's start is not among those set aside, so its files are the same.
+            let Some(was) = job.previous.as_ref().and_then(|p| p.stages.get(from)) else { continue };
+            let is = job.stages.get(from).filter(|s| s.status == Status::Done);
+            let (Some(was), Some(is)) = (was.outputs.get(output), is.and_then(|s| s.outputs.get(output))) else { return false };
+            if !same_file(&before.join(was), &dir.join(is)) {
+                return false;
+            }
+        }
+        let target = dir.join(&m.name);
+        if copy_folder(&before.join(&m.name), &target).is_err() {
+            let _ = std::fs::remove_dir_all(&target);
+            return false;
+        }
+        let state = StageState { reused: true, seconds: Some(0.0), ..old.clone() };
+        self.update(id, |j| {
+            j.stages.insert(m.name.clone(), state);
+        });
+        true
+    }
+
     /// Exchange the job's results with the version from before its last rerun. Doing it twice changes nothing.
     pub fn swap_previous(&self, id: &str) -> Result<(), String> {
         if self.get(id).ok_or("no such job")?.status.is_active() {
@@ -948,6 +1018,8 @@ impl Hub {
                 continue;
             }
             outcome = match self.manifest(&step.stage) {
+                // Never the stage the rerun began with: that one was asked for.
+                Some(m) if aside && m.reuse && self.manifests[turn.start].name != m.name && self.keep_unchanged(id, m) => Status::Done,
                 Some(m) => self.run_stage(id, m, &cancel, step).await,
                 None => Status::Failed,
             };
@@ -1156,6 +1228,25 @@ impl Hub {
 }
 
 /// One line from a pipe, tolerating bytes that are not UTF-8. None at end of stream.
+fn same_file(a: &Path, b: &Path) -> bool {
+    let size = |p: &Path| std::fs::metadata(p).map(|m| m.len()).ok();
+    size(a).is_some() && size(a) == size(b) && matches!((std::fs::read(a), std::fs::read(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_folder(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
 async fn read_line<R: AsyncBufRead + Unpin>(reader: &mut R, buf: &mut Vec<u8>) -> Option<String> {
     // Bytes read before a cancelled call stay in `buf`, so nothing is lost.
     match reader.read_until(b'\n', buf).await {
@@ -1242,6 +1333,17 @@ mod tests {
         Hub::open(root).unwrap()
     }
 
+    /// A program that another test is just starting holds a copy of the lock for a moment.
+    fn open_again(root: &Path) -> Arc<Hub> {
+        for _ in 0..100 {
+            if let Ok(hub) = Hub::open(root.to_path_buf()) {
+                return hub;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Hub::open(root.to_path_buf()).unwrap()
+    }
+
     fn job(hub: &Hub) -> String {
         let (id, _) = hub.new_job_dir().unwrap();
         hub.register(&id, "test", Map::new(), &[], None, false);
@@ -1299,6 +1401,37 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn a_stage_with_unchanged_input_is_kept() {
+        let first = hub("reuse");
+        let root = first.root.clone();
+        drop(first);
+        let two = root.join("stages/two/stage.toml");
+        let text = std::fs::read_to_string(&two).unwrap().replace("[[settings]]", "reuse = true\n[[inputs]]\nkey = \"mesh\"\nfrom = \"one\"\noutput = \"mesh\"\n[[settings]]");
+        std::fs::write(&two, text).unwrap();
+        std::fs::create_dir_all(root.join("jobs/broken")).unwrap();
+        std::fs::write(root.join("jobs/broken/job.json"), "{").unwrap();
+        let hub = open_again(&root);
+        assert_eq!(hub.unreadable, ["broken"]);
+        hub.spawn_worker();
+        let id = job(&hub);
+        let mut runs = Vec::new();
+        for (from, params) in [("one", Map::new()), ("one", Map::new()), ("one", seed("one", 7)), ("two", Map::new()), ("one", seed("two", 5))] {
+            hub.rerun(&id, from, &params).unwrap();
+            let job = until(&hub, &id, |j| j.status == Status::Done).await;
+            runs.push((job.stages["two"].reused, made(&hub, &id, "two")));
+        }
+        let same = "{}{}".to_string();
+        let new = "{}{\"seed\":7}".to_string();
+        assert_eq!(runs[..4], [(false, same.clone()), (true, same), (false, new.clone()), (false, new)]);
+        assert!(!runs[4].0); // its own settings changed
+        std::fs::remove_file(hub.root.join("jobs").join(&id).join("one/made.txt")).unwrap();
+        assert!(hub.enqueue(&id, Some("two"), false).unwrap_err().contains("Free space"));
+        hub.enqueue(&id, Some("one"), false).unwrap();
+        until(&hub, &id, |j| j.status == Status::Done).await;
+        std::fs::remove_dir_all(&hub.root).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn cancelling_brings_results_back() {
         let hub = hub("cancel");
         hub.spawn_worker();
@@ -1348,7 +1481,7 @@ mod tests {
         assert!(first.enqueue(&a, None, false).is_err());
         let root = first.root.clone();
         drop(first);
-        let hub = Hub::open(root).unwrap();
+        let hub = open_again(&root);
         hub.requeue_waiting();
         assert_eq!(hub.queue_len(), 2);
         hub.cancel(&b).unwrap();

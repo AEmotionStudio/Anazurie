@@ -81,10 +81,10 @@ def main() -> None:
     if source.parent.name == "concept" and drawn.is_file():
         made = json.loads(drawn.read_text()).get("metrics", {})
         if made.get("neutral_pose"):
-            stage.finish({}, {"skipped": True, "reason": "the picture was drawn in a neutral pose already"})
+            stage.finish({}, {"skipped": True, "note": "the picture was drawn in a neutral pose already"})
             return
         if drawlib.names_animal(str(others.get("concept", {}).get("prompt") or "")):
-            stage.finish({}, {"skipped": True, "reason": "the description names an animal, which would be drawn with human arms"})
+            stage.finish({}, {"skipped": True, "note": "the description names an animal, which would be drawn with human arms"})
             return
     from PIL import Image
 

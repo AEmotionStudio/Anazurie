@@ -3,6 +3,7 @@ title = "Low-poly mesh"
 description = "Optional. Rebuilds the model as a light game mesh of a few thousand vertices, laid out much as an artist would model it."
 order = 5
 command = [".prepare/bin/python", "run.py"]  # the bridge stage's environment; LATO.2 is started in its own
+reuse = true  # reads nothing but its settings and the input below
 
 [[inputs]]
 key = "mesh"

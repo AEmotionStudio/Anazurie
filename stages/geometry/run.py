@@ -2,7 +2,7 @@
 
 Upstream's infer.py loads VecShape, Qwen-Image and all Direct3D-V3 stages onto
 the GPU together. That does not suit a 12 GB card, so this entry point runs
-each step in its own process (coarse, enhance, refine), which hands all GPU
+each step in its own process (coarse, refine), which hands all GPU
 and system memory back between steps. It also makes "check the rough mesh
 before refining" a matter of running the steps separately.
 
@@ -117,7 +117,7 @@ def pick_reference(stage: Stage) -> tuple[Path, Path | None]:
     """The image the detail pass follows, and the photo's cut-out when that image is the photo.
 
     Best first: the user's own clay image, the enhance stage's normal map,
-    this stage's own Qwen output, the photo.
+    the photo.
     """
     reference = optional_path(stage, "clay_image")
     if reference is None:
@@ -127,8 +127,7 @@ def pick_reference(stage: Stage) -> tuple[Path, Path | None]:
             if made and stage.job_path(made).is_file():
                 reference = stage.job_path(made)
     if reference is None:
-        generated = stage.out_dir / "reference.png"
-        reference = generated if (stage.params["enhance"] and generated.is_file()) else find_image(stage)
+        reference = find_image(stage)
     stage.log(f"detail reference: {stage.relative(reference)}")
     # The photo itself is the reference: use its cut-out instead of removing the background again.
     foreground = cutout_image(stage) if reference == find_image(stage) else None
@@ -259,23 +258,6 @@ def step_coarse_trellis(stage: Stage) -> None:
     if pixal3d:
         report["views"] = list(views)
     (stage.out_dir / "coarse.json").write_text(json.dumps(report, indent=2))
-
-
-def step_enhance(stage: Stage) -> None:
-    """Qwen-Image-2.1-Turbo: photo -> surface normal map used as the detail reference."""
-    started = time.monotonic()
-    sys.path.insert(0, str(VENDOR))
-    from infer import generate_reference_image, load_qwen_editor  # upstream helpers
-    from PIL import Image
-
-    image = find_image(stage)
-    stage.progress("enhance", 0.30, "Loading Qwen-Image")
-    editor = load_qwen_editor("cuda")
-    stage.progress("enhance", 0.34, "Generating normal map")
-    with Image.open(image) as original:
-        reference = generate_reference_image(editor, original, int(stage.params["seed"]), "cuda")
-    reference.save(stage.out_dir / "reference.png")
-    write_step_report(stage, "enhance", started)
 
 
 def tokens_that_fit(free_mib: float, resolution: int) -> int:
@@ -552,10 +534,13 @@ def step_refine_hi3d(stage: Stage) -> None:
     (stage.out_dir / "refine.json").write_text(json.dumps(report, indent=2))
 
 
-STEPS = {"coarse": step_coarse, "coarse_trellis": step_coarse_trellis, "enhance": step_enhance, "refine": step_refine, "refine_hi3d": step_refine_hi3d}
+STEPS = {"coarse": step_coarse, "coarse_trellis": step_coarse_trellis, "refine": step_refine, "refine_hi3d": step_refine_hi3d}
 
 
 # -- orchestration -------------------------------------------------------------
+
+
+FEWEST_FACES = 10000  # Direct3D-V3 refuses fewer
 
 
 def plan_steps(stage: Stage) -> list[str]:
@@ -566,8 +551,6 @@ def plan_steps(stage: Stage) -> list[str]:
     if want in ("all", "coarse") and not own_coarse:
         steps.append("coarse_trellis" if p["rough_model"] in ("trellis2", "pixal3d") else "coarse")
     if want in ("all", "refine"):
-        if p["enhance"] and not p.get("clay_image"):
-            steps.append("enhance")
         steps.append("refine_hi3d" if p["detail_model"] == "hi3d" else "refine")
     return steps
 
@@ -576,6 +559,9 @@ def orchestrate(stage: Stage) -> None:
     resolved = stage.out_dir / "params.resolved.json"
     resolved.write_text(json.dumps(stage.params, indent=2))
     steps = plan_steps(stage)
+    if 0 < int(stage.params["target_faces"]) < FEWEST_FACES:
+        raise SystemExit(f"geometry: Output triangles must be 0 (keep all) or at least {FEWEST_FACES}. For a light model, set Triangles under "
+                         "Mesh preparation, or make a low-poly mesh.")
     stage.log(f"steps: {', '.join(steps) or 'none'}")
 
     # Checked before anything runs, so a missing set-up is reported at once.
@@ -614,8 +600,6 @@ def orchestrate(stage: Stage) -> None:
     refined = "refine" in steps or "refine_hi3d" in steps
     if (stage.out_dir / "mesh.glb").is_file() and refined:
         outputs["mesh"] = stage.relative(stage.out_dir / "mesh.glb")
-    if (stage.out_dir / "reference.png").is_file() and "enhance" in steps:
-        outputs["reference"] = stage.relative(stage.out_dir / "reference.png")
     for step in ({"refine_hi3d": "refine", "coarse_trellis": "coarse"}.get(step, step) for step in steps):
         report = stage.out_dir / f"{step}.json"
         if report.is_file():

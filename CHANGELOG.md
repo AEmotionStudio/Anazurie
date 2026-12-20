@@ -2,6 +2,19 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-20: everyday use
+
+- **The page says when it lost Anazurie**, or when Anazurie was restarted and has a new link. The browser tab shows the step, "Waiting for you", "Done" or "Failed".
+- **Make model stays in sight** at the bottom of the window, with its errors, and is switched off while a model is missing.
+- **A new texture keeps the low-poly mesh and its UVs** when nothing they depend on changed ("Unchanged"). That saves about a minute and a half.
+- **A rerun that cannot work is refused at once**, for example a new texture after Free space deleted the full-detail mesh.
+- **A warning when the picture cuts the figure off.**
+- **Switching between models is faster.** The browser keeps them until they change.
+- **The first start looks at the computer first** (graphics card, memory), and counts the programs in the disk space.
+- **Clearer about UltraTex:** treat textures made with it as not for sale without a licence from Black Forest Labs. The README said more than the licence does.
+- Removed the Geometry setting "Official Qwen reference", which could never work. Output triangles below 10,000 are refused at the start.
+- A job that could not be started leaves no card behind, and a job whose record cannot be read is named at the start.
+
 ## 2026-12-20: easier to set up, and licences with every result
 
 - **No CUDA toolkit needed.** The two extensions that had to be compiled now come ready-made.

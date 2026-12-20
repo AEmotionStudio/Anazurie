@@ -4,7 +4,7 @@
   // `values` holds only what the user changed; everything else uses the stage's default.
   // `ownShape`: the user supplied a rough mesh, so no rough-shape model runs.
   // `prefix` keeps the ids apart when the page shows this form more than once.
-  let { stages, values = $bindable(), ownShape = false, prefix = "" }: { stages: Manifest[]; values: Params; ownShape?: boolean; prefix?: string } = $props();
+  let { stages, values = $bindable(), ownShape = false, prefix = "", cannot = $bindable("") }: { stages: Manifest[]; values: Params; ownShape?: boolean; prefix?: string; cannot?: string } = $props();
 
   const shown = (m: Manifest) => m.settings.filter((s) => s.type !== "path");
 
@@ -69,6 +69,11 @@
       return why ? [{ title: m.title, why }] : [];
     }),
   );
+
+  // The first stage that cannot run, for whoever shows the start button.
+  $effect(() => {
+    cannot = gaps[0]?.title ?? "";
+  });
 
   const changed = (stage: string) => Object.keys(values[stage] ?? {}).length;
 </script>

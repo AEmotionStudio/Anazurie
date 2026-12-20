@@ -64,7 +64,7 @@ key = "library"
 type = "string"
 default = ""
 label = "Ready clips"
-help = "Clips from the Mesh2Motion library (CC0, free for any use), by name, with semicolons between them: \"Walk_Relaxed; Jog; Sword_Attack\". Pick them with Clip library under the view. They are added to the clips written in words, and work for upright two-legged characters only."
+help = "Clips from the Mesh2Motion library (CC0, free for any use), by name, with semicolons between them: \"Walk_Relaxed; Jog; Sword_Attack\". Pick them with Clip library under the view. They are added to the clips written in words. A four-legged animal takes the ones named after the fox or the horse, such as \"fox/Walk; horse/Trot\"; a person the others."
 
 [[settings]]
 key = "seconds"
@@ -156,6 +156,10 @@ when = "creatures=unimate"
 [[requires]]
 model = "mesh2motion"
 when = "model=library"
+
+[[requires]]
+model = "mesh2motion"
+with = "library"
 
 [[requires]]
 name = "Nothing"

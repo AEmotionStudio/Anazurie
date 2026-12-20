@@ -44,9 +44,10 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from bakelib import Appender, keep_note, shape_of, take_over, write_glb  # noqa: E402
 from glblib import accessor, image_bytes, read_glb  # noqa: E402
-from riglib import BONES, Rig, draw, edges_of, humanoid, rotation, skinned, torn_edges  # noqa: E402
+from riglib import BONES, Rig, draw, edges_of, humanoid, rotation, shortest_turn, skinned, torn_edges, unit  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
+import beasts  # noqa: E402
 import creature  # noqa: E402
 import library  # noqa: E402
 
@@ -98,7 +99,9 @@ ARMS_OUT = np.radians([0.0, 10.0, 20.0, 30.0, 40.0, 50.0])  # tried in turn
 STANCES = (0.0, 0.25, 0.5, 0.75, 1.0)  # share of the modelled foot spread that is kept, tried in turn
 INSIDE = 0.05  # share of a hand and forearm, or of a lower leg, that may be inside the rest of the body
 INSIDE_WARN = 0.10  # of a hand, over the whole clip
-NOT_A_PERSON = "The ready clips are made for people, and this skeleton is not a person's, so they were left out."
+NOT_A_PERSON = "These ready clips are for animals, and this skeleton is a person's, so they were left out: {clips}."
+NOT_AN_ANIMAL = "These ready clips are made for people, and this skeleton is not a person's, so they were left out: {clips}."
+NO_FOUR_LEGS = "The ready clips for four-legged animals were left out, because {why}: {clips}."
 FLOOR_WARN = 0.05  # of the character's height: a clip in which something reaches further below the floor gets a warning
 ROOM_FRAMES, ROOM_POINTS = 8, 90  # what the search for room looks at: moments of the clip, and points on each limb
 TILE = 300
@@ -128,8 +131,10 @@ def clips_wanted(text: str) -> list[tuple[str, str]]:
         if not prompt.strip():
             name, prompt = " ".join(part.split()[:3]), part
         name = re.sub(r"[^A-Za-z0-9 _-]+", "", name).strip()[:32] or f"Clip {len(out) + 1}"
+        base, n = name, 1
         while name.lower() in seen:
-            name += " 2"
+            n += 1
+            name = f"{base} {n}"
         seen.add(name.lower())
         out.append((name, prompt.strip()))
     return out
@@ -147,33 +152,12 @@ def floor_warnings(clips: list[dict]) -> list[str]:
 # -- rotations -------------------------------------------------------------------
 
 
-def unit(v: np.ndarray) -> np.ndarray:
-    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
-
-
 def from_rot6d(x: np.ndarray) -> np.ndarray:
     """The model's six numbers for a rotation, as a matrix."""
     a, b = x[..., 0::2], x[..., 1::2]
     first = unit(a)
     second = unit(b - (first * b).sum(-1, keepdims=True) * first)
     return np.stack([first, second, np.cross(first, second)], axis=-1)
-
-
-def shortest_turn(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """The smallest rotation that takes direction ``a`` to direction ``b`` (any number of pairs at once)."""
-    a, b = unit(np.asarray(a, np.float64)), unit(np.asarray(b, np.float64))
-    v, c = np.cross(a, b), (a * b).sum(-1)
-    cross = np.zeros(v.shape[:-1] + (3, 3))
-    cross[..., 0, 1], cross[..., 0, 2], cross[..., 1, 0] = -v[..., 2], v[..., 1], v[..., 2]
-    cross[..., 1, 2], cross[..., 2, 0], cross[..., 2, 1] = -v[..., 0], -v[..., 1], v[..., 0]
-    out = np.eye(3) + cross + cross @ cross / np.maximum(1.0 + c, 1e-9)[..., None, None]
-    opposite = c < -1.0 + 1e-9  # straight back: half a turn about any axis square to ``a``
-    if np.any(opposite):
-        other = np.where(np.abs(a[..., :1]) < 0.8, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0])
-        axis = unit(np.cross(a, other))
-        half = 2.0 * axis[..., :, None] * axis[..., None, :] - np.eye(3)
-        out = np.where(opposite[..., None, None], half, out)
-    return out
 
 
 def frame_of(up: np.ndarray, side: np.ndarray) -> np.ndarray:
@@ -909,25 +893,36 @@ def main() -> None:
     person = convention in BONES and bool(humanoid(rig, convention)[0])
     wanted = clips_wanted(params["clips"])
     ready, doubts = library.wanted(params["library"]), []
-    if ready and not person:
-        stage.log(f"ready clips left out, because the skeleton is not a person's: {ready}")
-        doubts.append(NOT_A_PERSON)
-        ready = []
     if person and creature.meant(wanted) and stage.model_choice("creatures") != "skip":
         stage.log("the clips are written for a creature, so this upright skeleton is animated as one")
         person = False
     model = stage.model_choice("model" if person else "creatures")
-    if model == "skip":
+    if model == "skip" and not ready:
         stage.finish({}, {"skipped": True, "reason": "the skeleton is not an upright two-legged one with known bone names, and no "
                           "motion model for other bodies (UniMate) is set up or switched on", "bones": rig_metrics.get("bones")})
         return
-    if model == "library" and wanted:
+    if model in ("library", "skip") and wanted:
         stage.log(f"no motion model was chosen, so these clips are not made: {[name for name, _ in wanted]}")
         wanted = []
-    if not wanted and not ready:
-        stage.finish({}, {"skipped": True, "reason": "no clips asked for"})
-        return
     picked = library.picked(ready, {name.lower() for name, _ in wanted}) if ready else []
+    # Clips for people only on a person, and clips for animals only on a four-legged one.
+    kind = "person" if person else "four-legged"
+    other = [clip["name"] for clip in picked if clip["kind"] != kind]
+    if other:
+        stage.log(f"ready clips left out, because they are not for a {kind} skeleton: {other}")
+        doubts.append((NOT_A_PERSON if person else NOT_AN_ANIMAL).format(clips=", ".join(other)))
+        picked = [clip for clip in picked if clip["kind"] == kind]
+    target = None
+    if picked and not person:
+        try:
+            target = beasts.Target(rig)
+            stage.log(f"lines of the skeleton: { {name: [rig.names[k] for k in line] for name, line in target.lines.items()} }")
+        except ValueError as error:
+            doubts.append(NO_FOUR_LEGS.format(why=error, clips=", ".join(clip["name"] for clip in picked)))
+            picked = []
+    if not wanted and not picked:
+        stage.finish({}, {"skipped": True, "reason": "no clips that fit this skeleton" if ready else "no clips asked for", "warnings": doubts})
+        return
     if not wanted:
         installed = True
     elif model == "unimate":
@@ -952,7 +947,7 @@ def main() -> None:
 
     weights = rig.weights / np.maximum(rig.weights.sum(axis=1, keepdims=True), 1e-12)
     guide = None
-    if model == "unimate":
+    if model == "unimate" and wanted:
         known = dict(zip(BONES[convention], BONES["mixamo"])) if convention in BONES else {}
         try:
             guide = creature.Guide(rig, params["clips"], [known.get(name, name) for name in rig.names])
@@ -991,6 +986,21 @@ def main() -> None:
     stage.progress("fit", 0.82, "Fitting the motion to the skeleton")
     clips = []
     for (name, prompt), file in zip(wanted, files):
+        from_library = next((clip for clip in picked if clip["as"] == name), None)
+        if target and from_library:
+            made = dict(np.load(file))
+            if from_library["loop"] and params["loop"]:
+                made["world"], made["at"] = library.round_trip(made["world"], made["at"])
+            turn, at = target.moved(made)
+            clip = creature.settled(rig, weights, turn, at, from_library["loop"] and params["loop"], params["in_place"], target.tail,
+                                    target.root, False, from_library["name"].split("/")[-1])
+            fit = guide or target
+            rotations, place = tracks(target, clip["turn"], clip["at"])
+            clip["metrics"] = {"prompt": prompt, **clip["metrics"]}
+            stage.log(f"{name}: {clip['metrics']}")
+            clips.append({"name": name, "frames": clip["frames"], "tracks": rotations, "place": place,
+                          "metrics": clip["metrics"], "shapes": clip["shapes"]})
+            continue
         if guide:
             clip = creature.fitted(guide, weights, file, params["in_place"], prompt)
             fit = guide
@@ -1005,7 +1015,6 @@ def main() -> None:
         if check > 0.02:
             raise SystemExit(f"animate: the motion file does not follow the expected conventions (off by {check:.3f} m)")
         found = None
-        from_library = next((clip for clip in picked if clip["as"] == name), None)
         if from_library:
             # Its loops are made to repeat already; the other clips play once, as they were made.
             if from_library["loop"] and params["loop"]:
@@ -1051,7 +1060,7 @@ def main() -> None:
         "model": model,
         # For the licences that go with the result: the motion model only when it made some of the clips.
         "used_models": [model] * (model != "library" and len(clips) > len(picked)) + ["mesh2motion"] * bool(picked),
-        **({"skeleton": guide.kind} if guide else {
+        **({"skeleton": guide.kind if guide else "four-legged"} if guide or target else {
             "bones_without_a_part": [BONES[convention][j] for j in range(22) if fit.link[j] < 0],
             "sides_swapped": fit.sides_swapped,
             "scale": round(fit.scale, 4)}),

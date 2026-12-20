@@ -1,11 +1,12 @@
 """Ready-made clips from the Mesh2Motion library (CC0), turned into motion the stage fits like that of a motion model.
 
+The library's animals have skeletons of their own, kept whole; beasts.py carries their motion onto the model.
 The library's people share one skeleton whose 22 main bones carry Unreal's names, in the stage's own order. Each clip
 is a GLB of that skeleton, its data packed with EXT_meshopt_compression. scripts/setup-library.sh unpacks each one
 once, with this file, into the same .npz the Kimodo script writes (see kimodo_motion.py): world, at, rest, sole, at
 30 frames a second. The stage itself reads only those, and needs no unpacking.
 
-    library.py <folder with the GLB clips> <folder for the .npz files>   (needs the meshoptimizer package)"""
+    library.py <folder with the GLB clips> <folder for the .npz files> [--animal]   (needs the meshoptimizer package)"""
 
 from __future__ import annotations
 
@@ -26,14 +27,29 @@ FPS = 30
 JOINTS = BONES["ue5"]
 
 
+ANIMALS = {"fox": "four-legged", "horse": "four-legged"}  # Mesh2Motion's skeletons that run.py can fit, and to what
+# Clips of these skeletons that repeat, though the library does not mark them so.
+REPEATING = re.compile(r"^(walk|trot|run|gallop|idle|sneak|swim)$", re.IGNORECASE)
+
+
 def catalogue(folder: Path = FOLDER) -> list[dict]:
-    """The clips for people: name, file, tags, whether it loops and whether it travels, and seconds."""
+    """The clips: name (an animal's begins with its skeleton, as in "fox/Walk"), kind ("person" or "four-legged"), file,
+    tags, whether it loops and whether it travels, and seconds."""
     path = folder / "manifest.json"
     if not path.is_file():
         return []
-    people = json.loads(path.read_text())["rigs"]["human"]["animations"]
-    return [{"name": a["name"], "file": a["file"].removeprefix("human/animations/"), "tags": [t for t in a["tags"] if t != "quaternius"], "loop": a["loop"],
-             "travels": a["root_motion"], "seconds": a["duration"]} for a in people if a["name"] != "Rest Pose"]
+    rigs = json.loads(path.read_text())["rigs"]
+    out = []
+    for skeleton in ("human", *ANIMALS):
+        for a in rigs.get(skeleton, {}).get("animations", []):
+            if a["name"].lower().replace("_", " ") == "rest pose" or (skeleton != "human" and not (folder / "clips" / skeleton).is_dir()):
+                continue
+            animal = skeleton != "human"
+            out.append({"name": f"{skeleton}/{a['name']}" if animal else a["name"], "kind": ANIMALS.get(skeleton, "person"),
+                        "file": a["file"].removeprefix("human/animations/").replace("/animations/", "/"),
+                        "tags": [t for t in a["tags"] if t != "quaternius"], "loop": a["loop"] or bool(animal and REPEATING.match(a["name"])),
+                        "travels": a["root_motion"], "seconds": a["duration"]})
+    return out
 
 
 def wanted(text: str) -> list[str]:
@@ -53,9 +69,11 @@ def picked(names: list[str], taken: set[str], folder: Path = FOLDER) -> list[dic
     out, taken = [], set(taken)
     for name in dict.fromkeys(name.lower() for name in names):
         clip = dict(by_name[name.lower()])
-        shown = re.sub(r"[^A-Za-z0-9 _-]+", "", clip["name"]).strip()[:32] or "Clip"
+        shown = re.sub(r"[^A-Za-z0-9 _-]+", "", clip["name"].split("/")[-1]).strip()[:32] or "Clip"
+        base, n = shown, 1
         while shown.lower() in taken:
-            shown += " 2"
+            n += 1
+            shown = f"{base} {n}"
         taken.add(shown.lower())
         out.append({**clip, "as": shown, "path": folder / "clips" / Path(clip["file"]).with_suffix(".npz")})
     return out
@@ -82,8 +100,9 @@ def round_trip(turns: np.ndarray, root: np.ndarray) -> tuple[np.ndarray, np.ndar
     step = float(np.median(np.abs(np.diff(turns, axis=0)).max(axis=(1, 2, 3))))
     if np.abs(turns[-1] - turns[0]).max() < 0.5 * step:
         return turns, root
-    after = root[-1] + (root[-1] - root[-2])
-    return np.concatenate([turns, turns[:1]]), np.concatenate([root, [[after[0], root[0, 1], after[2]]]])
+    # ``root``: the hips' place [frames, 3], or every joint's [frames, joints, 3]. One more step forward, at the first height.
+    ahead = (root[-1] + (root[-1] - root[-2]) - root[0]) * [1.0, 0.0, 1.0]
+    return np.concatenate([turns, turns[:1]]), np.concatenate([root, (root[0] + ahead)[None]])
 
 
 def unpacked(path: Path) -> tuple[dict, bytes]:
@@ -163,12 +182,20 @@ def matrices(translation: np.ndarray, rotation: np.ndarray, scale: np.ndarray) -
     return m
 
 
-def motion(path: Path) -> dict[str, np.ndarray]:
-    """One library clip as the stage's motion: world turns away from the rest pose, joint places, rest and floor."""
+def motion(path: Path, animal: bool = False) -> dict[str, np.ndarray]:
+    """One library clip as the stage's motion: world turns away from the rest pose, joint places, rest and floor.
+    For a person the 22 joints the stage works with; for an animal every bone from the hips down, with their names and
+    the bone above each (`names`, `parents`), and the floor at height 0 under the rest pose too."""
     doc, blob = unpacked(path)
     nodes = doc["nodes"]
     named = {node.get("name"): i for i, node in enumerate(nodes)}
-    missing = [name for name in JOINTS if name not in named]
+    joints = JOINTS
+    if animal and "hips" in named:
+        joints, below = [], [named["hips"]]
+        for i in below:  # parents first
+            joints.append(nodes[i]["name"])
+            below.extend(nodes[i].get("children", []))
+    missing = [name for name in joints if name not in named]
     if missing or not doc.get("animations"):
         raise SystemExit(f"animate: the library clip {path.name} is not for the person skeleton ({', '.join(missing) or 'no motion'})")
     animation = doc["animations"][0]
@@ -206,19 +233,27 @@ def motion(path: Path) -> dict[str, np.ndarray]:
         r = m[..., :3, :3]
         return r / np.linalg.norm(r, axis=-2, keepdims=True)
 
-    picks = [named[name] for name in JOINTS]
+    picks = [named[name] for name in joints]
     rest = np.array([at_rest(i)[:3, 3] for i in picks])
     turns = np.stack([turn(placed(i)) @ turn(at_rest(i)).T for i in picks], axis=1)
     at = np.stack([placed(i)[:, :3, 3] for i in picks], axis=1)
     floor = float(min(at_rest(i)[1, 3] for i in range(len(nodes)) if re.search(r"ball|toe", nodes[i].get("name", ""), re.IGNORECASE)))
+    if animal:
+        place = {i: k for k, i in enumerate(picks)}
+        floor = float(rest[:, 1].min())
+        return {"world": turns, "at": at - [0.0, floor, 0.0], "rest": rest - [0.0, floor, 0.0], "names": np.array(joints),
+                "parents": np.array([place.get(parent.get(i), -1) for i in picks])}
     # The motion is written for a body facing +Z with the floor at height 0; the rest pose has the pelvis at the origin.
     return {"world": turns, "at": at - [0.0, floor, 0.0], "rest": rest - rest[0], "sole": floor - rest[0, 1]}
 
 
 if __name__ == "__main__":
     source, target = Path(sys.argv[1]), Path(sys.argv[2])
+    animal = "--animal" in sys.argv
     target.mkdir(parents=True, exist_ok=True)
     for glb in sorted(source.glob("*.glb")):
-        if glb.stem != "rest-pose":
-            np.savez_compressed(target / f"{glb.stem}.npz", **{key: np.asarray(value, np.float32) for key, value in motion(glb).items()})
+        if glb.stem.replace("_", "-").lower() != "rest-pose":
+            made = motion(glb, animal)
+            np.savez_compressed(target / f"{glb.stem}.npz", **{key: value if value.dtype.kind in "iU" else np.asarray(value, np.float32)
+                                                                 for key, value in ((k, np.asarray(v)) for k, v in made.items())})
     print(f"{len(list(target.glob('*.npz')))} clips unpacked")

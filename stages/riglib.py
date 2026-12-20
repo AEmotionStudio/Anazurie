@@ -155,6 +155,27 @@ def edges_of(faces: np.ndarray) -> np.ndarray:
     return np.unique(pairs[pairs[:, 0] != pairs[:, 1]], axis=0)
 
 
+def unit(v: np.ndarray) -> np.ndarray:
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+
+
+def shortest_turn(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """The smallest rotation that takes direction ``a`` to direction ``b`` (any number of pairs at once)."""
+    a, b = unit(np.asarray(a, np.float64)), unit(np.asarray(b, np.float64))
+    v, c = np.cross(a, b), (a * b).sum(-1)
+    cross = np.zeros(v.shape[:-1] + (3, 3))
+    cross[..., 0, 1], cross[..., 0, 2], cross[..., 1, 0] = -v[..., 2], v[..., 1], v[..., 2]
+    cross[..., 1, 2], cross[..., 2, 0], cross[..., 2, 1] = -v[..., 0], -v[..., 1], v[..., 0]
+    out = np.eye(3) + cross + cross @ cross / np.maximum(1.0 + c, 1e-9)[..., None, None]
+    opposite = c < -1.0 + 1e-9  # straight back: half a turn about any axis square to ``a``
+    if np.any(opposite):
+        other = np.where(np.abs(a[..., :1]) < 0.8, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0])
+        axis = unit(np.cross(a, other))
+        half = 2.0 * axis[..., :, None] * axis[..., None, :] - np.eye(3)
+        out = np.where(opposite[..., None, None], half, out)
+    return out
+
+
 def rotation(axis: np.ndarray, angle: float) -> np.ndarray:
     x, y, z = axis / max(np.linalg.norm(axis), 1e-12)
     c, s = np.cos(angle), np.sin(angle)

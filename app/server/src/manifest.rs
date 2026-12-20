@@ -86,6 +86,9 @@ pub struct Requirement {
     /// Not needed when this setting (a file of the user's own) is filled in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unless: Option<String>,
+    /// Needed only when this setting (text, such as a list of ready-made clips) is filled in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub with: Option<String>,
 }
 
 impl Requirement {
@@ -101,8 +104,9 @@ impl Requirement {
     /// True when a run of stage `m` with these settings (defaults for the rest) needs this.
     pub fn applies(&self, m: &Manifest, params: &Map<String, Value>) -> bool {
         let value = |key: &str| params.get(key).or_else(|| m.setting(key).and_then(|s| s.default.as_ref()));
-        let filled = self.unless.as_deref().and_then(value).and_then(Value::as_str).is_some_and(|v| !v.is_empty());
-        !filled
+        let filled = |key: Option<&str>| key.and_then(value).and_then(Value::as_str).is_some_and(|v| !v.trim().is_empty());
+        !filled(self.unless.as_deref())
+            && (self.with.is_none() || filled(self.with.as_deref()))
             && self.conditions().all(|(key, wanted)| {
                 value(key).is_some_and(|v| match v {
                     Value::String(text) => text == wanted,
@@ -277,6 +281,9 @@ impl Manifest {
             }
             if r.unless.as_deref().is_some_and(|key| !known(key)) {
                 return Err(format!("requires {what:?}: unless must name a known setting"));
+            }
+            if r.with.as_deref().is_some_and(|key| !known(key)) {
+                return Err(format!("requires {what:?}: with must name a known setting"));
             }
         }
         m.dir = dir.to_path_buf();
@@ -618,6 +625,9 @@ type = "bool"
         let applies = |v: Value| two.requires[0].applies(&two, v.as_object().unwrap());
         assert!(applies(json!({"resolution": 1024})) && !applies(json!({})) && !applies(json!({"resolution": 1024, "faces": 5000})));
         assert!(!applies(json!({"resolution": 1024, "mesh": "input/a.glb"})));
+        let three = Manifest::parse(&format!("{SAMPLE}[[requires]]\nname = \"A\"\nwith = \"mesh\"\n"), Path::new("/x/stages/demo")).unwrap();
+        let applies = |v: Value| three.requires[0].applies(&three, v.as_object().unwrap());
+        assert!(applies(json!({"mesh": "input/a.glb"})) && !applies(json!({"mesh": " "})) && !applies(json!({})));
         let bad = format!("{SAMPLE}[[requires]]\nname = \"A\"\nwhen = \"nope=1\"\n");
         assert!(Manifest::parse(&bad, Path::new("/x/stages/demo")).is_err());
         let _ = std::fs::remove_dir_all(&dir);

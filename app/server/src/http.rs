@@ -233,23 +233,35 @@ fn library_dir(root: &FsPath) -> PathBuf {
     root.join("stages").join("animate").join("vendor").join("mesh2motion")
 }
 
-/// The ready-made clips for people, as the page lists them; none when the library is not set up.
+/// Mesh2Motion's skeletons whose clips the animate stage fits, and to what kind of body (as in stages/animate/library.py).
+const LIBRARY_RIGS: [(&str, &str); 3] = [("human", "person"), ("fox", "four-legged"), ("horse", "four-legged")];
+/// An animal's clips that repeat, though the library does not mark them so.
+const REPEATING: [&str; 7] = ["walk", "trot", "run", "gallop", "idle", "sneak", "swim"];
+
+/// The ready-made clips, as the page lists them: an animal's name begins with its skeleton ("fox/Walk"), and only the
+/// skeletons that were set up are listed; none when the library is not set up.
 async fn library(State(app): Shared) -> Json<Value> {
-    let path = library_dir(&app.hub.root).join("manifest.json");
-    let read = tokio::fs::read(&path).await.ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-    let clips: Vec<Value> = read
-        .as_ref()
-        .and_then(|m| m.pointer("/rigs/human/animations"))
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|a| a["name"] != "Rest Pose")
-        .map(|a| {
+    let dir = library_dir(&app.hub.root);
+    let read = tokio::fs::read(dir.join("manifest.json")).await.ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    let mut clips = Vec::new();
+    for (rig, kind) in LIBRARY_RIGS {
+        let animal = rig != "human";
+        if animal && !dir.join("clips").join(rig).is_dir() {
+            continue;
+        }
+        let animations = read.as_ref().and_then(|m| m.pointer(&format!("/rigs/{rig}/animations"))).and_then(Value::as_array);
+        for a in animations.into_iter().flatten() {
+            let name = a["name"].as_str().unwrap_or("");
+            if name.to_lowercase().replace('_', " ") == "rest pose" {
+                continue;
+            }
             let stem = a["file"].as_str().and_then(|f| f.rsplit('/').next()).unwrap_or("").trim_end_matches(".glb");
             let tags: Vec<&Value> = a["tags"].as_array().into_iter().flatten().filter(|t| *t != "quaternius").collect();
-            json!({ "name": a["name"], "video": format!("{stem}.mp4"), "tags": tags, "loop": a["loop"], "seconds": a["duration"] })
-        })
-        .collect();
+            let looped = a["loop"].as_bool().unwrap_or(false) || (animal && REPEATING.contains(&name.to_lowercase().as_str()));
+            let (name, video) = if animal { (format!("{rig}/{name}"), format!("{rig}/{stem}.mp4")) } else { (name.to_string(), format!("{stem}.mp4")) };
+            clips.push(json!({ "name": name, "kind": kind, "video": video, "tags": tags, "loop": looped, "seconds": a["duration"] }));
+        }
+    }
     Json(json!({ "clips": clips }))
 }
 

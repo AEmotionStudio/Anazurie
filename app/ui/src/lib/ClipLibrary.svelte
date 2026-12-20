@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { getLibrary, libraryVideo, type LibraryClip } from "./api";
+  import { fileUrl, getLibrary, libraryVideo, type LibraryClip } from "./api";
 
   // `chosen`: the clips the job has now. `wordsToo`: whether the clips written in words are made as well.
-  // `onapply` runs the Animate step again with the clips ticked here.
-  let { chosen, wordsToo, busy = false, onapply }: { chosen: string[]; wordsToo: boolean; busy?: boolean; onapply: (names: string[], wordsToo: boolean) => void } = $props();
+  // `onapply` runs the Animate step again with the clips ticked here. `job`: the job, whose skeleton says which clips fit.
+  let { job, chosen, wordsToo, busy = false, onapply }: { job: string; chosen: string[]; wordsToo: boolean; busy?: boolean; onapply: (names: string[], wordsToo: boolean) => void } = $props();
 
   let clips = $state<LibraryClip[] | null>(null);
   let search = $state("");
@@ -12,6 +12,7 @@
   let shown = $state<LibraryClip | null>(null);
   let ticked = $state<string[]>([]);
   let words = $state(true);
+  let body = $state<LibraryClip["kind"]>("person");
   $effect(() => {
     ticked = [...chosen];
     words = wordsToo;
@@ -20,11 +21,21 @@
   onMount(() => {
     getLibrary().then((r) => (clips = r.clips), () => (clips = []));
   });
+  // A skeleton the Rig step found not to be a person's takes the animals' clips; the Animate step leaves out the others.
+  $effect(() => {
+    const id = job;
+    fetch(fileUrl(id, "rig/result.json"))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => {
+        if (id === job) body = r?.metrics?.humanoid === false ? "four-legged" : "person";
+      })
+      .catch(() => {});
+  });
 
-  const tags = $derived([...new Set((clips ?? []).flatMap((c) => c.tags))].sort());
+  const tags = $derived([...new Set((clips ?? []).filter((c) => c.kind === body).flatMap((c) => c.tags))].sort());
   const plain = (s: string) => s.toLowerCase().replace(/[_-]+/g, " ");
   const found = $derived(
-    (clips ?? []).filter((c) => (!tag || c.tags.includes(tag)) && plain(`${c.name} ${c.tags.join(" ")}`).includes(plain(search.trim()))),
+    (clips ?? []).filter((c) => c.kind === body && (!tag || c.tags.includes(tag)) && plain(`${c.name} ${c.tags.join(" ")}`).includes(plain(search.trim()))),
   );
   const changed = $derived(JSON.stringify([...ticked].sort()) !== JSON.stringify([...chosen].sort()) || words !== wordsToo);
 
@@ -38,11 +49,15 @@
   {#if clips === null}
     <p class="note">Loading…</p>
   {:else if !clips.length}
-    <p class="note">The clip library is not set up. Run <code>scripts/studio.sh models</code> and choose the Mesh2Motion clips: 250 ready-made clips for people, 45 MB, free for any use.</p>
+    <p class="note">The clip library is not set up. Run <code>scripts/studio.sh models</code> and choose the Mesh2Motion clips: 280 ready-made clips for people and four-legged animals, about 45 MB, free for any use.</p>
   {:else}
-    <p class="note">Ready-made clips from Mesh2Motion (CC0, free for any use), for upright two-legged characters. The video shows a clip on Mesh2Motion's own figure; tick the ones you want, then Apply to fit them to yours, in a few seconds each.</p>
+    <p class="note">Ready-made clips from Mesh2Motion (CC0, free for any use), for upright two-legged characters and, from a fox and a horse, for four-legged animals. The video shows a clip on Mesh2Motion's own figure; tick the ones you want, then Apply to fit them to yours, in a few seconds each.</p>
     <div class="bar">
       <input type="search" placeholder="Search: walk, sword, dance…" bind:value={search} aria-label="Search the clips" />
+      <select bind:value={body} aria-label="For which body" onchange={() => (tag = "")}>
+        <option value="person">For people</option>
+        <option value="four-legged">For four-legged animals</option>
+      </select>
       <select bind:value={tag} aria-label="Kind of clip">
         <option value="">All kinds</option>
         {#each tags as t}<option value={t}>{t.replace(/-/g, " ")}</option>{/each}
@@ -56,7 +71,7 @@
           <li class:on={shown === clip}>
             <label>
               <input type="checkbox" checked={ticked.includes(clip.name)} onchange={() => toggle(clip.name)} />
-              <button type="button" class="name" onclick={() => (shown = clip)} onmouseenter={() => (shown = clip)}>{clip.name.replace(/_/g, " ")}</button>
+              <button type="button" class="name" onclick={() => (shown = clip)} onmouseenter={() => (shown = clip)}>{clip.name.replace(/_/g, " ").replace("/", ": ")}</button>
             </label>
             <span class="facts">{clip.seconds.toFixed(1)} s{clip.loop ? " · loops" : ""}</span>
           </li>
@@ -68,7 +83,7 @@
         {#if shown}
           <!-- svelte-ignore a11y_media_has_caption -->
           <video src={libraryVideo(shown.video)} autoplay loop muted playsinline></video>
-          <span>{shown.name.replace(/_/g, " ")}{shown.tags.length ? ` · ${shown.tags.join(", ")}` : ""}</span>
+          <span>{shown.name.replace(/_/g, " ").replace("/", ": ")}{shown.tags.length ? ` · ${shown.tags.join(", ")}` : ""}</span>
         {:else}
           <p class="note">Point at a clip to see it.</p>
         {/if}

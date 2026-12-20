@@ -421,29 +421,36 @@ def hold_up(rig: Rig, weights: np.ndarray, turn: np.ndarray, at: np.ndarray, tai
 
 def fitted(guide: Guide, weights: np.ndarray, file: Path, in_place: bool, prompt: str = "") -> dict:
     """One clip on the rig: each bone's turn and place, the shape of every frame, and what was measured."""
-    rig = guide.rig
     made = np.load(file)
-    looped = bool(made["loops"])
     turn, at = guide.on_rig(made["turn"], made["at"])
+    tail = [k for k, i in guide.turned_by.items() if guide.labels[i].endswith("Tail")]
+    clip = settled(guide.rig, weights, turn, at, bool(made["loops"]), in_place, tail, guide.root, guide.limbless, prompt)
+    clip["metrics"] = {"comes_back": round(float(made["back"]), 3), **clip["metrics"]}
+    return clip
+
+
+def settled(rig: Rig, weights: np.ndarray, turn: np.ndarray, at: np.ndarray, looped: bool, in_place: bool, tail: list[int], root: int,
+            limbless: bool, prompt: str) -> dict:
+    """A clip on the rig put on the ground: kept on the spot if asked, lowered onto the floor, its tail held up. Returns
+    each bone's turn and place, the shape of every frame, and what was measured."""
     travel = (at[-1] - at[0]).mean(axis=0) * [1.0, 0.0, 1.0] if looped else np.zeros(3)
     if looped and in_place:
         at = at - (np.linspace(0.0, 1.0, len(at))[:, None] * travel)[:, None]
-    tail = [k for k, i in guide.turned_by.items() if guide.labels[i].endswith("Tail")]
-    if not guide.limbless:
+    if not limbless:
         at = at - let_down(rig, weights, turn, at, tail, prompt, looped)[:, None, None] * [0.0, 1.0, 0.0]
-    if tail and not guide.limbless:
-        hold_up(rig, weights, turn, at, tail, guide.root, looped)
+    if tail and not limbless:
+        hold_up(rig, weights, turn, at, tail, root, looped)
     shapes = [skinned(rig, weights, turn[t], at[t]) for t in range(len(turn))]
 
     ground, height = float(rig.positions[:, 1].min()), float(np.ptp(rig.positions, axis=0).max())
     lowest = min(float(shape[:, 1].min()) for shape in shapes) - ground
-    if lowest < 0 or guide.limbless:  # the model only knows the joints, not how thick the body around them is
+    if lowest < 0 or limbless:  # the model only knows the joints, not how thick the body around them is
         at, shapes = at - [0.0, lowest, 0.0], [shape - [0.0, lowest, 0.0] for shape in shapes]
     edges = edges_of(rig.faces)
     lengths = np.maximum(np.linalg.norm(rig.positions[edges[:, 0]] - rig.positions[edges[:, 1]], axis=1), 1e-12)
     torn = max(float(lengths[torn_edges(rig.positions, shape, edges, lengths)].sum() / lengths.sum()) for shape in shapes[::2])
     metrics = {
-        "looped": looped, "comes_back": round(float(made["back"]), 3), "frames": len(turn), "seconds": round((len(turn) - 1) / FPS, 2),
+        "looped": looped, "frames": len(turn), "seconds": round((len(turn) - 1) / FPS, 2),
         "travel": [round(float(v), 4) for v in travel] if looped else None,
         "raised_by": round(max(-lowest, 0.0) / height, 4), "torn_edges_worst_frame": round(torn, 4),
         "moves": round(float(max(np.linalg.norm(shape - shapes[0], axis=1).max() for shape in shapes)) / height, 3),

@@ -643,8 +643,8 @@
         {#each downloads as d (d.key)}<a href={d.url}>{d.label}</a>{/each}
       </p>
     {/if}
-    {#if canAnimate}
-      <ClipLibrary chosen={readyClips} wordsToo={selected?.params.animate?.model !== "library"} onapply={animateWith} />
+    {#if canAnimate && selected}
+      <ClipLibrary job={selected.id} chosen={readyClips} wordsToo={selected?.params.animate?.model !== "library"} onapply={animateWith} />
     {/if}
     {#if canExport}
       <p class="downloads export">

@@ -2,6 +2,12 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-20: ready clips for four-legged animals
+
+- **33 ready-made clips for four-legged animals**, from Mesh2Motion's fox and horse: walk, trot, run, sit, sleep, bark, howl, rear up, eat and more. The **Clip library** shows them for a job whose skeleton is not a person's. They are fitted to the model's own legs, back, neck and tail, whatever the bones are called.
+- The licence of the Mesh2Motion clips is now asked for whenever ready clips are chosen, not only when they are used alone.
+- Run `scripts/studio.sh models` again to fetch the animals' clips (2 MB more).
+
 ## 2026-12-20: a library of ready clips
 
 - **250 ready-made clips for people**, from Mesh2Motion: walks, runs, sword and bow attacks, dances, work, climbing, swimming. They are free for any use (CC0). Open **Clip library** under the view, search, watch a clip, tick the ones you want and press **Apply**: they are fitted to your character in a few seconds each and appear in **Animated** and in every export.

@@ -50,3 +50,24 @@ def test_small_loose_bits_are_dropped():
     crumb.apply_translation([3, 0, 0])
     kept, removed = bridge.drop_small_parts(trimesh.util.concatenate([body, crumb]), 0.005)
     assert removed == 1 and len(kept.faces) == len(body.faces)
+
+
+def test_an_island_cut_for_its_length_keeps_its_sharpness():
+    """A piece cut off a long island used to be laid out again without a limit, which could squeeze half of it away."""
+    unwrap = load("unwrap")
+    t = np.linspace(0, 4 * np.pi, 60)
+    path = np.stack([np.cos(t), 0.15 * t, np.sin(t)], axis=1)
+    around = np.linspace(0, 2 * np.pi, 8, endpoint=False)
+    outward = path * [1, 0, 1]
+    rings = path[:, None] + 0.12 * (np.cos(around)[None, :, None] * outward[:, None] + np.sin(around)[None, :, None] * np.array([0, 1.0, 0]))
+    a = (np.arange(59)[:, None] * 8 + np.arange(8)).reshape(-1)
+    b = (np.arange(59)[:, None] * 8 + (np.arange(8) + 1) % 8).reshape(-1)
+    surface = unwrap.Surface(rings.reshape(-1, 3), np.concatenate([np.stack([a, b, a + 8], 1), np.stack([b, b + 8, a + 8], 1)]))
+    islands = unwrap.Islands(surface, unwrap.starting_patches(surface, 40.0), 1.5)
+    islands.join_all()
+    layouts, how = islands.finish()
+    assert how["too_long"] >= 1
+    for vertex, faces, uv in layouts:
+        flat, area = unwrap.reference_triangles(surface.v[vertex], faces)
+        stats = unwrap.measure(flat, area, uv, faces)[1]
+        assert stats["folded"] == 0 and stats["squeezed"] <= unwrap.SQUEEZED_ISLAND

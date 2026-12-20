@@ -70,7 +70,7 @@ person = false
 [dragon]
 prompt = "a small four-legged dragon with spread wings and a long tail"
 animal = "Walk: it walks forward; Fly: it flaps its wings"
-person = false
+person = true  # it is drawn sitting up, with arms as well as wings; its clips are still those of a creature
 
 [snake]
 prompt = "a green snake raised up with a wide hood"

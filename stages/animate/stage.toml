@@ -46,7 +46,7 @@ default = "auto"
 choices = ["auto", "unimate", "skip"]
 label = "Creatures"
 help = """
-For everything that is not an upright, two-legged character: birds, snakes, four-legged animals.
+For everything that is not an upright, two-legged character: birds, snakes, four-legged animals. Also for an upright one, such as a dragon, when every clip begins with \"it\".
 auto: UniMate if you have set it up, otherwise no animation.
 unimate: UniMate. Not for commercial use.
 skip: no animation for creatures."""
@@ -56,7 +56,7 @@ key = "clips"
 type = "string"
 default = "Idle: A person stands still, relaxed, shifting their weight a little; Walk: A person walks forward at a steady pace; Run: A person runs forward"
 label = "Clips"
-help = "Write each clip as Name: what the person does, with semicolons between clips. Describe plain body movement in English, and say \"a person\" rather than naming your character: the motion model only knows people. For a creature, start with \"it\" and describe one simple movement: \"Fly: it flies in place, flapping its wings; Slither: it slithers in place\"."
+help = "Write each clip as Name: what the person does, with semicolons between clips. Describe plain body movement in English, and say \"a person\" rather than naming your character: the motion model only knows people. For a creature, also one that stands upright, start every clip with \"it\" and describe one simple movement: \"Fly: it flies in place, flapping its wings; Slither: it slithers in place\"."
 
 [[settings]]
 key = "seconds"

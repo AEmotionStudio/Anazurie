@@ -47,6 +47,9 @@ PACK_RESOLUTION = 1024  # the size the gap between islands is counted in
 ARAP_STEPS = 20
 FOIL_SECONDS = 300.0  # it usually needs less than one
 FOIL_MAX_PADDING = 16  # the widest gap foil can keep
+SQUEEZED = 0.5  # a place with less than this much of the usual sharpness counts as squeezed
+SQUEEZED_ISLAND = 0.02  # an island with more of its area squeezed is cut up and laid out again...
+SQUEEZED_SPECK = 1e-4  # ...unless what is squeezed is less than this share of the whole surface
 TIME_LIMIT = 300.0  # seconds spent joining islands before settling for what there is
 
 
@@ -297,7 +300,8 @@ def measure(flat: np.ndarray, area: np.ndarray, uv: np.ndarray, faces: np.ndarra
     cumulative = np.cumsum(area[order]) / max(float(area.sum()), 1e-30)
     p95 = float(stretch[order][min(len(order) - 1, int(np.searchsorted(cumulative, 0.95)))])
     mean = float(np.sum(np.minimum(stretch, 100.0) * area) / max(float(area.sum()), 1e-30))
-    return scale, {"folded": int(folded.sum()), "mean": mean, "p95": p95}
+    squeezed = float(area[np.sqrt(np.maximum(big * small, 0.0)) < SQUEEZED * scale].sum()) / max(float(area.sum()), 1e-30)
+    return scale, {"folded": int(folded.sum()), "mean": mean, "p95": p95, "squeezed": squeezed}
 
 
 def flatten(p: np.ndarray, faces: np.ndarray, limit: float | None) -> np.ndarray | None:
@@ -503,30 +507,43 @@ class Islands:
         self.seam |= (side[s.f0] > 0) & (side[s.f1] > 0) & (side[s.f0] != side[s.f1])
         return True
 
-    def pieces(self, face_ids: np.ndarray) -> list[tuple[np.ndarray, bool]]:
-        """The islands `face_ids` now falls into, as `finish` queues them."""
+    def pieces(self, face_ids: np.ndarray, corners: np.ndarray | None) -> list[tuple[np.ndarray, np.ndarray | None]]:
+        """The islands `face_ids` now falls into, as `finish` queues them. ``corners``: the layout they had together."""
         label = self.s.labels(self.seam)[face_ids]
-        return [(face_ids[label == i], False) for i in np.unique(label)]
+        return [(face_ids[label == i], None if corners is None else corners[label == i]) for i in np.unique(label)]
 
     def finish(self) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray]], dict]:
         """A layout for every island: (original vertex per UV vertex, faces, UVs), faces in mesh order per island."""
         s = self.s
         label = s.labels(self.seam)
         out, face_order = [], []
-        how = {"projected": 0, "halved": 0, "too_long": 0}
+        how = {"projected": 0, "halved": 0, "too_long": 0, "squeezed_cut": 0}
         longest = np.sqrt(float(s.area.sum()))  # the packed square is a little wider than this, in the mesh's own unit
-        pending = [(np.nonzero(label == i)[0], True) for i in range(int(label.max()) + 1)]
+        total = float(s.area.sum())
+        pending = []  # the faces of an island, and the layout it has already, by corner: the one joining accepted, or its part of a cut one
+        for i in range(int(label.max()) + 1):
+            face_ids = np.nonzero(label == i)[0]
+            vertex, faces = s.cut(face_ids, ~self.seam)
+            accepted = self.layouts.get((int(face_ids.min()), len(face_ids)))
+            pending.append((face_ids, accepted[faces] if accepted is not None and len(accepted) == len(vertex) else None))
         while pending:
-            face_ids, whole = pending.pop()  # whole: an island as joining left it, not a piece cut from one below
+            face_ids, corners = pending.pop()
             vertex, faces = s.cut(face_ids, ~self.seam)
             p = s.v[vertex]
+            flat, area = reference_triangles(p, faces)
+
+            def poor(uv: np.ndarray) -> tuple[bool, float]:
+                stats = measure(flat, area, uv, faces)[1]
+                return stats["squeezed"] > SQUEEZED_ISLAND and stats["squeezed"] * float(area.sum()) > SQUEEZED_SPECK * total, stats["p95"]
+
             uv = flatten(p, faces, None)
-            kept = self.layouts.get((int(face_ids.min()), len(face_ids))) if whole else None
-            if kept is not None and len(kept) == len(vertex):
-                # The layout this island was accepted with is within the limit. Relaxing it fully is usually
-                # better still, but can come out worse or not at all; then the accepted one stands.
-                flat, area = reference_triangles(p, faces)
-                if uv is None or measure(flat, area, uv, faces)[1]["p95"] > measure(flat, area, kept, faces)[1]["p95"]:
+            if corners is not None:
+                # Relaxing the layout it has fully is usually better still, but can come out worse or not at all; then
+                # the one it has stands.
+                kept = np.zeros((len(vertex), 2))
+                kept[faces] = corners
+                kept /= measure(flat, area, kept, faces)[0]
+                if uv is None or poor(uv) > poor(kept):
                     uv = kept
             if uv is None:
                 normal = (s.normal[face_ids] * s.area[face_ids, None]).sum(axis=0)
@@ -540,20 +557,21 @@ class Islands:
                     along = long_way[faces].mean(axis=1)
                     if self.split(face_ids, along > (long_way.min() + long_way.max()) / 2.0):
                         how["too_long"] += 1
-                        pending.extend(self.pieces(face_ids))
+                        pending.extend(self.pieces(face_ids, uv[faces]))
                         continue
-            if uv is None and len(face_ids) > 1:
+            squeezed = uv is not None and poor(uv)[0]
+            if (uv is None or squeezed) and len(face_ids) > 1:
                 # Cut the island in two across its longest direction and lay out each half; a single face always works.
                 centre = s.v[s.f[face_ids]].mean(axis=1)
                 centre -= centre.mean(axis=0)
                 along = centre @ np.linalg.svd(centre, full_matrices=False)[2][0]
                 if not self.split(face_ids, along > np.median(along)):
                     self.split(face_ids, np.arange(len(face_ids)) >= len(face_ids) // 2)
-                how["halved"] += 1
-                pending.extend(self.pieces(face_ids))
+                how["squeezed_cut" if squeezed else "halved"] += 1
+                pending.extend(self.pieces(face_ids, None))
                 continue
             if uv is None:
-                uv = reference_triangles(p, faces)[0][0]
+                uv = flat[0]
             out.append((vertex, faces, uv))
             face_order.append(face_ids)
         return out, {"face_order": np.concatenate(face_order), **how}
@@ -814,6 +832,7 @@ def quality(s: Surface, vertex: np.ndarray, faces: np.ndarray, uv: np.ndarray) -
         "seam_length": round(float(s.length[split].sum()) / extent, 2),
         "stretch": {"mean": round(float(np.sum(np.minimum(stretch, 100.0) * area) / total), 3), "p95": round(at(0.95), 3),
                     "p99": round(at(0.99), 3), "max": round(float(stretch.max()), 2)},
+        "squeezed_share": round(float(area[np.sqrt(uv_area / np.maximum(area, 1e-30)) < SQUEEZED * scale].sum()) / total, 4),
         "folded_faces": int(folded.sum()),
         "density_spread": [round(float(density.min()), 3), round(float(density.max()), 3)],
         "coverage": round(float((counts > 0).mean()), 3),

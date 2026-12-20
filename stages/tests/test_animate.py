@@ -118,3 +118,30 @@ def test_clips_and_descriptions_are_read():
     assert run.clips_wanted("Walk: A person walks; Walk: again;\nsomeone jumps very high") == [
         ("Walk", "A person walks"), ("Walk 2", "again"), ("someone jumps very", "someone jumps very high")]
     assert creature.described("A dog wags their tail") == "An object wags its tail."
+
+
+def test_clips_written_for_a_creature_are_told_apart():
+    assert creature.meant(run.clips_wanted("Walk: it walks forward; Fly: It flaps its wings"))
+    assert not creature.meant(run.clips_wanted("Walk: it walks; Wave: A person waves"))
+    assert not creature.meant(run.clips_wanted("Sit: a person sits; Italic: someone leans")) and not creature.meant([])
+
+
+def test_sinking_into_the_floor_is_said():
+    clip = lambda name, deep: {"name": name, "metrics": {"below_floor": deep}}
+    assert run.floor_warnings([clip("Idle", 0.02), {"name": "Fly", "metrics": {}}]) == []
+    said = run.floor_warnings([clip("Idle", 0.02), clip("Walk", 0.31)])
+    assert len(said) == 1 and "Walk" in said[0] and "Idle" not in said[0] and "31%" in said[0]
+
+
+def test_a_walking_creature_comes_down_to_the_floor(figure):
+    rig = Rig(figure)
+    frames = 121
+    turn = np.tile(np.eye(3), (frames, len(rig.names), 1, 1))
+    at = np.tile(rig.heads, (frames, 1, 1))
+    over = 0.3 + 0.1 * np.cos(2 * np.pi * np.arange(frames) / (frames - 1))
+    at[:, :, 1] += over[:, None]
+    down = lambda prompt: creature.let_down(rig, rig.weights, turn, at, [], prompt, True)
+    left = over - down("it walks forward")
+    assert left.min() > -1e-9 and left.max() < 0.05 and left[0] == pytest.approx(left[-1])
+    assert np.allclose(down("it jumps"), 0.2)
+    assert np.allclose(down("it flies in place"), 0.0)

@@ -44,9 +44,15 @@ NAMED = {
     "UpLeg": "Thigh", "Leg": "Shin", "Foot": "Foot", "ToeBase": "Toe",
 }
 WINGED = re.compile(r"\b(wings?|fl(y|ies|ying)|flap\w*|soar\w*|glid\w*|hover\w*)\b", re.IGNORECASE)
+GROUNDED = re.compile(r"\b(walk|crawl|creep|stalk|sneak|prowl|stroll|stand|sit|lie|lies|rest|idle|breath)\w*\b", re.IGNORECASE)
 REPEATS = re.compile(r"\b(walk|run|running|trot|gallop|canter|jog|march|crawl|creep|slither|undulat|swim|fly|flies|flying|flap|hover|glid|soar)\w*\b", re.IGNORECASE)
 SOMEONE = re.compile(r"^\s*(an?|the)\s+(person|man|woman|human|figure|character|animal|creature|bird|eagle|snake|dog|cat|horse|dragon|"
                      r"fish|robot|monster|beast|insect|spider|lizard|it)\b|^\s*(it|he|she|they|someone|somebody)\b", re.IGNORECASE)
+
+
+def meant(wanted: list[tuple[str, str]]) -> bool:
+    """Whether every clip is written the way the settings ask for with a creature: "it walks forward"."""
+    return bool(wanted) and all(re.match(r"\s*(it|its|an object)\b", prompt, re.IGNORECASE) for _, prompt in wanted)
 
 
 def described(text: str) -> str:
@@ -276,6 +282,7 @@ def limb_labels(rig: Rig, names: list[str], winged: bool) -> tuple[list[str], in
     up = heads[at["Head"]] - heads[at["Hips"]]
     upright = up[1] > 0.7 * np.linalg.norm(up)
     arm, leg = (max(float(np.linalg.norm(heads[k] - heads[at[b]])) for k in rig.subtree(at[b])) for b in ("LeftArm", "LeftUpLeg"))
+    beside = upright and winged  # an upright dragon: wings as well as arms
     winged = not upright and (winged or arm > WING * leg)
     labels = [""] * len(rig.names)
     for k in rig.order():
@@ -296,12 +303,14 @@ def limb_labels(rig: Rig, names: list[str], winged: bool) -> tuple[list[str], in
             labels[k] = above
         elif above == "Head":
             labels[k] = head_part(rig, k, p, heads[root][0], MIDLINE * size)
+        elif beside and above.endswith("Shoulder"):  # the arm has its name, so this is the wing
+            labels[k] = above.replace("Shoulder", "Wing")
         elif p >= 0:
             off = heads[k][0] - heads[p][0]
             side = "" if abs(heads[k][0] - heads[root][0]) < MIDLINE * size else "Left" if off > 0 else "Right"
             if above == "Hips":
                 labels[k] = f"{side} Tail".strip()
-            elif winged and side:
+            elif (winged or beside) and side:
                 labels[k] = f"{side} Wing"
             else:
                 labels[k] = above
@@ -336,6 +345,33 @@ def write_motion(stage: Stage, guide: Guide, wanted: list[tuple[str, str]], kept
         if running.wait():
             raise SystemExit("animate: UniMate stopped with an error; see animate/unimate.log")
     return [kept / f"clip{i:02d}.npz" for i in range(len(wanted))]
+
+
+def envelope(need: np.ndarray, looped: bool, reach: int = 8) -> np.ndarray:
+    """A smooth curve over the frames that is nowhere less than ``need``."""
+    around = {"mode": "wrap"} if looped else {"mode": "edge"}
+    period = need[:-1] if looped else need  # the last frame of a loop is its first
+    wide = np.lib.stride_tricks.sliding_window_view(np.pad(period, 2 * reach, **around), 2 * reach + 1).max(axis=1)
+    bell = np.hanning(2 * reach + 3)[1:-1]
+    curve = np.convolve(wide, bell / bell.sum(), mode="valid")
+    return np.r_[curve, curve[0]] if looped else curve
+
+
+def let_down(rig: Rig, weights: np.ndarray, turn: np.ndarray, at: np.ndarray, tail: list[int], prompt: str, looped: bool) -> np.ndarray:
+    """How far to lower each frame. The model knows nothing of a floor and can leave an animal walking in the air. One
+    that walks has a foot on the ground all the time, so it follows its lowest part; one that gallops or jumps touches
+    the ground at least once; one that flies stays where it is."""
+    if WINGED.search(prompt):
+        return np.zeros(len(turn))
+    carried = weights[:, [k for k in range(len(rig.names)) if any(k in rig.subtree(t) for t in tail)]].sum(axis=1)
+    body = np.flatnonzero(carried < 0.05)
+    if not len(body):
+        return np.zeros(len(turn))
+    ground = float(rig.positions[:, 1].min())
+    over = np.array([float(skinned(rig, weights, turn[t], at[t])[body, 1].min()) - ground for t in range(len(turn))])
+    if GROUNDED.search(prompt):
+        return -envelope(-over, looped)
+    return np.full(len(turn), max(float(over.min()), 0.0))
 
 
 def hold_up(rig: Rig, weights: np.ndarray, turn: np.ndarray, at: np.ndarray, tail: list[int], root: int, looped: bool) -> None:
@@ -378,19 +414,12 @@ def hold_up(rig: Rig, weights: np.ndarray, turn: np.ndarray, at: np.ndarray, tai
         need[t] = best[1]
     if not need.any():
         return
-    around = {"mode": "wrap"} if looped else {"mode": "edge"}
-    period = need[:-1] if looped else need  # the last frame of a loop is its first
-    reach = 8
-    wide = np.lib.stride_tricks.sliding_window_view(np.pad(period, 2 * reach, **around), 2 * reach + 1).max(axis=1)
-    bell = np.hanning(2 * reach + 3)[1:-1]
-    angles = np.convolve(wide, bell / bell.sum(), mode="valid")
-    if looped:
-        angles = np.r_[angles, angles[0]]
+    angles = envelope(need, looped)
     for t in np.flatnonzero(angles > 0):
         turn[t], at[t] = raised(t, angles[t])
 
 
-def fitted(guide: Guide, weights: np.ndarray, file: Path, in_place: bool) -> dict:
+def fitted(guide: Guide, weights: np.ndarray, file: Path, in_place: bool, prompt: str = "") -> dict:
     """One clip on the rig: each bone's turn and place, the shape of every frame, and what was measured."""
     rig = guide.rig
     made = np.load(file)
@@ -400,6 +429,8 @@ def fitted(guide: Guide, weights: np.ndarray, file: Path, in_place: bool) -> dic
     if looped and in_place:
         at = at - (np.linspace(0.0, 1.0, len(at))[:, None] * travel)[:, None]
     tail = [k for k, i in guide.turned_by.items() if guide.labels[i].endswith("Tail")]
+    if not guide.limbless:
+        at = at - let_down(rig, weights, turn, at, tail, prompt, looped)[:, None, None] * [0.0, 1.0, 0.0]
     if tail and not guide.limbless:
         hold_up(rig, weights, turn, at, tail, guide.root, looped)
     shapes = [skinned(rig, weights, turn[t], at[t]) for t in range(len(turn))]

@@ -37,7 +37,7 @@ FIGURES = {
     "finished": (True, 0), "person_right": (True, 0), "rig_usable": (True, 0), "rig_penalty": (False, 0.05), "hands_inside": (False, 0.02),
     "below_floor": (False, 0.01), "torn_edges": (False, 0.005), "loop_gap": (False, 0.005), "foot_slide": (False, 0.01),
     "low_distance": (False, 0.0003), "colour_difference": (False, 0.004), "outline_difference": (False, 0.004),
-    "open_edges": (False, 20), "warnings": (False, 0), "seconds": (False, 90),
+    "squeezed_texture": (False, 0.005), "open_edges": (False, 20), "warnings": (False, 0), "seconds": (False, 90),
 }
 PICTURES = (("concept", "image"), ("pose", "image"), ("lowbake", "comparison"), ("rig", "pose_test"), ("animate", "clips"))
 
@@ -95,6 +95,7 @@ def figures(job: Path, character: dict) -> dict:
         "loop_gap": worst("loop_gap"), "foot_slide": worst("foot_slide"),
         "low_distance": low.get("distance", {}).get("low_to_prepared", {}).get("mean"), "open_edges": low.get("open_edges"),
         "colour_difference": bake.get("colour_difference"), "outline_difference": bake.get("outline_difference"),
+        "squeezed_texture": of("unwrap").get("squeezed_share"),
         "warnings": sum(len(result.get("warnings") or result.get("metrics", {}).get("warnings") or []) for result in results.values()),
         "seconds": round(sum(stage.get("seconds") or 0 for stage in state.get("stages", {}).values())),
     }
@@ -158,7 +159,7 @@ def compare(new: dict, old: dict, title: str) -> str:
 
 
 def table(done: dict) -> str:
-    keys = ["finished", "person_right", "rig_usable", "rig_penalty", "hands_inside", "below_floor", "torn_edges", "low_distance", "colour_difference", "warnings", "seconds"]
+    keys = ["finished", "person_right", "rig_usable", "rig_penalty", "hands_inside", "below_floor", "torn_edges", "low_distance", "squeezed_texture", "colour_difference", "warnings", "seconds"]
     show = lambda v: "-" if v is None else f"{v:g}"
     lines = [f"{'':12}" + "".join(f"{key[:13]:>14}" for key in keys)]
     for name, entry in done.items():

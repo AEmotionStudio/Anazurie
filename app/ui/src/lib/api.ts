@@ -186,7 +186,7 @@ export function formatSeconds(total: number): string {
  * `video` shows it on Mesh2Motion's own figure. */
 export interface LibraryClip {
   name: string;
-  kind: "person" | "four-legged";
+  kind: "person" | "four-legged" | "bird" | "dragon" | "two-legged beast" | "fish" | "snake" | "spider";
   video: string;
   tags: string[];
   loop: boolean;

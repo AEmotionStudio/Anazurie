@@ -4,7 +4,8 @@
 #
 # What it fetches, and under which terms:
 #   Mesh2Motion's clips, 250 for people, 37 MB    https://github.com/Mesh2Motion/mesh2motion-app
-#   and 33 for four-legged animals (fox, horse), 2 MB, and a short video of each, 6 MB
+#   and 90 for animals (fox, horse, bird, dragon, kaiju, shark, snake, spider), about 4 MB, and a short video of each
+#   (about 9 MB)
 #     The clips and videos: CC0 1.0, free for any use, also commercial. The app's code (MIT) is not used.
 # Each clip is unpacked once (EXT_meshopt_compression) with the meshoptimizer
 # package (MIT) in a throwaway environment, into the form the stage reads. The
@@ -38,7 +39,7 @@ say "Clips for people (about 37 MB) and their videos (about 5 MB)"
 python3 -I - "$OUT/manifest.json" <<'PY' > "$OUT/files.txt"
 import json, sys
 rigs = json.load(open(sys.argv[1]))["rigs"]
-for skeleton in ("human", "fox", "horse"):
+for skeleton in ("human", "fox", "horse", "bird", "dragon", "kaiju", "shark", "snake", "spider"):
     for clip in rigs[skeleton]["animations"]:
         # People's files go straight in, as before; an animal's under its skeleton's name.
         print(skeleton, clip["file"], "." if skeleton == "human" else skeleton, clip["name"], sep="\t")
@@ -56,7 +57,7 @@ done
 
 say "Unpacking"
 uv run --no-project --python 3.12 --with "$MESHOPT" --with numpy python -I "$STAGE/library.py" "$OUT/glb" "$OUT/clips"
-for animal in fox horse; do
+for animal in fox horse bird dragon kaiju shark snake spider; do
   uv run --no-project --python 3.12 --with "$MESHOPT" --with numpy python -I "$STAGE/library.py" "$OUT/glb/$animal" "$OUT/clips/$animal" --animal
 done
 echo "The clip library is ready: $(find "$OUT/clips" -name '*.npz' | wc -l) clips in $OUT"

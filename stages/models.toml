@@ -369,7 +369,7 @@ run = ["scripts/setup-unimate.sh"]
 [[model]]
 id = "mesh2motion"
 title = "Mesh2Motion clips"
-use = "280 ready-made animation clips: 250 for people (walks, runs, fights, dances, work) and 33 for four-legged animals. No graphics card needed"
+use = "334 ready-made animation clips: 250 for people (walks, runs, fights, dances, work) and 84 for animals: four-legged ones, birds, dragons, kaiju, fish, snakes and spiders. No graphics card needed"
 size_gb = 0.05
 licence = "CC0 1.0"
 url = "https://github.com/Mesh2Motion/mesh2motion-app"

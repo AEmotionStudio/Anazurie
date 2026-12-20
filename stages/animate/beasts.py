@@ -1,13 +1,19 @@
-"""Ready-made clips for four-legged animals, carried from Mesh2Motion's skeleton onto the model's own.
+"""Ready-made clips for animals, carried from Mesh2Motion's skeletons onto the model's own.
 
-The two skeletons have little in common but their shape: four legs that reach the ground, a back from the hips to the
-shoulders, a neck and head in front, often a tail behind. So both are taken apart into those lines of bones, by where
-the joints are, not by what they are called (a rigging model names a dog's bones as if it were a person). Along each
-line, every bone of the model follows the bone of the clip at the same share of the line's length, and the hips rise
-and fall in proportion to the height of the legs. Bones on no line, such as ears, move with the bone above them."""
+The skeletons have little in common but their shape. So both are taken apart the same way, by where the joints are,
+not by what they are called (a rigging model names a dog's bones as if it were a person): a main line from the tip of
+the head to the tip of the tail, and the limbs that branch from it: legs that reach the ground, wings that reach far
+out to the side, and arms, which are everything else of some length (a kaiju's arms, a shark's fins). A body much
+longer than high, such as a snake, lies on the ground, and its main line is the longest way through its skeleton.
+Along the main line and each limb, every bone of the model follows the bone of the clip at the same share of the
+line's length: in front of the hips and behind them separately, for a standing body. The limbs are paired by kind,
+side and place along the body; one left over follows a limb of another kind nearby, so a dragon whose front legs are
+held up like arms still moves them. Bones on no line, such as ears, move with the bone above them."""
 
 from __future__ import annotations
 
+import itertools
+import re
 import sys
 from pathlib import Path
 
@@ -16,8 +22,112 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from riglib import Rig  # noqa: E402
 
-FEET = 0.25  # of the height: an end of the skeleton lower than this is a foot
+FEET = 0.25  # of the height: an end of the skeleton lower than this is a foot (own.py's check of four-legged files)
 LINES = ("back", "neck", "tail", "front left", "front right", "back left", "back right")
+
+
+SMALL = 0.08  # of the main line's length: a branch reaching less than this (a horn, a tooth) is no limb
+FLOOR = 0.15  # of the skeleton's height: an end this near the lowest joint is a foot
+MIDDLE = 0.02  # of the main line's length: a branch ending this near the middle (a jaw, a chest) is no limb
+LYING = 0.1  # of its length: a skeleton less high than this lies on the ground, as a snake does
+HEAD = 0.12   # of the main line: a branch nearer the front than this (an ear, a jaw) belongs to the head
+
+def longest(parents: list[int], heads: np.ndarray, ends: list[int], path) -> tuple[int, int]:
+    """The two ends furthest apart along the bones."""
+    def length(a, b):
+        pa, pb = path(a), path(b)
+        common = len([1 for x, y in zip(pa, pb) if x == y])
+        line = pa[common - 1:][::-1] + pb[common:]
+        return float(np.linalg.norm(np.diff(heads[line], axis=0), axis=1).sum())
+    return max(((a, b) for a in ends for b in ends if a < b), key=lambda pair: length(*pair))
+
+
+def body(parents: list[int], heads: np.ndarray, names: list[str] | None = None) -> dict:
+    """The skeleton taken apart: `main`, its joints from the tip of the head to the tip of the tail; `anchor`, where the
+    hips are on it (None for a body lying down, `lying`); and `limbs`, each with its `kind` (leg, wing or arm), `side`,
+    `joints` from the one on the main line to its end, and `at`, where it leaves the main line (see positions)."""
+    count = len(parents)
+    names_of = lambda k: "" if names is None else str(names[k])  # a lying body's head may be told by its name
+    children = [[k for k in range(count) if parents[k] == j] for j in range(count)]
+    root = parents.index(-1)
+    def path(end):
+        out = [end]
+        while parents[out[-1]] >= 0:
+            out.append(parents[out[-1]])
+        return out[::-1]
+    low = heads[:, 1].min()
+    middle = heads[root, 0]
+    ends = [k for k in range(count) if not children[k]]
+    extent = float(np.ptp(heads, axis=0).max())
+    height = float(np.ptp(heads[:, 1]))
+    grounded = [k for k in ends if heads[k, 1] < low + FLOOR * height and abs(heads[k, 0] - middle) > MIDDLE * extent]
+    lying = not (grounded and height > LYING * extent)
+    if not lying:
+        # Standing: the head is high and in front, the tail behind, both near the middle.
+        head = max(ends, key=lambda k: heads[k, 2] - 3 * abs(heads[k, 0] - middle))
+        behind = [k for k in ends if k not in grounded and heads[k, 2] < heads[root, 2]]
+        tail_end = max(behind, key=lambda k: -heads[k, 2] - 3 * abs(heads[k, 0] - middle)) if behind else root
+    else:
+        # Lying or swimming, perhaps not along z: the main line is the longest way through the skeleton.
+        head, tail_end = longest(parents, heads, ends, path)
+        if not re.search("head", names_of(head) + names_of(parents[head]), re.IGNORECASE) and (re.search("head", names_of(tail_end) + names_of(parents[tail_end]), re.IGNORECASE) or heads[tail_end, 2] > heads[head, 2]):
+            head, tail_end = tail_end, head
+    to_head, to_tail = path(head), path(tail_end)
+    split = 0
+    while split + 1 < min(len(to_head), len(to_tail)) and to_head[split + 1] == to_tail[split + 1]:
+        split += 1
+    main = to_head[split:][::-1] + to_tail[split + 1:]
+    split_at = len(to_head) - 1 - split  # where the line parts from the root: the hips, standing
+    on_main = set(main)
+    along = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(heads[main], axis=0), axis=1))]
+    size = float(along[-1])
+    along /= max(size, 1e-12)
+    height = float(np.ptp(heads[:, 1]))
+
+    above = set(to_head[:split])  # between the root and the main line: a branch from there starts where the line parts
+
+    def branch(k):
+        p = path(k)
+        at = max(i for i, j in enumerate(p) if j in on_main or j in above)
+        return [to_head[split], *p[at + 1:]] if p[at] in above else p[at:]
+
+    reach = lambda chain: float(np.linalg.norm(heads[chain[-1]] - heads[chain[0]]))
+    feet = sorted((k for k in ends if k not in on_main and along[main.index(branch(k)[0])] >= HEAD and heads[k, 1] < low + FLOOR * height and abs(heads[k, 0] - middle) > MIDDLE * size), key=lambda k: -reach(branch(k)))
+    limbs = []
+    for k in feet:  # one leg for each foot; toes that part near the foot are on one leg
+        chain = branch(k)
+        same = False
+        for limb in limbs:
+            other = limb["joints"]
+            part = max((i for i in range(min(len(chain), len(other))) if chain[i] == other[i]), default=-1)
+            if part >= 0 and np.linalg.norm(heads[k] - heads[chain[part]]) < 0.5 * reach(chain):
+                same = True
+        if not same and reach(chain) >= SMALL * size:
+            limbs.append({"kind": "leg", "joints": chain})
+    taken = {j for limb in limbs for j in limb["joints"][1:]}
+    others = {}
+    for k in ends:
+        if k in on_main or k in taken:
+            continue
+        chain = branch(k)
+        if any(j in taken for j in chain[1:]):
+            continue
+        first = chain[1]
+        if first not in others or reach(chain) > reach(others[first]):
+            others[first] = chain
+    for chain in others.values():
+        if reach(chain) < SMALL * size or along[main.index(chain[0])] < HEAD or abs(heads[chain[-1], 0] - middle) < MIDDLE * size:
+            continue
+        if heads[chain[-1], 1] - heads[chain[0], 1] > 0.5 * reach(chain):  # an ear, a horn, a crest
+            continue
+        lateral = abs(heads[chain[-1], 0] - heads[chain[0], 0])
+        limbs.append({"kind": "wing" if lateral > 0.6 * reach(chain) and reach(chain) > 0.3 * size else "arm", "joints": chain})
+    anchor = None if lying else split_at
+    place = positions(main, heads, anchor)
+    for limb in limbs:
+        limb["side"] = "left" if heads[limb["joints"][-1], 0] > middle else "right"
+        limb["at"] = float(place[main.index(limb["joints"][0])])
+    return {"main": main, "root": root, "lying": lying, "anchor": anchor, "limbs": sorted(limbs, key=lambda l: (l["at"], l["side"]))}
 
 
 def lines(parents: list[int], heads: np.ndarray) -> dict[str, list[int]]:
@@ -86,61 +196,127 @@ def shares(line: list[int], heads: np.ndarray) -> np.ndarray:
 
 
 class Target:
-    """The model's skeleton taken apart into lines, and which bone of a clip each of its bones follows."""
+    """The model's skeleton taken apart, and which bone of a clip each of its bones follows."""
 
     def __init__(self, rig: Rig) -> None:
         self.rig = rig
-        self.lines = lines(rig.parents, rig.heads)
+        self.body = body(rig.parents, rig.heads, rig.names)
+        if len(self.body["main"]) < 3:
+            raise ValueError("the skeleton has no line from a head to a tail")
         self.root = rig.parents.index(-1)
-        self.tail = self.lines.get("tail", [])[1:]
+        self.limbless = self.body["lying"]
+        main, anchor = self.body["main"], self.body["anchor"]
+        self.tail = [] if anchor is None else main[anchor + 1:]
         # What run.py asks of a fit when it writes the clips and their picture.
         self.link, self.carried = [self.root], []
         self.ground = float(rig.positions[:, 1].min())
-        self.feet = [self.lines[name][-1] for name in LINES[3:]]
+        self.lines = {"main": main, **{f"{limb['kind']} {limb['side']} {i + 1}": limb["joints"] for i, limb in enumerate(self.body["limbs"])}}
 
     def follow(self, clip: dict) -> list[tuple[int, int]]:
         """For each bone of the model that a line drives: the clip's bone it follows."""
-        rig, source = self.rig, lines(list(clip["parents"]), clip["rest"])
+        rig, theirs = self.rig, body(list(clip["parents"]), clip["rest"], names_in(clip))
         out = []
-        for name, line in self.lines.items():
-            theirs = source.get(name)
-            if not theirs or len(line) < 2:
-                continue
-            along, along_theirs = shares(line, rig.heads), shares(theirs, clip["rest"])
-            # A leg's or the tail's first joint is the body's; the back drives it.
-            first = 0 if name in ("back", "neck") else 1
-            for i in range(first, len(line) - 1):
-                middle = (along[i] + along[i + 1]) / 2
-                s = int(np.clip(np.searchsorted(along_theirs, middle) - 1, 0, len(theirs) - 2))
-                if first and s == 0:
-                    s = min(1, len(theirs) - 2)
-                out.append((line[i], theirs[s]))
+        mine_main, their_main = self.body["main"], theirs["main"]
+        here, there = positions(mine_main, rig.heads, self.body["anchor"]), positions(their_main, clip["rest"], theirs["anchor"])
+        for i in range(len(mine_main) - 1):
+            owner = segment_owner(mine_main, i, rig.parents)
+            s = int(np.clip(np.searchsorted(there, (here[i] + here[i + 1]) / 2) - 1, 0, len(their_main) - 2))
+            out.append((owner, segment_owner(their_main, s, list(clip["parents"]))))
+        for mine, other in pairs(self.body["limbs"], theirs["limbs"]):
+            line, their_line = mine["joints"], other["joints"]
+            along, along_theirs = shares(line, rig.heads), shares(their_line, clip["rest"])
+            # A limb's first joint is on the main line, which drives it.
+            for i in range(1, len(line) - 1):
+                s = int(np.clip(np.searchsorted(along_theirs, (along[i] + along[i + 1]) / 2) - 1, 1, max(len(their_line) - 2, 1)))
+                out.append((line[i], their_line[min(s, len(their_line) - 1)]))
         return out
 
     def moved(self, clip: dict) -> tuple[np.ndarray, np.ndarray]:
         """The clip on the model: each bone's turn since rest [frames, bones, 3, 3], and its place [frames, bones, 3]."""
         rig = self.rig
-        world, at = clip["world"].astype(np.float64), clip["at"].astype(np.float64)
+        world, at, rest = clip["world"].astype(np.float64), clip["at"].astype(np.float64), clip["rest"].astype(np.float64)
         frames, count = len(world), len(rig.names)
         turns = np.full((frames, count, 3, 3), np.nan)
+        theirs = body(list(clip["parents"]), rest, names_in(clip))
         source_root = list(clip["parents"]).index(-1)
-        turns[:, self.root] = world[:, source_root]
         # Each bone turns as far from its rest as the clip's does, so the model keeps its own build and stance; matching
         # the clip's bone directions instead would bend a dog into a fox's crouch and turn it aside.
-        for bone, theirs in self.follow(clip):
-            turns[:, bone] = world[:, theirs]
-        # The hips go up and down, and sway, as far as the legs are long in proportion.
-        legs = np.mean([rig.heads[self.root, 1] - rig.heads[k, 1] for k in self.feet])
-        their_legs = clip["rest"][source_root, 1] - np.mean([clip["rest"][line[-1], 1] for line in lines(list(clip["parents"]), clip["rest"]).values()
-                                                             if len(line) > 2 and clip["rest"][line[-1], 1] < 0.1 * clip["rest"][:, 1].max()])
-        scale = legs / max(their_legs, 1e-9)
+        for bone, other in self.follow(clip):
+            turns[:, bone] = world[:, other]
+        if not self.limbless and not theirs["lying"]:
+            turns[:, self.root] = world[:, source_root]
+        # The body is carried by the joint of the clip at the same place along the main line as the model's root, as
+        # far as the model is large: by the height of the hips standing, by the length lying.
+        mine_main, their_main = self.body["main"], theirs["main"]
+        if self.root in mine_main:
+            here = positions(mine_main, rig.heads, self.body["anchor"])[mine_main.index(self.root)]
+            there = positions(their_main, rest, theirs["anchor"])
+            carrier = their_main[int(np.argmin(np.abs(there - here)))]
+        else:
+            carrier = source_root
+        if self.limbless or theirs["lying"] or rest[source_root, 1] < 1e-6:
+            scale = length_of(mine_main, rig.heads) / max(length_of(their_main, rest), 1e-9)
+        else:
+            scale = (rig.heads[self.root, 1] - self.ground) / max(rest[source_root, 1] - rest[:, 1].min(), 1e-9)
+        if np.isnan(turns[0, self.root, 0, 0]):
+            turns[:, self.root] = world[:, carrier]
         places = np.empty((frames, count, 3))
         for k in rig.order():
             p = rig.parents[k]
             if p < 0:
-                places[:, k] = rig.heads[k] + (at[:, source_root] - clip["rest"][source_root]) * scale
+                places[:, k] = rig.heads[k] + (at[:, carrier] - rest[carrier]) * scale
                 continue
             if np.isnan(turns[0, k, 0, 0]):
                 turns[:, k] = turns[:, p]
             places[:, k] = places[:, p] + turns[:, p] @ (rig.heads[k] - rig.heads[p])
         return turns, places
+
+
+def segment_owner(line: list[int], i: int, parents: list[int]) -> int:
+    """The joint whose turn moves the bone from line[i] to line[i + 1]: the one above the other."""
+    return line[i] if parents[line[i + 1]] == line[i] else line[i + 1]
+
+
+def length_of(line: list[int], heads: np.ndarray) -> float:
+    return float(np.linalg.norm(np.diff(heads[line], axis=0), axis=1).sum())
+
+
+def positions(line: list[int], heads: np.ndarray, anchor: int | None) -> np.ndarray:
+    """Where each joint of the main line is: from 0 at the head to 1 at the hips and on to 2 at the tip of the tail; or,
+    for a body lying down, from 0 to 2 along all of it."""
+    steps = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(heads[line], axis=0), axis=1))]
+    if anchor is None:
+        return 2 * steps / max(steps[-1], 1e-12)
+    front, back = steps[anchor], steps[-1] - steps[anchor]
+    return np.where(steps <= front, steps / max(front, 1e-12), 1 + (steps - front) / max(back, 1e-12) if back > 1e-12 else 1.0)
+
+
+def pairs(mine: list[dict], theirs: list[dict]) -> list[tuple[dict, dict]]:
+    """The clip's limb each of the model's limbs follows: of the same kind and side, in the same order along the body
+    and as near in place as can be; then, for any left, one of another kind nearby that no other limb follows."""
+    out, done, used = [], set(), set()
+    for kinds in (("leg",), ("wing",), ("arm",), ("leg", "wing", "arm")):
+        for side in ("left", "right"):
+            if True:
+                these = [i for i, limb in enumerate(mine) if i not in done and limb["side"] == side and limb["kind"] in kinds]
+                those = [j for j, limb in enumerate(theirs) if j not in used and limb["side"] == side and limb["kind"] in kinds]
+                if len(kinds) > 1 and not those:  # the last pass: a limb with none left shares the nearest
+                    those = [j for j, limb in enumerate(theirs) if limb["side"] == side]
+                if not these or not those:
+                    continue
+                if len(those) >= len(these):
+                    best = min(itertools.combinations(those, len(these)),
+                               key=lambda pick: sum(abs(mine[i]["at"] - theirs[j]["at"]) for i, j in zip(these, pick)))
+                    chosen = list(zip(these, best))
+                else:  # more of the model's than of the clip's: some follow the same one
+                    chosen = [(i, min(those, key=lambda j: abs(mine[i]["at"] - theirs[j]["at"]))) for i in these]
+                for i, j in chosen:
+                    out.append((mine[i], theirs[j]))
+                    done.add(i)
+                    used.add(j)
+    return out
+
+
+def names_in(clip: dict) -> list[str] | None:
+    """The clip's bone names, which a clip of the user's own may lack."""
+    return [str(n) for n in clip["names"]] if "names" in clip else None

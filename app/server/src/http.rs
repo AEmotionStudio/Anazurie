@@ -319,9 +319,20 @@ fn library_dir(root: &FsPath) -> PathBuf {
 }
 
 /// Mesh2Motion's skeletons whose clips the animate stage fits, and to what kind of body (as in stages/animate/library.py).
-const LIBRARY_RIGS: [(&str, &str); 3] = [("human", "person"), ("fox", "four-legged"), ("horse", "four-legged")];
+const LIBRARY_RIGS: [(&str, &str); 9] = [
+    ("human", "person"),
+    ("fox", "four-legged"),
+    ("horse", "four-legged"),
+    ("bird", "bird"),
+    ("dragon", "dragon"),
+    ("kaiju", "two-legged beast"),
+    ("shark", "fish"),
+    ("snake", "snake"),
+    ("spider", "spider"),
+];
 /// An animal's clips that repeat, though the library does not mark them so.
-const REPEATING: [&str; 7] = ["walk", "trot", "run", "gallop", "idle", "sneak", "swim"];
+const REPEATING: [&str; 13] =
+    ["walk", "trot", "run", "gallop", "idle", "sneak", "swim", "swim horizontal", "fly flap", "flap", "glide", "fly glide", "side winding"];
 
 /// The ready-made clips, as the page lists them: an animal's name begins with its skeleton ("fox/Walk"), and only the
 /// skeletons that were set up are listed; none when the library is not set up.

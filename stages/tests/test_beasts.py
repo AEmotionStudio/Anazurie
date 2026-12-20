@@ -75,3 +75,59 @@ def test_a_clip_moves_another_build_and_keeps_its_stance():
     assert np.allclose(turns[:, 0], np.eye(3)) and np.allclose(turns[:, 1], world[:, 1])
     assert np.allclose(turns[:, 5], np.eye(3)) and np.allclose(places[0, 0], heads[0])  # the tail stays as it is
     assert places[1, 0, 1] > heads[0, 1]  # and the hips rise with the clip's, in proportion to the legs
+
+
+def build(parts):
+    """A skeleton from (name, parent name, place) rows."""
+    names = [p[0] for p in parts]
+    parents = [names.index(p[1]) if p[1] else -1 for p in parts]
+    return names, parents, np.array([p[2] for p in parts], float)
+
+
+def spider():
+    rows = [("hips", None, (0, 0.3, 0)), ("head", "hips", (0, 0.3, 0.3)), ("head_tip", "head", (0, 0.3, 0.45)),
+            ("tail", "hips", (0, 0.3, -0.4)), ("tail_tip", "tail", (0, 0.35, -0.7)), ("anchor_l", "hips", (0.1, 0.3, 0.1)),
+            ("anchor_r", "hips", (-0.1, 0.3, 0.1))]
+    for side, x in (("l", 1), ("r", -1)):
+        for i, z in enumerate((0.4, 0.15, -0.1, -0.35)):
+            rows += [(f"leg_{i}_{side}", f"anchor_{side}", (0.25 * x, 0.45, z)), (f"tip_{i}_{side}", f"leg_{i}_{side}", (0.6 * x, 0.0, z * 1.4))]
+    return build(rows)
+
+
+def test_a_spider_has_eight_legs_though_they_hang_from_one_bone_a_side():
+    names, parents, heads = spider()
+    found = beasts.body(parents, heads, names)
+    assert names[found["main"][0]] == "head_tip" and names[found["main"][-1]] == "tail_tip"
+    legs = [limb for limb in found["limbs"] if limb["kind"] == "leg"]
+    assert len(legs) == 8 and sum(limb["side"] == "left" for limb in legs) == 4
+
+
+def test_a_snake_lying_along_x_is_one_line_from_its_head():
+    rows = [("Hips", None, (0, 0.02, 0))]
+    for i in range(1, 8):
+        rows.append((f"Spine{i}", "Hips" if i == 1 else f"Spine{i - 1}", (-0.1 * i, 0.02, 0.02 * (i % 2))))
+    rows.append(("Head", "Spine7", (-0.8, 0.03, 0)))
+    for i in range(1, 8):
+        rows.append((f"Tail{i}", "Hips" if i == 1 else f"Tail{i - 1}", (0.1 * i, 0.02, 0.02 * (i % 2))))
+    names, parents, heads = build(rows)
+    found = beasts.body(parents, heads, names)
+    assert found["lying"] and not found["limbs"]
+    assert names[found["main"][0]] == "Head" and names[found["main"][-1]] == "Tail7" and len(found["main"]) == len(names)
+
+
+def test_front_legs_held_up_follow_the_front_legs_of_a_clip():
+    """A dragon sitting up, its front legs held like arms, follows a dragon on four legs: legs to legs, arms to the rest."""
+    names, parents, heads = dog()
+    four = beasts.body(parents, heads, names)
+    sitting = heads.copy()
+    for k, name in enumerate(names):  # the front legs (on the chest) are lifted off the ground
+        if parents[k] >= 0 and names[parents[k]] == "chest" and name == "leg":
+            for j in (k, k + 1, k + 2):
+                sitting[j, 1] += 0.6
+    up = beasts.body(parents, sitting, names)
+    assert sorted(limb["kind"] for limb in up["limbs"]) == ["arm", "arm", "leg", "leg"]
+    paired = beasts.pairs(up["limbs"], four["limbs"])
+    assert len(paired) == 4 and len({id(theirs) for _, theirs in paired}) == 4
+    for mine, theirs in paired:
+        assert mine["side"] == theirs["side"]
+        assert (mine["kind"] == "arm") == (theirs["at"] < 1.0)  # the arms take the clip's front legs

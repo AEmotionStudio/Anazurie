@@ -2,6 +2,10 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-20: ready clips for more animals
+
+- **Clips for birds, dragons, kaiju, sharks, snakes and spiders** in the Clip library, 51 more from Mesh2Motion. Every animal's clips now fit any skeleton that is not a person's, by its shape: its line from head to tail and its legs, wings and arms, matched by kind, side and place. Choose the body above the list. A library set up before needs `scripts/studio.sh models` once more for the new animals.
+
 ## 2026-12-20: a weapon in the hand
 
 - **Whole piece**, a new way of painting weights: one click gives a whole separate piece of the mesh, such as a sword or shield modelled with the character, to the chosen bone alone, so that it stays stiff. A piece joined to the body is refused with a note.

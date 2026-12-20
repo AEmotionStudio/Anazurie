@@ -32,6 +32,17 @@
   let problem = $state("");
   let words = $state(true);
   let body = $state<LibraryClip["kind"]>("person");
+  // Any animal's clips fit any body that is not a person's, by its shape; these are what each was made for.
+  const BODIES: [LibraryClip["kind"], string][] = [
+    ["person", "For people"],
+    ["four-legged", "For four-legged animals (fox, horse)"],
+    ["bird", "For birds"],
+    ["dragon", "For dragons"],
+    ["two-legged beast", "For two-legged beasts with a tail (kaiju)"],
+    ["fish", "For fish (shark)"],
+    ["snake", "For snakes"],
+    ["spider", "For spiders"],
+  ];
   $effect(() => {
     ticked = [...chosen];
     mineTicked = [...chosenOwn];
@@ -54,7 +65,7 @@
     fetch(fileUrl(id, "rig/result.json"))
       .then((r) => (r.ok ? r.json() : null))
       .then((r) => {
-        if (id === job) body = r?.metrics?.humanoid === false ? "four-legged" : "person";
+        if (id === job) body = r?.metrics?.body === "limbless" ? "snake" : r?.metrics?.humanoid === false ? "four-legged" : "person";
       })
       .catch(() => {});
   });
@@ -134,14 +145,13 @@
   {#if clips === null}
     <p class="note">Loading…</p>
   {:else if !clips.length}
-    <p class="note">The clip library is not set up. Run <code>scripts/studio.sh models</code> and choose the Mesh2Motion clips: 280 ready-made clips for people and four-legged animals, about 45 MB, free for any use.</p>
+    <p class="note">The clip library is not set up. Run <code>scripts/studio.sh models</code> and choose the Mesh2Motion clips: 334 ready-made clips for people and animals, about 50 MB, free for any use.</p>
   {:else}
-    <p class="note">Ready-made clips from Mesh2Motion (CC0, free for any use), for upright two-legged characters and, from a fox and a horse, for four-legged animals. The video shows a clip on Mesh2Motion's own figure; tick the ones you want, then Apply to fit them to yours, in a few seconds each.</p>
+    <p class="note">Ready-made clips from Mesh2Motion (CC0, free for any use), for upright two-legged characters and for animals: four-legged ones, birds, dragons, kaiju, fish, snakes and spiders. An animal's clips are fitted to any body by its shape, so a dragon's clips also move a bat, and a fox's a cat. The video shows a clip on Mesh2Motion's own figure; tick the ones you want, then Apply to fit them to yours, in a few seconds each.</p>
     <div class="bar">
       <input type="search" placeholder="Search: walk, sword, dance…" bind:value={search} aria-label="Search the clips" />
       <select bind:value={body} aria-label="For which body" onchange={() => (tag = "")}>
-        <option value="person">For people</option>
-        <option value="four-legged">For four-legged animals</option>
+        {#each BODIES as [value, label] (value)}<option {value}>{label}</option>{/each}
       </select>
       <select bind:value={tag} aria-label="Kind of clip">
         <option value="">All kinds</option>

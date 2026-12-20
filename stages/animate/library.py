@@ -27,9 +27,11 @@ FPS = 30
 JOINTS = BONES["ue5"]
 
 
-ANIMALS = {"fox": "four-legged", "horse": "four-legged"}  # Mesh2Motion's skeletons that run.py can fit, and to what
+# Mesh2Motion's skeletons of animals, which beasts.py fits to any body, and the kind of body each is made for.
+ANIMALS = {"fox": "four-legged", "horse": "four-legged", "bird": "bird", "dragon": "dragon", "kaiju": "two-legged beast",
+           "shark": "fish", "snake": "snake", "spider": "spider"}
 # Clips of these skeletons that repeat, though the library does not mark them so.
-REPEATING = re.compile(r"^(walk|trot|run|gallop|idle|sneak|swim)$", re.IGNORECASE)
+REPEATING = re.compile(r"^(walk|trot|run|gallop|idle|sneak|swim|swim horizontal|fly flap|flap|glide|fly glide|side winding)$", re.IGNORECASE)
 
 
 def catalogue(folder: Path = FOLDER) -> list[dict]:
@@ -227,8 +229,14 @@ def motion(path: Path, animal: bool = False) -> dict[str, np.ndarray]:
     nodes = doc["nodes"]
     named = {node.get("name"): i for i, node in enumerate(nodes)}
     joints = JOINTS
-    if animal and "hips" in named:
-        joints, below = [], [named["hips"]]
+    if animal:
+        # From the hips down; a skeleton without hips (a snake's) from the top of its skin.
+        skin = doc.get("skins", [{}])[0].get("joints", [])
+        inside = {child for i in skin for child in nodes[i].get("children", [])}
+        top = next((named[n] for n in ("hips", "pelvis") if n in named), next((i for i in skin if i not in inside), None))
+        if top is None:
+            raise SystemExit(f"animate: the library clip {path.name} has no skeleton")
+        joints, below = [], [top]
         for i in below:  # parents first
             joints.append(nodes[i]["name"])
             below.extend(nodes[i].get("children", []))
@@ -246,12 +254,12 @@ def motion(path: Path, animal: bool = False) -> dict[str, np.ndarray]:
     rest = rest_all[picks, :3, 3]
     turns = turn(world_all[:, picks]) @ np.swapaxes(turn(rest_all[picks]), -1, -2)
     at = world_all[:, picks][..., :3, 3]
-    floor = float(min(rest_all[i, 1, 3] for i in range(len(nodes)) if re.search(r"ball|toe", nodes[i].get("name", ""), re.IGNORECASE)))
     if animal:
         place = {i: k for k, i in enumerate(picks)}
         floor = float(rest[:, 1].min())
         return {"world": turns, "at": at - [0.0, floor, 0.0], "rest": rest - [0.0, floor, 0.0], "names": np.array(joints),
                 "parents": np.array([place.get(parent.get(i), -1) for i in picks])}
+    floor = float(min(rest_all[i, 1, 3] for i in range(len(nodes)) if re.search(r"ball|toe", nodes[i].get("name", ""), re.IGNORECASE)))
     # The motion is written for a body facing +Z with the floor at height 0; the rest pose has the pelvis at the origin.
     return {"world": turns, "at": at - [0.0, floor, 0.0], "rest": rest - rest[0], "sole": floor - rest[0, 1]}
 

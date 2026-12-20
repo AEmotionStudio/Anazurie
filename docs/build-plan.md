@@ -1035,3 +1035,21 @@ The wish was ComfyUI-MeshSegmenter, which runs PartField. PartLLM (SIGGRAPH Asia
 - `setup-parts.sh` from scratch: the same file, byte for byte, as the first conversion.
 
 **Not checked**: a real print; importing the pieces into an engine; more than one game model.
+
+## Better characters (2026-12-20)
+
+**Built.** `stages/pose` (order -2, off by default) and, in `stagelib.py`, the rule that later stages read its picture. In `stages/animate/run.py`: arms held out by the smallest of 0 to 50 degrees that keeps hand and forearm clear, legs of a squat character raised to 95 % of their length, feet under the hips, long feet tipped less. In `stages/riglib.py`: `two_legged` and `name_by_place`. In `stages/animate/unimate_motion.py`: `eased`. In `stages/retopo/run.py`: `onto_surface`. In `scripts/setup-texture.sh`: a one-line change to ComfyUI's projection.
+
+| What | Before | After | Tried on |
+|---|---|---|---|
+| Hands inside the body, Idle / Walk / Run | 99 / 14 / 84 % | 1 / 1 / 3 % | second beaver, saved HY-Motion clips. "Before" is the review's figure, from a finer sampling |
+| Skin movement at window joins, median frame 0.14 % | 0.96, 0.68, 0.67 % | 0.11, 0.22, 0.13 % | lion, Idle |
+| Low-poly mesh to detailed mesh, mean distance | 0.00217, 0.00180 | 0.00163, 0.00146 | two beavers |
+| Face pixels with a wrong colour | 6.3, 6.1 % | 4.7, 4.3 % | two beavers, front |
+| Best rig penalty | 1.85 (refused) | 0.34 | first beaver, from its picture against redrawn with FLUX.2 klein |
+
+**Checked.** The first beaver through the server with Neutral pose, rig and animation: about 13 minutes; it now idles, walks and runs. Its skeleton had a spare joint between hips and thighs that put every leg name one joint off; `humanoid` now notices and the names are repaired. Names by place against SkinTokens' own names: the same for 105 of 107 bones on five characters; pig, lion and slug are refused. Clips fitted to a rat, a mech, a frog and a woman in a dress, with quickly reduced meshes. Eyes: cat and dolphin clean, mech unchanged. Five pictures redrawn with both models.
+
+**Not checked.** Neutral pose on photographs of real people or with a busy background. The new step in the browser. Clips were judged by figures and still frames. Kimodo after these changes.
+
+**Known faults.** The frog's sword arm still sinks in while it runs (14 %; the job warns). Thin parts such as glasses still chip. Fitting takes 20 to 45 seconds for three clips, where it took one.

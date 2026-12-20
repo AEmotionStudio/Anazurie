@@ -45,6 +45,7 @@ BONES = {
               "J_Bip_L_LowerArm", "J_Bip_R_LowerArm", "J_Bip_L_Hand", "J_Bip_R_Hand"],
 }
 WINGS = 1.8  # arms longer than this many legs are taken for wings
+THIGHS_APART = 0.03  # of the height, at least
 ON_THE_GROUND = 0.2  # of the height: hands lower than this are feet
 
 
@@ -222,7 +223,11 @@ def humanoid(rig: Rig, convention: str) -> tuple[bool | None, dict[int, tuple[in
     up = rig.heads[at[head]] - rig.heads[at[hips]]
     upright = up[1] > 0.7 * np.linalg.norm(up)
     feet_below = all(rig.heads[at[limbs[5].format(S=s)]][1] < rig.heads[at[hips]][1] for s in sides)
-    return bool(upright and feet_below), roles
+    # Some skeletons have one more joint on the way from the hips to each thigh, and the names along the leg are then all
+    # one joint off. Both "thighs" lie in the middle.
+    thighs = [rig.heads[at[limbs[3].format(S=s)]] for s in sides]
+    apart = abs(thighs[0][0] - thighs[1][0]) > THIGHS_APART * float(np.ptp(rig.positions[:, 1]))
+    return bool(upright and feet_below and apart), roles
 
 
 def two_legged(rig: Rig) -> dict[int, int]:
@@ -306,6 +311,8 @@ def two_legged(rig: Rig) -> dict[int, int]:
     if len(spine) > 2:
         roles[6] = spine[len(spine) // 2]
     for side, (leg, arm) in enumerate(zip(legs, arms)):
+        if len(leg) > 3 and abs(heads[leg[0]][0] - heads[hips][0]) < 0.3 * abs(heads[leg[1]][0] - heads[hips][0]):
+            leg = leg[1:]  # a joint between the hips and the thigh
         for joint, k in zip((1, 4, 7, 10), leg):
             roles[joint + side] = k
         # With a collarbone the arm has a joint more, and starts well nearer the middle than the shoulder is.

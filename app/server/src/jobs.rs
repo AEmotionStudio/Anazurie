@@ -214,7 +214,7 @@ pub fn sniff_mesh(file_name: &str, head: &[u8]) -> Option<&'static str> {
 pub const VIEWS: [&str; 5] = ["view_right", "view_back", "view_left", "view_top", "view_bottom"];
 
 /// Stage settings that name the picture a job is built from.
-const IMAGE_WIRING: [(&str, &str); 4] = [("cutout", "image"), ("enhance", "image"), ("geometry", "image"), ("texture", "image")];
+const IMAGE_WIRING: [(&str, &str); 5] = [("pose", "image"), ("cutout", "image"), ("enhance", "image"), ("geometry", "image"), ("texture", "image")];
 
 /// Where the concept stage writes the picture it draws from a description.
 pub const CONCEPT_IMAGE: &str = "concept/image.png";

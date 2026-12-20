@@ -94,6 +94,7 @@
     { key: "enhance.reference", label: "Detail reference" },
     { key: "turnaround.sheet", label: "Turnaround" },
     { key: "cutout.cutout", label: "Cut-out" },
+    { key: "pose.image", label: "Neutral pose" },
     { key: "concept.image", label: "Drawn picture" },
   ];
   const available = $derived.by(() => {

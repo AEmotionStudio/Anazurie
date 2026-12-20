@@ -52,6 +52,7 @@ class Stage:
         if params_path.is_file():
             given = json.loads(params_path.read_text())
         self.params = self._resolve_params(given)
+        self._use_neutral_pose()
         self._started = time.monotonic()
         self._timings: dict[str, float] = {}
 
@@ -72,6 +73,16 @@ class Stage:
                     raise SystemExit(f"{self.name}: setting {key}={value!r} is not one of {choices}")
             resolved[key] = value
         return resolved
+
+    def _use_neutral_pose(self) -> None:
+        """Read the picture redrawn by the pose stage where the settings name the one it was drawn from."""
+        result = self.job_dir / "pose" / "result.json"
+        if self.name in ("concept", "pose") or "image" not in self.params or not result.is_file():
+            return
+        made = json.loads(result.read_text())
+        picture, source = made.get("outputs", {}).get("image"), made.get("metrics", {}).get("source")
+        if picture and self.params["image"] in (None, "", source) and (self.job_dir / picture).is_file():
+            self.params["image"] = picture
 
     def model_choice(self, key: str) -> str:
         """The model a setting names. The server replaces "auto" before it starts a stage; by hand it has to be named."""

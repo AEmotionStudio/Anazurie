@@ -196,7 +196,8 @@ def penalty(m: dict) -> float:
 # and the two that did not 1.85 and 3.70.
 WORST_PENALTY = 1.5
 POOR = ("No usable skeleton came out of {tries} tries, so the model goes on without one. It works best when the picture shows "
-        "the character upright, with the arms well away from the body. You can also run this step again with a new seed.")
+        "the character upright, with the arms well away from the body: switch on Neutral pose to have it redrawn like that. "
+        "You can also run this step again with a new seed.")
 
 
 # -- tidying the weights -------------------------------------------------------------

@@ -2,6 +2,16 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-20: characters that move better
+
+- **Neutral pose**, a new optional step: a picture with the arms close to the body, or of a character that sits or crouches, is redrawn upright with the arms held away before the model is built. The drawing is close to the picture, not identical, and leaves out things held in the hands.
+- **Hands stay out of the body.** On stout characters the arms are held further out, by the smallest angle that clears them. On the test beaver the share of the hands inside the body fell from 99 % to 1 % in Idle and from 84 % to 3 % in Run. If they still sink in, the job says so.
+- **A character drawn in a squat stands up to walk**, with its feet under its hips. A calm idle also keeps its full length instead of repeating every 1.7 seconds.
+- **Creature clips no longer jump** every two seconds and where the loop closes.
+- **Clean eyes.** The texture no longer smears the whites of eyes. If you set Anazurie up before today, run `scripts/setup-texture.sh` once to get this.
+- **Two-legged characters with wrongly named bones** are recognised by where the bones are, and the bones get the right names.
+- **Tidier game model.** The low-poly mesh now lies on the detailed surface: 20 to 25 % closer, with a quarter fewer wrongly coloured spots on two faces. Thin parts such as glasses can still chip.
+
 ## 2026-12-20: reruns no longer lose finished work
 
 - **The earlier version is kept.** Running a job again used to delete the later results at once, and cancelling did not bring them back. Now they are set aside, stay visible as "(before)", come back when you cancel before anything new was made, and can be switched with the new version at any time. One earlier version is kept per job; **Free space** deletes it.

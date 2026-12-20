@@ -126,6 +126,7 @@
   let paintCanMirror = $state(false);
   let paintUndo = $state(false);
   let paintCount = $state(0);
+  let paintNote = $state("");
 
   function startPainting() {
     const mesh = [...originals.keys()].find((m) => (m as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh | undefined;
@@ -136,6 +137,7 @@
       paintBone = brush?.bone ?? 0;
       paintUndo = brush?.canUndo ?? false;
       paintCount = brush?.painted ?? 0;
+      paintNote = brush?.note ?? "";
       draw();
     });
     paintBones = brush.bones;
@@ -638,8 +640,8 @@
         <select aria-label="Bone" title="The bone whose share you paint; Alt-click on the model picks the one that moves that spot most" bind:value={paintBone} onchange={() => brush?.choose(paintBone)}>
           {#each paintBones as b (b.index)}<option value={b.index}>{b.label}</option>{/each}
         </select>
-        {#each [["add", "Add"], ["remove", "Take away"], ["smooth", "Even out"]] as [value, label] (value)}
-          <button type="button" class:on={paintMode === value} onclick={() => { paintMode = value as BrushMode; if (brush) brush.mode = paintMode; }}>{label}</button>
+        {#each [["add", "Add"], ["remove", "Take away"], ["smooth", "Even out"], ["piece", "Whole piece"]] as [value, label] (value)}
+          <button type="button" class:on={paintMode === value} onclick={() => { paintMode = value as BrushMode; paintNote = ""; if (brush) Object.assign(brush, { mode: paintMode, note: "" }); }}>{label}</button>
         {/each}
         <label title="How wide the brush is, as a share of the model's height">Size <input type="range" min="1" max="25" bind:value={paintSize} oninput={() => brush && (brush.radius = paintSize / 100)} /></label>
         <label title="How much one pass changes">Strength <input type="range" min="5" max="100" bind:value={paintStrength} oninput={() => brush && (brush.strength = paintStrength / 100)} /></label>
@@ -697,7 +699,7 @@
       </ul>
     {/if}
     <span class="count">
-      {recording ? "Recording one full turn…" : arming ? "Drag the arrows to move the weapon, or the rings to turn it, in the hand's own directions · drag beside it to orbit" : painting ? (playing >= 0 ? "Painting waits while a clip plays · choose Rest pose to go on" : `Paint on the model · Alt-click picks the bone there · drag beside the model to orbit · ${paintCount.toLocaleString()} vertices painted`) : editing ? "Drag a dot to where the joint belongs; with Shift, everything below it comes along · drag beside the dots to orbit" : `${faces.toLocaleString()} triangles · drag to orbit, scroll to zoom, right-drag to pan`}
+      {recording ? "Recording one full turn…" : arming ? "Drag the arrows to move the weapon, or the rings to turn it, in the hand's own directions · drag beside it to orbit" : painting ? (playing >= 0 ? "Painting waits while a clip plays · choose Rest pose to go on" : paintNote ? paintNote : paintMode === "piece" ? `Click a piece of the model, such as a sword modelled with it, to give all of it to the chosen bone, so that it stays stiff · ${paintCount.toLocaleString()} vertices painted` : `Paint on the model · Alt-click picks the bone there · drag beside the model to orbit · ${paintCount.toLocaleString()} vertices painted`) : editing ? "Drag a dot to where the joint belongs; with Shift, everything below it comes along · drag beside the dots to orbit" : `${faces.toLocaleString()} triangles · drag to orbit, scroll to zoom, right-drag to pan`}
     </span>
   {/if}
 </div>
@@ -753,6 +755,14 @@
   .rig button:disabled {
     opacity: 0.45;
     cursor: default;
+  }
+  .rig select {
+    pointer-events: auto;
+    width: auto;
+    max-width: 14rem;
+    padding: 0.2rem 0.4rem;
+    background: rgb(30 33 37 / 0.85);
+    font-size: 0.82rem;
   }
   .rig label {
     pointer-events: auto;

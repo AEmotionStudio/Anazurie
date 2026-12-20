@@ -11,7 +11,8 @@ export interface PaintedWeights {
   at: Record<string, [number, number][]>;
 }
 
-export type BrushMode = "add" | "remove" | "smooth";
+/** `piece`: one click gives a whole piece of the mesh, such as a sword modelled with the character, to the bone alone. */
+export type BrushMode = "add" | "remove" | "smooth" | "piece";
 
 type Row = Map<number, number>;
 
@@ -31,6 +32,8 @@ export class WeightBrush {
   radius = 0.05;
   strength = 0.3;
   mirror: boolean;
+  /** Why the last click did nothing, for the user to read. */
+  note = "";
   readonly canMirror: boolean;
   readonly bones: { index: number; label: string }[];
 
@@ -38,6 +41,8 @@ export class WeightBrush {
   private readonly touched: Set<number>;
   /** Vertices of a weapon in the hand: they stay on their bone. */
   private readonly held: boolean[];
+  /** For each vertex, the connected piece of the mesh it lies in; made at the first click that needs it. */
+  private pieces: Int32Array | null = null;
   // For each stroke, each vertex it changed: its weights before, and whether it had been painted before.
   private readonly history: Map<number, { row: Row; was: boolean }>[] = [];
   private stroke: Map<number, { row: Row; was: boolean }> | null = null;
@@ -77,6 +82,7 @@ export class WeightBrush {
     this.touched = new Set(earlier?.skeleton === mark ? Object.keys(earlier.at).map(Number).filter((v) => v < this.rows.length) : []);
     // Where each vertex is at rest, in the world, as the model is drawn: the file may move or turn the mesh.
     mesh.updateMatrixWorld(true);
+    mesh.skeleton.update(); // the bones' matrices are those of the last frame drawn, perhaps in a clip
     this.places = Array.from({ length: position.count }, (_, v) => mesh.getVertexPosition(v, new THREE.Vector3()).applyMatrix4(mesh.matrixWorld));
     const box = new THREE.Box3().setFromPoints(this.places);
     this.height = box.max.y - box.min.y;
@@ -169,8 +175,62 @@ export class WeightBrush {
       return true;
     }
     this.stroke = new Map();
-    this.paint(hit.point);
+    if (this.mode === "piece") this.givePiece(hit.face?.a ?? this.nearestVertex(hit.point));
+    else this.paint(hit.point);
     return true;
+  }
+
+  /** The whole piece around vertex `start` to the chosen bone alone. A piece that is most of the model is refused. */
+  private givePiece(start: number) {
+    const pieces = (this.pieces ??= this.findPieces());
+    const piece = pieces[start];
+    const members = [];
+    for (let v = 0; v < pieces.length; v++) if (pieces[v] === piece && !this.held[v]) members.push(v);
+    if (members.length > 0.4 * pieces.length) {
+      this.note = "This piece is most of the model: it is joined to the body, so paint it with Add at full strength instead";
+      this.changed();
+      return;
+    }
+    this.note = "";
+    for (const v of members) {
+      if (!this.stroke!.has(v)) this.stroke!.set(v, { row: new Map(this.rows[v]), was: this.touched.has(v) });
+      this.rows[v] = new Map([[this.bone, 1]]);
+      this.touched.add(v);
+      this.write(v);
+    }
+    this.recolour();
+    this.changed();
+  }
+
+  /** Vertices joined by faces, those in the same place counted as one (a seam in the UVs does not cut a piece). */
+  private findPieces(): Int32Array {
+    const count = this.places.length;
+    const parent = new Int32Array(count).map((_, i) => i);
+    const root = (v: number): number => {
+      while (parent[v] !== v) v = parent[v] = parent[parent[v]];
+      return v;
+    };
+    const join = (a: number, b: number) => {
+      const ra = root(a);
+      const rb = root(b);
+      if (ra !== rb) parent[ra] = rb;
+    };
+    const step = this.height * 1e-5;
+    const same = new Map<string, number>();
+    this.places.forEach((p, v) => {
+      const key = `${Math.round(p.x / step)},${Math.round(p.y / step)},${Math.round(p.z / step)}`;
+      const first = same.get(key);
+      if (first === undefined) same.set(key, v);
+      else join(v, first);
+    });
+    const index = this.mesh.geometry.index;
+    const corner = (i: number) => (index ? index.getX(i) : i);
+    const corners = index ? index.count : count;
+    for (let i = 0; i + 2 < corners; i += 3) {
+      join(corner(i), corner(i + 1));
+      join(corner(i), corner(i + 2));
+    }
+    return parent.map((_, v) => root(v));
   }
 
   move(event: PointerEvent): boolean {
@@ -182,7 +242,7 @@ export class WeightBrush {
       this.ring.scale.setScalar(r);
       this.ring.quaternion.copy(this.camera.quaternion);
     }
-    if (this.stroke && hit) this.paint(hit.point);
+    if (this.stroke && hit && this.mode !== "piece") this.paint(hit.point);
     else this.changed();
     return !!this.stroke;
   }

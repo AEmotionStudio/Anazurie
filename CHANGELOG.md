@@ -4,6 +4,8 @@ What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No ve
 
 ## 2026-12-20: a weapon in the hand
 
+- **Whole piece**, a new way of painting weights: one click gives a whole separate piece of the mesh, such as a sword or shield modelled with the character, to the chosen bone alone, so that it stays stiff. A piece joined to the body is refused with a note.
+- Fixed: the weight brush took the shape of the last frame of a clip for the rest pose, so strokes could miss after a clip had played; and the bone and clip lists in its toolbar stretched across the view.
 - **Weapon in the hand**, under the view once a job is rigged: a GLB file, or the game model of another job, is joined to the right or left hand on a bone of its own (`weapon_r` or `weapon_l`). It moves with every clip and goes into every export. By itself its narrower end goes into the palm and it points forward, 45 % as long as the character is tall; **Place weapon** in the corner of the view moves, turns and sizes it, and **Apply** reruns the Rig step in seconds.
 
 ## 2026-12-20: a brush for the skin weights

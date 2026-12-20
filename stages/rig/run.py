@@ -34,7 +34,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from riglib import (  # noqa: E402
-    BEND, Rig, bone_colours, draw, edges_of, humanoid, perpendicular, posed, rotation, torn_edges, welded,
+    BEND, Rig, bone_colours, draw, edges_of, humanoid, name_by_place, perpendicular, posed, rotation, torn_edges, welded,
 )
 from stagelib import Stage  # noqa: E402
 
@@ -378,7 +378,9 @@ def main() -> None:
         raise SystemExit("rig: SkinTokens did not finish a skeleton for any seed; see rig/comfy.log. Try another seed.")
 
     stage.progress("judge", 0.62, "Comparing the tries")
-    tries = [{"seed": seed, **measure(Rig(path), params["bone_names"])} for seed, path in made.items()]
+    rigs = {seed: Rig(path) for seed, path in made.items()}
+    renamed = {seed: name_by_place(rig, params["bone_names"]) for seed, rig in rigs.items()}
+    tries = [{"seed": seed, "named_by_place": renamed[seed], **measure(rig, params["bone_names"])} for seed, rig in rigs.items()]
     for t in tries:
         t["disagreement"] = round(disagreement(t["joints"], [o["joints"] for o in tries if o is not t], t["extent"]), 4)
         t["penalty"] = penalty(t)
@@ -389,7 +391,7 @@ def main() -> None:
     usable = best["penalty"] <= WORST_PENALTY or not params["check"]
     if not usable:
         stage.log(f"no usable skeleton: the best penalty is {best['penalty']}, the limit {WORST_PENALTY}")
-    rig = Rig(made[best["seed"]])
+    rig = rigs[best["seed"]]
     lap("judge")
 
     stage.progress("tidy", 0.75, "Tidying the weights")

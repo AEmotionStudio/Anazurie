@@ -30,6 +30,24 @@ HUMANOID = {
 }
 
 
+# The names of the standard skeleton's 22 body joints in each convention: hips; left and right thigh; spine; knees; spine;
+# feet; chest; toes; neck; shoulders; head; upper arms; forearms; hands.
+BONES = {
+    "mixamo": ["Hips", "LeftUpLeg", "RightUpLeg", "Spine", "LeftLeg", "RightLeg", "Spine1", "LeftFoot", "RightFoot", "Spine2",
+               "LeftToeBase", "RightToeBase", "Neck", "LeftShoulder", "RightShoulder", "Head", "LeftArm", "RightArm",
+               "LeftForeArm", "RightForeArm", "LeftHand", "RightHand"],
+    "ue5": ["pelvis", "thigh_l", "thigh_r", "spine_01", "calf_l", "calf_r", "spine_02", "foot_l", "foot_r", "spine_03",
+            "ball_l", "ball_r", "neck_01", "clavicle_l", "clavicle_r", "head", "upperarm_l", "upperarm_r",
+            "lowerarm_l", "lowerarm_r", "hand_l", "hand_r"],
+    "vroid": ["J_Bip_C_Hips", "J_Bip_L_UpperLeg", "J_Bip_R_UpperLeg", "J_Bip_C_Spine", "J_Bip_L_LowerLeg", "J_Bip_R_LowerLeg",
+              "J_Bip_C_Chest", "J_Bip_L_Foot", "J_Bip_R_Foot", "J_Bip_C_UpperChest", "J_Bip_L_ToeBase", "J_Bip_R_ToeBase",
+              "J_Bip_C_Neck", "J_Bip_L_Shoulder", "J_Bip_R_Shoulder", "J_Bip_C_Head", "J_Bip_L_UpperArm", "J_Bip_R_UpperArm",
+              "J_Bip_L_LowerArm", "J_Bip_R_LowerArm", "J_Bip_L_Hand", "J_Bip_R_Hand"],
+}
+WINGS = 1.8  # arms longer than this many legs are taken for wings
+ON_THE_GROUND = 0.2  # of the height: hands lower than this are feet
+
+
 def node_matrix(node: dict) -> np.ndarray:
     if "matrix" in node:
         return np.array(node["matrix"], np.float64).reshape(4, 4).T
@@ -194,7 +212,7 @@ def humanoid(rig: Rig, convention: str) -> tuple[bool | None, dict[int, tuple[in
     hips, spine, head, limbs, sides = HUMANOID[convention]
     at = {name: k for k, name in enumerate(rig.names)}
     roles: dict[int, tuple[int, int]] = {}
-    wanted = [(hips, 0, 0), (spine, 1, 0), (head, 2, 0)]
+    wanted = [(hips, 0, 0), (head, 2, 0)] + ([(spine, 1, 0)] if spine in at else [])  # a stiff body may have no spine
     for side, sign in zip(sides, (1, -1)):
         wanted += [(limb.format(S=side), 3 + i, sign) for i, limb in enumerate(limbs)]
     for name, part, sign in wanted:
@@ -205,6 +223,114 @@ def humanoid(rig: Rig, convention: str) -> tuple[bool | None, dict[int, tuple[in
     upright = up[1] > 0.7 * np.linalg.norm(up)
     feet_below = all(rig.heads[at[limbs[5].format(S=s)]][1] < rig.heads[at[hips]][1] for s in sides)
     return bool(upright and feet_below), roles
+
+
+def two_legged(rig: Rig) -> dict[int, int]:
+    """Which bone plays which of the 22 joints of BONES, told by where the bones are and how they hang together. Empty
+    unless the skeleton clearly is a body with a head above the hips, two arms and two legs: not an animal on four legs, not a bird."""
+    heads, children = rig.heads, rig.children
+    floor, height = float(rig.positions[:, 1].min()), float(np.ptp(rig.positions[:, 1]))
+
+    def length(way: list[int]) -> float:
+        return float(np.linalg.norm(np.diff(heads[way], axis=0), axis=1).sum())
+
+    def ways(bone: int) -> list[list[int]]:
+        """Every way from this bone down to a tip."""
+        return [[bone, *way] for c in children[bone] for way in ways(c)] or [[bone]]
+
+    def limb(bone: int) -> list[int]:
+        """The longest way down from here, as far as the first joint after the third that has a hand's or foot's branches."""
+        way = max(ways(bone), key=length)
+        for i, k in enumerate(way):
+            if i >= 2 and len(children[k]) > 1:
+                return way[:i + 1]
+        return way
+
+    def pair(bone: int, without: set[int]) -> tuple[list[int], list[int]] | None:
+        """The longest left and right limb that hang from this bone, if each has three joints and they match in length."""
+        found = [limb(c) for c in children[bone] if c not in without]
+        left = [w for w in found if len(w) >= 3 and heads[w[2]][0] > heads[bone][0]]
+        right = [w for w in found if len(w) >= 3 and heads[w[2]][0] < heads[bone][0]]
+        if not left or not right:
+            return None
+        left, right = max(left, key=length), max(right, key=length)
+        a, b = length(left), length(right)
+        return (left, right) if min(a, b) > 0.5 * max(a, b) else None
+
+    def lowest(way: list[int]) -> float:
+        return float(heads[way][:, 1].min())
+
+    legs = None
+    for hips in rig.order():  # the highest bone in the tree that a pair of legs hangs from
+        low = {c for c in children[hips] if min(lowest(w) for w in ways(c)) > floor + ON_THE_GROUND * height}
+        legs = pair(hips, low)
+        if legs:
+            break
+    if not legs:
+        return {}
+    above = [w for c in children[hips] if c not in (legs[0][0], legs[1][0]) for w in ways(c)]
+    best: tuple[float, list[int], tuple[list[int], list[int]]] | None = None
+    for way in above:  # the way to the head, and the pair of arms that hangs from it
+        if abs(heads[way[-1]][0] - heads[hips][0]) > 0.25 * height:
+            continue
+        trunk = [hips, *way]
+        for i, k in enumerate(trunk[:-1]):
+            arms = pair(k, {trunk[i + 1], legs[0][0], legs[1][0]})
+            if arms:
+                value = min(length(arms[0]), length(arms[1])) + float(heads[way[-1]][1] - heads[hips][1])
+                if best is None or value > best[0]:
+                    best = (value, trunk[:i + 1] + [-1] + trunk[i + 1:], arms)
+    if not best:
+        return {}
+    trunk, arms = best[1], best[2]
+    cut = trunk.index(-1)
+    spine, neck = trunk[1:cut], trunk[cut + 1:]
+    for i, k in enumerate(neck[:-1]):  # ears, eyes and hair hang from the head
+        if len(children[k]) > 1 and (i or abs(heads[neck[1]][0] - heads[k][0]) > 0.05 * height):
+            neck = neck[:i + 1]
+            break
+    top = neck[1] if len(neck) > 1 else neck[0]
+    up = heads[top] - heads[hips]
+    reach, stand = np.mean([length(w) for w in arms]), np.mean([length(w) for w in legs])
+    if (up[1] < 0.7 * np.linalg.norm(up) or reach > WINGS * stand or min(lowest(w) for w in arms) < floor + ON_THE_GROUND * height
+            or max(lowest(w) for w in legs) > heads[hips][1]):
+        return {}
+
+    roles = {0: hips, 15: top}
+    if len(neck) > 1:
+        roles[12] = neck[0]
+    if spine:
+        roles[3] = spine[0]
+    if len(spine) > 1:
+        roles[9] = spine[-1]
+    if len(spine) > 2:
+        roles[6] = spine[len(spine) // 2]
+    for side, (leg, arm) in enumerate(zip(legs, arms)):
+        for joint, k in zip((1, 4, 7, 10), leg):
+            roles[joint + side] = k
+        # With a collarbone the arm has a joint more, and starts well nearer the middle than the shoulder is.
+        out = np.abs(heads[arm, 0] - heads[hips][0])
+        collar = len(arm) > 3 and out[0] < 0.7 * out[1]
+        for joint, k in zip((13, 16, 18, 20) if collar else (16, 18, 20), arm):
+            roles[joint + side] = k
+    return {k: joint for joint, k in roles.items()}
+
+
+def name_by_place(rig: Rig, convention: str) -> bool:
+    """Give a two-legged character whose bones are named wrongly the names that belong to their places. Returns whether it did."""
+    if convention not in BONES or humanoid(rig, convention)[0]:
+        return False
+    roles = two_legged(rig)
+    if not roles:
+        return False
+    before = list(rig.names)
+    rig.names = [BONES[convention][roles[k]] if k in roles else f"bone_{k}" for k in range(len(rig.names))]
+    if not humanoid(rig, convention)[0]:
+        rig.names = before
+        return False
+    for k, node in enumerate(rig.joint_nodes):
+        rig.doc["nodes"][node]["name"] = rig.names[k]
+    return True
 
 
 def bone_colours(count: int) -> np.ndarray:

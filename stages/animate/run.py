@@ -11,9 +11,13 @@ numpy and scipy:
 * retarget: carry every joint's turn over to the bone of the same role, after
   working out how our model's rest pose differs from the standard one, and
   scale how far the body travels by the length of the legs;
+* pose: a character drawn in a squat or with its feet wide apart walks with straighter
+  legs and its feet under its hips, and a foot that is long for its leg tips less;
+* room: on a stout body the arms are held further out, by the smallest angle that keeps
+  the hands out of it, and the feet further apart when the legs would cross;
 * feet: put each ankle where the scaled motion puts it (two-bone leg solve),
   and hold a foot still for as long as the source foot is on the ground;
-* check: foot slide, the gap at the loop point, tearing and sinking into the
+* check: hands inside the body, foot slide, the gap at the loop point, tearing and sinking into the
   floor are measured for every clip on the finished animation.
 
 Only an upright two-legged skeleton with known bone names can take these clips.
@@ -40,7 +44,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from bakelib import Appender, write_glb  # noqa: E402
 from glblib import accessor, image_bytes, read_glb  # noqa: E402
-from riglib import Rig, draw, edges_of, humanoid, rotation, skinned, torn_edges  # noqa: E402
+from riglib import BONES, Rig, draw, edges_of, humanoid, rotation, skinned, torn_edges  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
 import creature  # noqa: E402
@@ -63,28 +67,17 @@ OWN = {"kimodo": {"steps": 100, "guidance": 2.0}, "hy-motion": {"steps": 50, "gu
        "unimate": {"steps": 50, "guidance": 3.0}}  # when a setting is 0
 
 FPS = 30
-# The standard skeleton's 22 body joints: each one's parent, and the bone that plays its part in each naming convention.
+# The standard skeleton's 22 body joints: each one's parent. The bones that play their parts are in riglib.BONES, in this order.
 PARENTS = [-1, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 12, 13, 14, 16, 17, 18, 19]
 PELVIS, L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE, CHEST, NECK, HEAD = 0, 1, 2, 4, 5, 7, 8, 9, 12, 15
 L_SHOULDER, R_SHOULDER, L_WRIST, R_WRIST = 16, 17, 20, 21
-BONES = {
-    "mixamo": ["Hips", "LeftUpLeg", "RightUpLeg", "Spine", "LeftLeg", "RightLeg", "Spine1", "LeftFoot", "RightFoot", "Spine2",
-               "LeftToeBase", "RightToeBase", "Neck", "LeftShoulder", "RightShoulder", "Head", "LeftArm", "RightArm",
-               "LeftForeArm", "RightForeArm", "LeftHand", "RightHand"],
-    "ue5": ["pelvis", "thigh_l", "thigh_r", "spine_01", "calf_l", "calf_r", "spine_02", "foot_l", "foot_r", "spine_03",
-            "ball_l", "ball_r", "neck_01", "clavicle_l", "clavicle_r", "head", "upperarm_l", "upperarm_r",
-            "lowerarm_l", "lowerarm_r", "hand_l", "hand_r"],
-    "vroid": ["J_Bip_C_Hips", "J_Bip_L_UpperLeg", "J_Bip_R_UpperLeg", "J_Bip_C_Spine", "J_Bip_L_LowerLeg", "J_Bip_R_LowerLeg",
-              "J_Bip_C_Chest", "J_Bip_L_Foot", "J_Bip_R_Foot", "J_Bip_C_UpperChest", "J_Bip_L_ToeBase", "J_Bip_R_ToeBase",
-              "J_Bip_C_Neck", "J_Bip_L_Shoulder", "J_Bip_R_Shoulder", "J_Bip_C_Head", "J_Bip_L_UpperArm", "J_Bip_R_UpperArm",
-              "J_Bip_L_LowerArm", "J_Bip_R_LowerArm", "J_Bip_L_Hand", "J_Bip_R_Hand"],
-}
 MIRROR = [0, 2, 1, 3, 5, 4, 6, 8, 7, 9, 11, 10, 12, 14, 13, 15, 17, 16, 19, 18, 21, 20]  # each joint's partner on the other side
 NEEDED = (PELVIS, L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE)  # without these bones there is nothing to walk on
 
 LOOP_SKIP = 6  # frames at each end of a clip that a loop may not start or end in
 LOOP_SHORTEST = 0.7  # seconds
 LOOP_NEAR_BEST = 1.3  # of the pairs of moments this close to the best match, the two furthest apart are used
+LOOP_GOOD = 0.03  # metres: every match this close counts as equally good, so a calm idle keeps its length
 LOOP_LIMIT = 0.09  # metres on the standard body: a worse match than this is not looped
 LOOP_LEAVES_OUT = 0.12  # metres: a loop may not leave out a pose further than this from every pose inside it
 TRAVELLING = 0.5  # metres a second on the standard body: a clip that gets faster than this is a walk or a run
@@ -97,6 +90,14 @@ CONTACT_SPEED = 0.30  # metres a second on the standard body: a foot slower than
 CONTACT_HEIGHT = 0.05  # metres above the standing height of the ankle
 CONTACT_SHORTEST = 3  # frames
 PIN_EASE = 4  # frames over which a foot moves on to and off its held place
+STRAIGHT = 0.95  # of their full length: how straight the legs of a character drawn in a squat are made
+FOOT_LENGTH = 0.33  # of the leg: the standard body's foot. A longer one tips less, in proportion
+FOOT_TIPS_LEAST = 0.35  # of what the motion asks
+ARMS_OUT = np.radians([0.0, 10.0, 20.0, 30.0, 40.0, 50.0])  # tried in turn
+STANCES = (0.0, 0.25, 0.5, 0.75, 1.0)  # share of the modelled foot spread that is kept, tried in turn
+INSIDE = 0.05  # share of a hand and forearm, or of a lower leg, that may be inside the rest of the body
+INSIDE_WARN = 0.10  # of a hand, over the whole clip
+ROOM_FRAMES, ROOM_POINTS = 8, 90  # what the search for room looks at: moments of the clip, and points on each limb
 TILE = 300
 SHOTS = 6
 
@@ -287,7 +288,7 @@ def find_loop(look: np.ndarray) -> tuple[int, int, float] | None:
     apart[left_out > LOOP_LEAVES_OUT] = np.inf
     if not np.isfinite(apart).any():
         return None
-    good = apart <= max(LOOP_NEAR_BEST * apart.min(), 0.02)
+    good = apart <= max(LOOP_NEAR_BEST * apart.min(), LOOP_GOOD)
     length = np.where(good, last[None] - first[:, None], -1)
     i, j = np.unravel_index(np.argmax(length - apart * 1e-3), length.shape)
     return int(first[i]), int(last[j]), float(apart[i, j])
@@ -388,20 +389,84 @@ class Fit:
         self.ground = float(rig.positions[:, 1].min())
         self.middle = (heads[link[L_HIP]] + heads[link[R_HIP]]) / 2
         body_middle = (rest[L_HIP] + rest[R_HIP]) / 2
-        self.scale = float((self.middle[1] - self.ground) / (body_middle[1] - body.floor))
+        legs = ((L_HIP, L_KNEE, L_ANKLE), (R_HIP, R_KNEE, R_ANKLE))
+        long = np.mean([np.linalg.norm(heads[link[b]] - heads[link[a]]) for leg in legs for a, b in zip(leg, leg[1:])]) * 2.0
+        ankles = np.mean([heads[link[leg[2]]][1] for leg in legs])
+        # How far the hips come up when a character drawn in a squat stands on straight legs.
+        self.raised = float(max(0.0, STRAIGHT * long - (self.middle[1] - ankles)))
+        self.scale = float((self.middle[1] + self.raised - self.ground) / (body_middle[1] - body.floor))
         self.legs = []
-        for hip, knee, ankle in ((L_HIP, L_KNEE, L_ANKLE), (R_HIP, R_KNEE, R_ANKLE)):
+        for hip, knee, ankle in legs:
+            under_hip = (heads[link[hip]] - self.middle)[0] - self.scale * (rest[hip] - body_middle)[0]
             spread = (heads[link[ankle]] - self.middle) - self.scale * (rest[ankle] - body_middle)
+            sole = rig.positions[weights[:, rig.subtree(link[ankle])].sum(axis=1) > 0.6] - heads[link[ankle]]
+            foot = float(np.ptp(sole[:, [0, 2]], axis=0).max()) / long if len(sole) else 0.0
             self.legs.append({
                 "joints": (hip, knee, ankle), "bones": (link[hip], link[knee], link[ankle]),
                 "thigh": float(np.linalg.norm(heads[link[knee]] - heads[link[hip]])),
                 "shin": float(np.linalg.norm(heads[link[ankle]] - heads[link[knee]])),
                 "ankle_height": float(heads[link[ankle]][1] - self.ground),
                 "body_ankle_height": float(rest[ankle][1] - body.floor),
-                "spread": np.array([spread[0], 0.0, spread[2]]),
+                # From the foot under the hip, as in the motion, to where it was modelled.
+                "under_hip": np.array([under_hip, 0.0, 0.0]), "modelled": np.array([spread[0], 0.0, spread[2]]),
+                "tips": float(np.clip(FOOT_LENGTH / max(foot, 1e-6), FOOT_TIPS_LEAST, 1.0)),
                 # The part of the surface the foot carries, around the ankle: what must not go through the floor.
-                "sole": rig.positions[weights[:, rig.subtree(link[ankle])].sum(axis=1) > 0.6] - heads[link[ankle]],
+                "sole": sole,
             })
+        self.room = Room(self, weights)
+
+
+def inside(points: np.ndarray, corners: np.ndarray) -> np.ndarray:
+    """Which points lie inside a surface of triangles [faces, 3, 3], by how much of the view around them it fills. The
+    surface may have holes, such as where an arm was left out."""
+    if not len(points) or not len(corners):
+        return np.zeros(len(points), dtype=bool)
+    sides = corners[None].astype(np.float32) - points[:, None, None].astype(np.float32)
+    a, b, c = sides[:, :, 0], sides[:, :, 1], sides[:, :, 2]
+    la, lb, lc = (np.sqrt((v * v).sum(-1)) for v in (a, b, c))
+    solid = (a * np.cross(b, c)).sum(-1)
+    flat = la * lb * lc + (a * b).sum(-1) * lc + (b * c).sum(-1) * la + (c * a).sum(-1) * lb
+    return np.abs(np.arctan2(solid, flat).sum(axis=1)) / (2.0 * np.pi) > 0.5
+
+
+class Room:
+    """Whether the limbs run into the rest of the body: which points to look at, and which faces they must stay out of."""
+
+    def __init__(self, fit: Fit, weights: np.ndarray) -> None:
+        rig, link = fit.rig, fit.link
+        self.rig, self.weights = rig, weights
+
+        def held_by(*joints: int) -> np.ndarray:
+            bones = sorted({k for j in joints if link[j] >= 0 for k in rig.subtree(link[j])})
+            return weights[:, bones].sum(axis=1)
+
+        def some(share: np.ndarray, faces: np.ndarray) -> np.ndarray:
+            """Points a limb carries, evenly picked, without those that are inside already as modelled."""
+            found = np.flatnonzero(share > 0.6)
+            found = found[np.linspace(0, len(found) - 1, min(len(found), ROOM_POINTS)).astype(int)] if len(found) else found
+            return found[~inside(rig.positions[found], rig.positions[faces])]
+
+        self.arms = link[L_SHOULDER] >= 0 and link[R_SHOULDER] >= 0
+        trunk = rig.faces[(held_by(L_SHOULDER, R_SHOULDER)[rig.faces] < 0.3).all(axis=1)]
+        # Each entry: the points, and the faces they must stay out of.
+        self.limbs = {}
+        for name, joints in (("left arm", (18, L_WRIST)), ("right arm", (19, R_WRIST)), ("left hand", (L_WRIST,)), ("right hand", (R_WRIST,))):
+            self.limbs[name] = (some(held_by(*joints), trunk), trunk)
+        for name, knee, other in (("left leg", L_KNEE, R_HIP), ("right leg", R_KNEE, L_HIP)):
+            faces = rig.faces[(held_by(other)[rig.faces] > 0.6).all(axis=1)]
+            self.limbs[name] = (some(held_by(knee), faces), faces)
+
+    def shares(self, result: dict, names: tuple[str, ...], frames: int = ROOM_FRAMES) -> np.ndarray:
+        """For each limb named, the share of it that is inside the body at moments spread over the clip. [limbs, moments]"""
+        turn, at = result["fixed"]
+        moments = np.unique(np.linspace(0, len(turn) - 1, frames).astype(int))
+        out = np.zeros((len(names), len(moments)))
+        for m, t in enumerate(moments):
+            shape = skinned(self.rig, self.weights, turn[t], at[t])
+            for n, name in enumerate(names):
+                points, faces = self.limbs[name]
+                out[n, m] = inside(shape[points], shape[faces]).mean() if len(points) else 0.0
+        return out
 
 
 def next_linked_up(link: list[int], j: int) -> int | None:
@@ -457,12 +522,24 @@ def held(goal: np.ndarray, on: np.ndarray, floor_height: float) -> np.ndarray:
     return out + ease[:, None] * (place - out)
 
 
-def retarget(fit: Fit, turns: np.ndarray, root: np.ndarray, loop: bool, lock_feet: bool) -> dict:
-    """The clip on the model's skeleton. Returns each bone's rotation away from rest [frames, bones, 3, 3] and its
+def retarget(fit: Fit, turns: np.ndarray, root: np.ndarray, loop: bool, lock_feet: bool, arms_out: tuple[float, float] = (0.0, 0.0),
+             stance: float = 0.0) -> dict:
+    """The clip on the model's skeleton, with the arms held out by these angles and this share of the modelled foot
+    spread. Returns each bone's rotation away from rest [frames, bones, 3, 3] and its
     joint's position, with and without the foot work, and which frames each foot is on the ground."""
+    from scipy.spatial.transform import Rotation
+
     rig, body, link, scale = fit.rig, fit.body, fit.link, fit.scale
     world, at = body.placed(turns, root)
     frames = len(turns)
+    facing = about_upright(heading(world[:, 0]))
+    for leg in fit.legs:
+        if leg["tips"] < 1.0:  # a long foot on a short leg: tipped as far as a person's it would push the leg up
+            ankle = leg["joints"][2]
+            before = world[:, ankle].copy()
+            level = np.swapaxes(facing, -1, -2) @ before
+            world[:, ankle] = facing @ part_of(level, np.full(frames, leg["tips"]))
+            world[:, ankle + 3] = world[:, ankle] @ np.swapaxes(before, -1, -2) @ world[:, ankle + 3]
     turn = np.empty((frames, len(rig.names), 3, 3))
     for k in rig.order():
         if k in fit.joint_of:
@@ -471,6 +548,14 @@ def retarget(fit: Fit, turns: np.ndarray, root: np.ndarray, loop: bool, lock_fee
             turn[:, k] = turn[:, rig.parents[k]]
         else:
             turn[:, k] = np.eye(3)
+
+    for shoulder, angle, side in ((L_SHOULDER, arms_out[0], 1.0), (R_SHOULDER, arms_out[1], -1.0)):
+        if angle:  # about the chest's forward axis; an arm that is raised already is left where it is
+            chest, upper = world[:, CHEST], world[:, shoulder] @ unit(body.offsets[shoulder + 2])
+            hangs = np.clip(-(upper * chest[:, :, 1]).sum(axis=1) / 0.5, 0.0, 1.0)
+            out = Rotation.from_rotvec(chest[:, :, 2] * (side * angle * hangs)[:, None]).as_matrix()
+            bones = rig.subtree(link[shoulder])
+            turn[:, bones] = out[:, None] @ turn[:, bones]
 
     hips = link[PELVIS]
     turn[:, fit.carried] = turn[:, [hips]]
@@ -482,12 +567,11 @@ def retarget(fit: Fit, turns: np.ndarray, root: np.ndarray, loop: bool, lock_fee
     travel[np.abs(travel) < 1e-9] = 0.0
 
     turn_fixed = turn.copy()
-    facing = about_upright(heading(world[:, 0]))
     grounded = []
     for leg in fit.legs:
         hip, knee, ankle = leg["joints"]
         b_hip, b_knee, b_ankle = leg["bones"]
-        goal = shift + scale * at[:, ankle] + np.einsum("tab,b->ta", facing, leg["spread"])
+        goal = shift + scale * at[:, ankle] + np.einsum("tab,b->ta", facing, leg["under_hip"] + stance * (leg["modelled"] - leg["under_hip"]))
         goal[:, 1] = fit.ground + leg["ankle_height"] + scale * (at[:, ankle, 1] - leg["body_ankle_height"])
         on = contacts(at[:, ankle, 1], at[:, ankle][:, [0, 2]], leg["body_ankle_height"])
         if lock_feet:
@@ -524,6 +608,42 @@ def retarget(fit: Fit, turns: np.ndarray, root: np.ndarray, loop: bool, lock_fee
                 turn_fixed[:, k] = turn_fixed[:, rig.parents[k]]
     return {"plain": (turn, plain), "fixed": (turn_fixed, positions(fit, turn_fixed, hips_at)), "grounded": grounded,
             "travel": travel}
+
+
+def with_room(fit: Fit, turns: np.ndarray, root: np.ndarray, loop: bool, lock_feet: bool) -> tuple[dict, dict]:
+    """The clip on the model's skeleton with the arms and feet just far enough out, and what that took."""
+    def tried(arms: tuple[float, float], stance: float) -> dict:
+        return retarget(fit, turns, root, loop, lock_feet, arms, stance)
+
+    def first_free(worst: list[float]) -> int:
+        """The first try without trouble; when none is, the first that is about as good as the best."""
+        free = [i for i, share in enumerate(worst) if share <= INSIDE]
+        return free[0] if free else next(i for i, share in enumerate(worst) if share <= min(worst) + 0.02)
+
+    worst = []
+    for stance in STANCES:
+        worst.append(float(fit.room.shares(tried((0.0, 0.0), stance), ("left leg", "right leg")).max()))
+        if worst[-1] <= INSIDE:
+            break
+    stance = STANCES[first_free(worst)]
+    angles = [0.0, 0.0]
+    if fit.room.arms:
+        sides: list[list[float]] = [[], []]
+        for angle in ARMS_OUT:
+            shares = fit.room.shares(tried((angle, angle), stance), ("left arm", "right arm")).max(axis=1)
+            for side in (0, 1):
+                sides[side].append(float(shares[side]))
+            if shares.max() <= INSIDE:
+                break
+        angles = [float(ARMS_OUT[first_free(side)]) for side in sides]
+    result = tried((angles[0], angles[1]), stance)
+    hands = fit.room.shares(result, ("left hand", "right hand"), 2 * ROOM_FRAMES)
+    return result, {
+        "arms_held_out_degrees": [round(float(np.degrees(angle))) for angle in angles],
+        "stance_kept": stance,
+        "hands_inside_body": round(float(hands.mean()), 3),
+        "hands_inside_body_worst": round(float(hands.mean(axis=0).max()), 3),
+    }
 
 
 # -- measuring a clip ---------------------------------------------------------------------------
@@ -855,8 +975,9 @@ def main() -> None:
         looped = bool(found and found[2] <= LOOP_LIMIT)
         if looped:
             turns, root = closed(turns, root, found[0], found[1])
-        result = retarget(fit, turns, root, looped, params["lock_feet"])
+        result, room = with_room(fit, turns, root, looped, params["lock_feet"])
         metrics, shapes = measure(fit, weights, result, looped)
+        metrics |= room
         turn, at = result["fixed"]
         if looped and params["in_place"]:
             walked = np.linspace(0.0, 1.0, len(at))[:, None] * result["travel"]
@@ -877,6 +998,8 @@ def main() -> None:
     sheet(fit, clips, vertex_colours(source, len(rig.positions))).save(picture)
     lap("write")
 
+    sunk = [clip["name"] for clip in clips if clip["metrics"].get("hands_inside_body", 0.0) > INSIDE_WARN]
+    warnings = [f"The hands still sink into the body in {', '.join(sunk)}."] if sunk else []
     stage.finish({"mesh": stage.relative(out), "clips": stage.relative(picture)}, {
         "clips": {clip["name"]: clip["metrics"] for clip in clips},
         "bones_moved": sorted({rig.names[k] for clip in clips for k in clip["tracks"]}),
@@ -887,6 +1010,7 @@ def main() -> None:
             "scale": round(fit.scale, 4)}),
         "bytes": out.stat().st_size,
         "timings": timings,
+        "warnings": warnings,
     })
 
 

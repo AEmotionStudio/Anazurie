@@ -71,7 +71,7 @@ def settings(character: dict, extra: list[str]) -> list[str]:
     if character.get("animal"):
         chosen |= {"pose.enabled": "false", "animate.clips": character["animal"], "concept.pose": "as described"}
     if character.get("limbless"):
-        chosen["rig.body"] = "limbless"
+        chosen |= {"rig.body": "limbless", "concept.pose": "auto"}  # drawn stretched out
     words = [f"{key}={value}" for key, value in chosen.items()] + extra
     return [word for entry in words for word in ("--set", entry)]
 

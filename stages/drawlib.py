@@ -36,6 +36,14 @@ ANIMALS = re.compile(r"\b(horse|pony|foal|donkey|zebra|unicorn|dog|puppy|cat|kit
                      r"quadruped|four-legged)(s|es)?\b|\bwolves\b", re.IGNORECASE)
 UPRIGHT = re.compile(r"\b(upright|two legs|two-legged|bipedal|humanoid|anthropomorphic|[ta][- ]?pose)\b", re.IGNORECASE)
 
+# Bodies without limbs. Coiled up, such a body touches itself, and the mesh grows together where it does.
+LIMBLESS = re.compile(r"\b(snake|serpent|python|cobra|viper|rattlesnake|boa|eel|worm|earthworm)s?\b", re.IGNORECASE)
+
+
+def names_limbless(text: str) -> bool:
+    """Whether a description names a snake or the like, that is not said to stand upright."""
+    return bool(LIMBLESS.search(text)) and not UPRIGHT.search(text)
+
 
 def names_animal(text: str) -> bool:
     """Whether a description names an animal that is not said to stand upright."""

@@ -1,6 +1,9 @@
 """Telling a two-legged character by where its bones are."""
 
+import numpy as np
 from conftest import FIGURE, write_figure
+
+import limbless
 from riglib import BONES, Rig, humanoid, name_by_place, two_legged
 
 NAMES = [bone[0] for bone in FIGURE]
@@ -52,3 +55,34 @@ def test_an_animal_on_four_legs_is_not_a_person(tmp_path):
                       (side + part + "3", side + part + "2", (sign * .1, .03, z), (sign * .1, .02, z + .05))]
     rig = Rig(write_figure(tmp_path / "dog.glb", bones))
     assert two_legged(rig) == {} and not name_by_place(rig, "mixamo")
+
+
+def tube(line, radius=.05, around=12):
+    """A closed tube along a line in the XZ plane."""
+    ahead = np.gradient(line, axis=0)
+    side = np.stack([ahead[:, 2], np.zeros(len(line)), -ahead[:, 0]], axis=1) / np.linalg.norm(ahead, axis=1)[:, None]
+    turn = np.linspace(0, 2 * np.pi, around, endpoint=False)
+    rings = line[:, None] + radius * (np.cos(turn)[None, :, None] * side[:, None] + np.sin(turn)[None, :, None] * np.array([0, 1.0, 0]))
+    points = np.concatenate([rings.reshape(-1, 3), line[:1], line[-1:]])
+    faces, last = [], (len(line) - 1) * around
+    for k in range(around):
+        n = (k + 1) % around
+        faces += [(len(points) - 2, k, n), (len(points) - 1, last + n, last + k)]
+        for i in range(0, last, around):
+            faces += [(i + k, i + around + k, i + n), (i + n, i + around + k, i + around + n)]
+    return points, np.array(faces)
+
+
+def test_a_coil_that_touches_itself_is_noticed():
+    t = np.linspace(0, 1, 80)
+    points, faces = tube(np.stack([.15 * np.sin(2 * np.pi * t), 0 * t, 1.6 * t], axis=1))
+    assert limbless.body_of(points, faces, sure=True).astray < .01
+    # A wide loop whose two ends have grown together (small ones straighten out by themselves): a bridge joins the skin where they pass each other.
+    t = np.linspace(.12, 1, 120)
+    ring = np.stack([1.0 * np.sin(2 * np.pi * t), 0 * t, 1.0 * np.cos(2 * np.pi * t)], axis=1)
+    tail = ring[:1] + np.linspace(1, 0, 40, endpoint=False)[:, None] * np.array([[2.0, 0, .4]])
+    head = ring[-1:] + np.linspace(0, 1, 41)[1:, None] * np.array([[-2.0, 0, .4]])
+    points, faces = tube(np.concatenate([tail, ring, head]))
+    a, b = 38 * 12, (40 + 120 + 1) * 12
+    faces = np.concatenate([faces, [(a + k, b + k, b + (k + 1) % 12) for k in range(12)]])
+    assert limbless.body_of(points, faces, sure=True).astray > .2

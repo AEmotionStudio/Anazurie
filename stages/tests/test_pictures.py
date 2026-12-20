@@ -1,5 +1,7 @@
 """The neutral pose, and which picture the later stages read."""
 
+import json
+
 import pytest
 from conftest import load
 from PIL import Image
@@ -47,3 +49,15 @@ def test_the_detail_pass_stays_within_the_graphics_memory():
     assert 75000 < geometry.tokens_that_fit(10800, 1024) < 78000
     assert geometry.tokens_that_fit(10800, 1536) < 75000
     assert geometry.tokens_that_fit(23000, 1024) > 120000
+
+
+@pytest.mark.parametrize("prompt, rig, wanted", [
+    ("a tall knight", {"enabled": True}, "POSE"), ("a tall knight", {"enabled": False}, ""), ("a brown horse", {"enabled": True}, ""),
+    ("a green snake", {"enabled": True}, "STRETCHED"), ("a green snake", {"enabled": False}, ""),
+    ("a long dragon", {"enabled": True, "body": "limbless"}, "STRETCHED"),
+])
+def test_the_pose_suits_the_skeleton(stage_of, tmp_path, prompt, rig, wanted):
+    concept = load("concept")
+    stage = stage_of("concept", {"pose": "auto", "framing": True, "prompt": prompt})
+    (tmp_path / "job" / "job.json").write_text(json.dumps({"params": {"rig": rig}}))
+    assert concept.wanted_pose(stage) == (getattr(concept, wanted) if wanted else "")

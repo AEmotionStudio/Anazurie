@@ -49,7 +49,7 @@ default = "auto"
 choices = ["auto", "neutral", "as described"]
 label = "Pose"
 help = """
-auto: a neutral pose when the job also makes a skeleton and the description does not name an animal, otherwise as described.
+auto: a neutral pose when the job also makes a skeleton and the description does not name an animal; a snake or the like is drawn stretched out instead of coiled. Otherwise as described.
 neutral: standing upright, arms held out from the body. Skeletons come out far better from it. For characters on two legs, also animals that stand upright; others would be drawn with human arms.
 as described: nothing is said about the pose."""
 

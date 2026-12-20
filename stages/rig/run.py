@@ -27,7 +27,7 @@ import json
 import shutil
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -198,6 +198,9 @@ WORST_PENALTY = 1.5
 POOR = ("No usable skeleton came out of {tries} tries, so the model goes on without one. It works best when the picture shows "
         "the character upright, with the arms well away from the body: switch on Neutral pose to have it redrawn like that. "
         "You can also run this step again with a new seed.")
+ASTRAY_WARN = 0.05  # share of a limbless body's surface that lies away from its middle line
+COILED = ("The body touches itself, as a coiled snake does, so its bones pass a loop by and that piece will not bend along. Use a "
+          "picture where the body lies stretched out and no part of it touches another.")
 
 
 # -- tidying the weights -------------------------------------------------------------
@@ -359,9 +362,11 @@ def main() -> None:
     out = stage.out_dir / "rigged.glb"
     if params["body"] != "limbs":
         stage.progress("rig", 0.02, "Looking for limbs")
-        if limbless.rigged(source, out, params["bone_names"], sure=params["body"] == "limbless"):
+        body = limbless.rigged(source, out, params["bone_names"], sure=params["body"] == "limbless")
+        if body is not None:
             lap("limbless")
-            finish(stage, {"body": "limbless"}, timings, lap)
+            made = {"body": "limbless", "used_models": [], "astray": round(body.astray, 4)}
+            finish(stage, made, timings, lap, doubts=[COILED] if body.astray > ASTRAY_WARN else [])
             return
         if params["body"] == "limbless":
             raise SystemExit("rig: this model cannot be given a skeleton without limbs; set Body to auto")
@@ -411,7 +416,8 @@ def main() -> None:
     }, timings, lap, usable)
 
 
-def finish(stage: Stage, made: dict, timings: dict[str, float], lap: Callable[[str], None], usable: bool = True) -> None:
+def finish(stage: Stage, made: dict, timings: dict[str, float], lap: Callable[[str], None], usable: bool = True,
+           doubts: Sequence[str] = ()) -> None:
     """Measure the rigged model, draw its two pictures and hand it on; only the pictures when the skeleton is not usable."""
     params = stage.params
     out = stage.out_dir / "rigged.glb"
@@ -441,7 +447,7 @@ def finish(stage: Stage, made: dict, timings: dict[str, float], lap: Callable[[s
     metrics = {
         **made,
         "usable": usable,
-        "warnings": [] if usable else [POOR.format(tries=len(made["tries"]))],
+        "warnings": [*doubts] if usable else [*doubts, POOR.format(tries=len(made["tries"]))],
         "bones": len(final.names),
         "bone_names": final.names,
         "humanoid": upright,

@@ -2,7 +2,7 @@ name = "retopo"
 title = "Low-poly mesh"
 description = "Optional. Rebuilds the model as a light game mesh of a few thousand vertices, laid out much as an artist would model it."
 order = 5
-command = [".venv/bin/python", "run.py"]
+command = [".prepare/bin/python", "run.py"]  # the bridge stage's environment; LATO.2 is started in its own
 
 [[inputs]]
 key = "mesh"
@@ -29,16 +29,26 @@ key = "enabled"
 type = "bool"
 default = false
 label = "Make a low-poly mesh"
-help = "For games and animation. Needs LATO.2 among your models, and about 8 GB of free graphics memory."
+help = "For games and animation."
+
+[[settings]]
+key = "method"
+type = "string"
+default = "lato2"
+choices = ["lato2", "reduce"]
+label = "Way of making it"
+help = """
+lato2: LATO.2 builds new triangles that follow the shape, more even ones. Faces, glasses and other thin parts come out rough. Needs about 8 GB of free graphics memory and takes over a minute.
+reduce: takes triangles away from the detailed mesh. Keeps faces and thin parts much closer to the original. The triangles are less regular. Needs no model and no graphics card, and takes seconds."""
 
 [[settings]]
 key = "vertex_count"
 type = "int"
 default = 4000
 min = 200
-max = 5000
+max = 20000
 label = "Vertices"
-help = "How many points the low-poly mesh has. It gets about twice as many triangles. 5000 is the most this model can make."
+help = "How many points the low-poly mesh has. It gets about twice as many triangles. LATO.2 makes 5000 at most."
 
 [[settings]]
 key = "seed"
@@ -102,3 +112,4 @@ help = "Removes loose floating bits with less than this share of all triangles: 
 # What has to be on disk for this stage to run; the start-up screen checks it.
 [[requires]]
 model = "lato2"
+when = "method=lato2"

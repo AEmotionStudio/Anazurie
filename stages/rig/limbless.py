@@ -20,6 +20,7 @@ SLENDER = 7.0  # a body at least this many times as long as it is thick
 WHOLE = 0.85  # share of the slices along it that must be one ring each; arms and legs make it two or more
 MOST = 0.8  # of the surface that must be the body itself and not loose parts
 UNEVEN = 0.12  # change in thickness from slice to slice, as a share of it: 0.04 and 0.05 on two snakes, 0.25 and more where a body sits between limbs
+ASTRAY = 3.0  # times the distance from the line that a quarter of the surface keeps within; further out, a piece of surface is not around it
 SLICES = 64
 JOINTS = (12, 28)
 APART = 1.6  # joints stand this many body radii apart, within those numbers
@@ -28,10 +29,11 @@ FINE = 24000  # the surface is divided until it has this many vertices, so that 
 
 class Body:
     """The middle line of a limbless body: ``line`` from tail to head, ``run`` the length up to each of its points,
-    ``radius`` the thickness there, and ``along`` how far from the tail each vertex of the model lies."""
+    ``radius`` the thickness there, ``along`` how far from the tail each vertex of the model lies, and ``astray`` the
+    share of the surface that lies nowhere near the line."""
 
-    def __init__(self, line: np.ndarray, radius: np.ndarray, along: np.ndarray) -> None:
-        self.line, self.radius, self.along = line, radius, along
+    def __init__(self, line: np.ndarray, radius: np.ndarray, along: np.ndarray, astray: float = 0.0) -> None:
+        self.line, self.radius, self.along, self.astray = line, radius, along, astray
         self.run = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
 
     def at(self, run: np.ndarray) -> np.ndarray:
@@ -151,6 +153,8 @@ def body_of(positions: np.ndarray, faces: np.ndarray, sure: bool = False) -> Bod
     spot = np.interp((along / whole) * SLICES - 0.5, np.arange(-1, SLICES + 1), run)
     along = on_line(skin, spot, line, 0.08 * run[-1])
     away = np.linalg.norm(skin - np.stack([np.interp(along, run, line[:, i]) for i in range(3)], axis=1), axis=1)
+    # Where coils have grown together, the walk took the short way through the contact and left a loop aside.
+    astray = float((away > ASTRAY * float(np.quantile(away, 0.25))).mean())
     which = np.clip(np.searchsorted(run, along) - 1, 0, len(line) - 1)
     count = np.bincount(which, minlength=len(line))
     filled = np.flatnonzero(count)
@@ -170,7 +174,7 @@ def body_of(positions: np.ndarray, faces: np.ndarray, sure: bool = False) -> Bod
     votes = 2.0 * (b - a) / max(a, b) + 2.0 * (line[-1][1] - line[0][1]) / size + 0.3 * (line[-1][2] - line[0][2]) / size
     if votes < 0:
         line, radius, of_vertex = line[::-1], radius[::-1], run[-1] - of_vertex
-    return Body(line, radius, of_vertex)
+    return Body(line, radius, of_vertex, astray)
 
 
 NAMES = {  # the middle, the front, the neck, the head, the tail
@@ -210,19 +214,19 @@ def skeleton(body: Body, convention: str) -> tuple[list[str], list[int], np.ndar
     return names, parents, heads, weights
 
 
-def rigged(source: Path, out: Path, convention: str, sure: bool = False) -> bool:
-    """Write the model with such a skeleton, or return False when the model has limbs."""
+def rigged(source: Path, out: Path, convention: str, sure: bool = False) -> Body | None:
+    """Write the model with such a skeleton and return its body, or None when the model has limbs."""
     doc, blob = read_glb(source)
     holders = [i for i, node in enumerate(doc["nodes"]) if "mesh" in node]
     primitives = [p for m in doc["meshes"] for p in m["primitives"]]
     if len(holders) != 1 or len(primitives) != 1 or any(k in doc["nodes"][holders[0]] for k in ("matrix", "rotation", "scale", "translation")):
-        return False
+        return None
     prim = primitives[0]
     positions = accessor(doc, blob, prim["attributes"]["POSITION"]).astype(np.float64)
     faces = accessor(doc, blob, prim["indices"]).reshape(-1, 3).astype(np.int64)
     body = body_of(positions, faces, sure)
     if body is None:
-        return False
+        return None
     names, parents, heads, weights = skeleton(body, convention)
 
     more = Appender(doc, blob)
@@ -251,4 +255,4 @@ def rigged(source: Path, out: Path, convention: str, sure: bool = False) -> bool
     doc["nodes"][holders[0]]["skin"] = len(doc["skins"]) - 1
     doc["scenes"][doc.get("scene", 0)]["nodes"].append(start)
     write_glb(out, doc, more.blob())
-    return True
+    return body

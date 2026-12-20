@@ -1,5 +1,8 @@
 """Mesh work: the low-poly mesh moved onto the detailed one, and cutting into parts."""
 
+import json
+import sys
+
 import numpy as np
 import pytest
 import trimesh
@@ -24,6 +27,19 @@ def test_a_vertex_far_from_any_surface_stays():
     low = trimesh.creation.icosphere(subdivisions=2, radius=0.4)
     moved, count = retopo.onto_surface(low, trimesh.creation.icosphere(subdivisions=4, radius=0.5))
     assert count == 0 and np.allclose(moved.vertices, low.vertices)
+
+
+def test_reducing_makes_a_closed_mesh_of_the_wanted_size(stage_of, tmp_path):
+    (tmp_path / "job" / "bridge").mkdir(parents=True)
+    trimesh.creation.icosphere(subdivisions=6, radius=0.5).export(tmp_path / "job" / "bridge" / "mesh.glb")
+    retopo = load("retopo")
+    stage = stage_of("retopo", {"enabled": True, "method": "reduce", "vertex_count": 2000}, {"bridge": {"outputs": {"mesh": "bridge/mesh.glb"}}})
+    sys.argv = ["run.py", "--job", str(stage.job_dir)]
+    retopo.main()
+    result = json.loads((tmp_path / "job" / "retopo" / "result.json").read_text())
+    low = trimesh.load(tmp_path / "job" / result["outputs"]["mesh"], force="mesh")
+    low.merge_vertices()
+    assert "raw_mesh" not in result["outputs"] and low.is_watertight and 1800 < len(low.vertices) < 2200
 
 
 @pytest.mark.parametrize("cuts", [1, 2, 3])

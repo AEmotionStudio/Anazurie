@@ -1,4 +1,6 @@
-"""Retopology stage: rebuild the prepared mesh as a low-poly game mesh with LATO.2.
+"""Retopology stage: make a low-poly game mesh from the prepared mesh, with LATO.2 or by taking triangles away.
+
+This file runs in the bridge stage's environment (`.prepare` is a link to it); LATO.2 has its own, `.venv`.
 
 LATO.2 runs through the ComfyUI-LATO2 runner (vendor/ComfyUI-LATO2, GPL-3.0),
 started here as its own process. The runner removes hidden inner walls, runs
@@ -24,10 +26,11 @@ import numpy as np
 import trimesh
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from meshlib import keep_large_parts  # noqa: E402
+from meshlib import keep_large_parts, reduce_faces  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
+LATO_MOST = 5000  # vertices
 ROOT = STAGE_DIR.parent.parent
 PORT = STAGE_DIR / "vendor" / "ComfyUI-LATO2"
 LATO = STAGE_DIR / "vendor" / "LATO.2"
@@ -207,7 +210,7 @@ def surface_distance(low: trimesh.Trimesh, high: trimesh.Trimesh) -> dict:
 def run_lato(stage: Stage, source: Path, raw_out: Path, view_out: Path, models: Path) -> list[str]:
     p = stage.params
     command = [
-        sys.executable, "-u", str(RUNNER),
+        str(STAGE_DIR / ".venv" / "bin" / "python"), "-u", str(RUNNER),
         "--repo", str(LATO), "--ckpt", str(models), "--dino_hub_dir", str(models / "dinov2"),
         "--input", str(source), "--output", str(raw_out), "--condition_image", str(view_out),
         "--vert_num", str(int(p["vertex_count"])), "--seed", str(int(p["seed"])),
@@ -257,12 +260,16 @@ def main() -> None:
         stage.finish({}, {"skipped": True})
         return
 
+    lato = p["method"] == "lato2"
     models = models_dir()
-    check_setup(models)
+    if lato:
+        check_setup(models)
+        p["vertex_count"] = min(int(p["vertex_count"]), LATO_MOST)
     source = stage.job_path(stage.previous_result("bridge")["outputs"]["mesh"])
     if not source.is_file():
         raise SystemExit(f"retopo: prepared mesh not found: {source}")
-    stage.require_free_gpu("lato2", 8000)
+    if lato:
+        stage.require_free_gpu("lato2", 8000)
 
     timings: dict[str, float] = {}
     raw_out = stage.out_dir / "lato_raw.glb"
@@ -271,14 +278,22 @@ def main() -> None:
     for stale in (raw_out, view_out, out_path):
         stale.unlink(missing_ok=True)
 
-    stage.progress("lato2", 0.0, f"Rebuilding {source.name} with about {int(p['vertex_count']):,} vertices")
+    prepared = load_mesh(source)
     t = time.monotonic()
-    run_lato(stage, source, raw_out, view_out, models)
-    timings["lato2"] = time.monotonic() - t
+    if lato:
+        stage.progress("lato2", 0.0, f"Rebuilding {source.name} with about {int(p['vertex_count']):,} vertices")
+        run_lato(stage, source, raw_out, view_out, models)
+        raw = load_mesh(raw_out)
+    else:
+        stage.progress("reduce", 0.1, f"Reducing {source.name} to about {int(p['vertex_count']):,} vertices")
+        whole = trimesh.Trimesh(vertices=np.asarray(prepared.vertices), faces=np.asarray(prepared.faces), process=False)
+        whole.merge_vertices()
+        vertices, faces = reduce_faces(np.asarray(whole.vertices), np.asarray(whole.faces), 2 * int(p["vertex_count"]))
+        raw = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+    timings[p["method"]] = time.monotonic() - t
 
     stage.progress("clean", 0.92, "Removing loose parts")
     t = time.monotonic()
-    raw = load_mesh(raw_out)
     raw_counts = topology(raw)
     mesh = trimesh.Trimesh(vertices=np.asarray(raw.vertices), faces=np.asarray(raw.faces), process=False)
     mesh.merge_vertices()
@@ -288,9 +303,10 @@ def main() -> None:
     mesh.remove_unreferenced_vertices()
     if len(mesh.faces) == 0:
         raise SystemExit("retopo: nothing was left of the mesh after cleaning")
-    prepared = load_mesh(source)
-    mesh, faces_turned = fix_winding(mesh, prepared)
-    mesh, moved = onto_surface(mesh, prepared)
+    faces_turned = moved = 0
+    if lato:
+        mesh, faces_turned = fix_winding(mesh, prepared)
+        mesh, moved = onto_surface(mesh, prepared)
     timings["clean"] = time.monotonic() - t
 
     stage.progress("measure", 0.95, "Measuring the result")
@@ -310,7 +326,9 @@ def main() -> None:
     low.vertex_normals  # computed now so the GLB carries smooth normals
     low.export(out_path)
 
-    outputs = {"mesh": stage.relative(out_path), "raw_mesh": stage.relative(raw_out)}
+    outputs = {"mesh": stage.relative(out_path)}
+    if lato:
+        outputs["raw_mesh"] = stage.relative(raw_out)
     if view_out.is_file():
         outputs["view"] = stage.relative(view_out)
     stage.log(
@@ -321,6 +339,7 @@ def main() -> None:
     stage.finish(
         outputs=outputs,
         metrics={
+            "method": p["method"],
             "faces_in": int(len(prepared.faces)),
             **counts,
             "parts_removed": parts_removed,

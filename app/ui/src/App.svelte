@@ -222,14 +222,21 @@
       .filter(Boolean),
   );
 
-  async function animateWith(names: string[], words: boolean) {
+  const ownClips = $derived(
+    String(selected?.params.animate?.own ?? "")
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+
+  async function animateWith(names: string[], words: boolean, mine: string[]) {
     if (!selected) return;
     problem = "";
     const files = stages.find((m) => m.name === "animate")?.settings.filter((s) => s.type === "path").map((s) => s.key) ?? [];
     const kept = Object.fromEntries(Object.entries(selected.params.animate ?? {}).filter(([key]) => !files.includes(key)));
     const model = words ? (kept.model === "library" ? "auto" : (kept.model ?? "auto")) : "library";
     try {
-      upsert(await rerunJob(selected.id, "animate", { animate: { ...kept, enabled: true, library: names.join("; "), model } }));
+      upsert(await rerunJob(selected.id, "animate", { animate: { ...kept, enabled: true, library: names.join("; "), own: mine.join("; "), model } }));
       pick = "animate.mesh";
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
@@ -644,7 +651,7 @@
       </p>
     {/if}
     {#if canAnimate && selected}
-      <ClipLibrary job={selected.id} chosen={readyClips} wordsToo={selected?.params.animate?.model !== "library"} onapply={animateWith} />
+      <ClipLibrary job={selected.id} chosen={readyClips} chosenOwn={ownClips} wordsToo={selected?.params.animate?.model !== "library"} onapply={animateWith} />
     {/if}
     {#if canExport}
       <p class="downloads export">

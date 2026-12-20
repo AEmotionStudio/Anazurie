@@ -34,7 +34,7 @@ SOFTWARE.
 
 ## Built into the page and the server
 
-Building Anazurie links in open-source libraries that are fetched at build time and are not kept here: [three.js](https://github.com/mrdoob/three.js) and [Svelte](https://github.com/sveltejs/svelte) (both MIT) in the page, and the Rust crates named in `app/server/Cargo.lock` (MIT, Apache-2.0, BSD and similar permissive licences) in the server. One of them is [foil](https://github.com/codepawl/foil) (MIT, Copyright (c) 2026 CodePawl), which packs and unwraps the low-poly UVs. Anyone who passes on a built copy has to include those libraries' notices with it.
+Building Anazurie links in open-source libraries that are fetched at build time and are not kept here: [three.js](https://github.com/mrdoob/three.js) and [Svelte](https://github.com/sveltejs/svelte) (both MIT) in the page, and the Rust crates named in `app/server/Cargo.lock` (MIT, Apache-2.0, BSD and similar permissive licences) in the server. One of them is [foil](https://github.com/codepawl/foil) (MIT, Copyright (c) 2026 CodePawl), which packs and unwraps the low-poly UVs. Another is [ufbx](https://github.com/ufbx/ufbx-rust) (MIT or Unlicense, by Samuli Raivio), which reads the FBX animation files you add. Anyone who passes on a built copy has to include those libraries' notices with it.
 
 ## Downloaded when you set Anazurie up
 

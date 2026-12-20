@@ -1,6 +1,7 @@
 //! `studio`: runs the Anazurie pipeline from the command line or serves the local UI.
 
 mod console;
+mod fbx;
 mod http;
 mod jobs;
 mod logo;
@@ -112,6 +113,12 @@ enum Cmd {
         from: String,
         #[arg(long = "set", value_name = "STAGE.KEY=VALUE")]
         set: Vec<String>,
+    },
+    /// Add animation files of your own (FBX or GLB) to a job; set animate.own to their names to use them.
+    Clip {
+        /// Job id (folder name under jobs/).
+        job: String,
+        files: Vec<PathBuf>,
     },
     /// Serve the browser UI on this machine only.
     Serve {
@@ -455,6 +462,16 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
                 }
             }
             follow(&hub, &job, || hub.resume(&job)).await
+        }
+        Cmd::Clip { job, files } => {
+            let dir = hub.job_dir(&job).ok_or_else(|| format!("no job {job:?}"))?;
+            for file in &files {
+                let data = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+                let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                let (kept, animations) = fbx::add_clip(&dir, name, &data).map_err(|e| format!("{}: {e}", file.display()))?;
+                term::print(&format!("{} {kept}: {}", term::accent("Kept"), animations.join(", ")));
+            }
+            Ok(ExitCode::SUCCESS)
         }
         Cmd::Serve { port } => serve(hub, port).await.map(|_| ExitCode::SUCCESS),
     }

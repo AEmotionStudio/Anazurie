@@ -192,5 +192,18 @@ export interface LibraryClip {
   loop: boolean;
   seconds: number;
 }
+/** An animation file of the user's own kept in a job (an FBX file is kept as GLB), with the names of its animations. */
+export interface OwnClipFile {
+  name: string;
+  animations: string[];
+}
+export const getOwnClips = (job: string) => call<{ files: OwnClipFile[] }>(`/api/jobs/${job}/clips`);
+export function addOwnClips(job: string, files: File[]) {
+  const form = new FormData();
+  for (const file of files) form.append("file", file);
+  return call<{ files: OwnClipFile[] }>(`/api/jobs/${job}/clips`, { method: "POST", body: form });
+}
+export const removeOwnClip = (job: string, name: string) =>
+  call<{ files: OwnClipFile[] }>(`/api/jobs/${job}/clips/${encodeURIComponent(name)}`, { method: "DELETE" });
 export const getLibrary = () => call<{ clips: LibraryClip[] }>("/api/library");
 export const libraryVideo = (file: string) => `/api/library/videos/${file.split("/").map(encodeURIComponent).join("/")}`;

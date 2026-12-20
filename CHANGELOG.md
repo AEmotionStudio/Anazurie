@@ -2,6 +2,11 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-20: animations of your own
+
+- **Your own animation files**, FBX or GLB, such as ones from Mixamo: add them at the top of the **Clip library**, and every animation in them is fitted to your character. People are told by their bone names, four-legged animals by the shape of their skeleton. From the command line: `studio clip JOB FILE…` and the Animate setting `own`.
+- Using only ready clips or your own (Motion model = library) no longer asks for the Mesh2Motion licence unless ready clips are chosen.
+
 ## 2026-12-20: ready clips for four-legged animals
 
 - **33 ready-made clips for four-legged animals**, from Mesh2Motion's fox and horse: walk, trot, run, sit, sleep, bark, howl, rear up, eat and more. The **Clip library** shows them for a job whose skeleton is not a person's. They are fitted to the model's own legs, back, neck and tail, whatever the bones are called.

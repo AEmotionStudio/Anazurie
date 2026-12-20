@@ -15,7 +15,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -54,6 +54,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/slim", post(slim_all))
         .route("/api/jobs/{id}", get(get_job).delete(delete_job).patch(rename_job))
         .route("/api/jobs/{id}/slim", post(slim_job))
+        .route("/api/jobs/{id}/clips", get(job_clips).post(add_clips).layer(DefaultBodyLimit::max(200 * 1024 * 1024)))
+        .route("/api/jobs/{id}/clips/{name}", delete(remove_clip))
         .route("/api/jobs/{id}/cancel", post(cancel_job))
         .route("/api/jobs/{id}/run", post(rerun_job))
         .route("/api/jobs/{id}/continue", post(continue_job))
@@ -213,6 +215,44 @@ async fn slim_job(State(app): Shared, Path(id): Path<String>) -> Result<Json<Val
     }
     let freed = app.hub.slim(&id).map_err(|e| (StatusCode::CONFLICT, e))?;
     Ok(Json(json!({ "freed": freed })))
+}
+
+fn clip_list(dir: &FsPath) -> Value {
+    json!({ "files": crate::fbx::list_clips(dir).into_iter().map(|(name, animations)| json!({ "name": name, "animations": animations })).collect::<Vec<_>>() })
+}
+
+/// The animation files of the user's own that the job keeps, each with the names of its animations.
+async fn job_clips(State(app): Shared, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    let dir = app.hub.job_dir(&id).ok_or_else(not_found)?;
+    Ok(Json(clip_list(&dir)))
+}
+
+/// Keep animation files of the user's own (FBX or GLB, as `file` fields) in the job. An FBX file becomes GLB.
+async fn add_clips(State(app): Shared, Path(id): Path<String>, mut form: Multipart) -> Result<Json<Value>, ApiError> {
+    let dir = app.hub.job_dir(&id).ok_or_else(not_found)?;
+    while let Some(field) = form.next_field().await.map_err(|e| bad(format!("upload failed: {e}")))? {
+        if field.name() != Some("file") {
+            continue;
+        }
+        let file = field.file_name().unwrap_or("clip.glb").to_string();
+        let data = field.bytes().await.map_err(|e| bad(format!("upload failed: {e}")))?;
+        let job = dir.clone();
+        let name = file.clone();
+        tokio::task::spawn_blocking(move || crate::fbx::add_clip(&job, &name, &data))
+            .await
+            .map_err(|e| bad(e.to_string()))?
+            .map_err(|e| bad(format!("{file}: {e}")))?;
+    }
+    Ok(Json(clip_list(&dir)))
+}
+
+async fn remove_clip(State(app): Shared, Path((id, name)): Path<(String, String)>) -> Result<Json<Value>, ApiError> {
+    let dir = app.hub.job_dir(&id).ok_or_else(not_found)?;
+    if !name.ends_with(".glb") || !is_safe_relative(FsPath::new(&name)) || name.contains('/') {
+        return Err(not_found());
+    }
+    std::fs::remove_file(crate::fbx::clips_dir(&dir).join(&name)).map_err(|_| not_found())?;
+    Ok(Json(clip_list(&dir)))
 }
 
 /// Free space on every job that is not in progress.

@@ -182,23 +182,10 @@ def matrices(translation: np.ndarray, rotation: np.ndarray, scale: np.ndarray) -
     return m
 
 
-def motion(path: Path, animal: bool = False) -> dict[str, np.ndarray]:
-    """One library clip as the stage's motion: world turns away from the rest pose, joint places, rest and floor.
-    For a person the 22 joints the stage works with; for an animal every bone from the hips down, with their names and
-    the bone above each (`names`, `parents`), and the floor at height 0 under the rest pose too."""
-    doc, blob = unpacked(path)
+def posed(doc: dict, blob: bytes, animation: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Every node's transform in the world: at rest [nodes, 4, 4], and at each frame of the animation, 30 a second
+    [frames, nodes, 4, 4]."""
     nodes = doc["nodes"]
-    named = {node.get("name"): i for i, node in enumerate(nodes)}
-    joints = JOINTS
-    if animal and "hips" in named:
-        joints, below = [], [named["hips"]]
-        for i in below:  # parents first
-            joints.append(nodes[i]["name"])
-            below.extend(nodes[i].get("children", []))
-    missing = [name for name in joints if name not in named]
-    if missing or not doc.get("animations"):
-        raise SystemExit(f"animate: the library clip {path.name} is not for the person skeleton ({', '.join(missing) or 'no motion'})")
-    animation = doc["animations"][0]
     ends = [values(doc, blob, s["input"]).max() for s in animation["samplers"]]
     frames = max(2, int(round(max(ends) * FPS)) + 1)
     times = np.arange(frames) / FPS
@@ -229,15 +216,37 @@ def motion(path: Path, animal: bool = False) -> dict[str, np.ndarray]:
             world[i] = (placed(parent[i]) if i in parent else np.eye(4)) @ matrices(own["translation"], own["rotation"], own["scale"])
         return world[i]
 
+    return np.array([at_rest(i) for i in range(len(nodes))]), np.stack([placed(i) for i in range(len(nodes))], axis=1)
+
+
+def motion(path: Path, animal: bool = False) -> dict[str, np.ndarray]:
+    """One library clip as the stage's motion: world turns away from the rest pose, joint places, rest and floor.
+    For a person the 22 joints the stage works with; for an animal every bone from the hips down, with their names and
+    the bone above each (`names`, `parents`), and the floor at height 0 under the rest pose too."""
+    doc, blob = unpacked(path)
+    nodes = doc["nodes"]
+    named = {node.get("name"): i for i, node in enumerate(nodes)}
+    joints = JOINTS
+    if animal and "hips" in named:
+        joints, below = [], [named["hips"]]
+        for i in below:  # parents first
+            joints.append(nodes[i]["name"])
+            below.extend(nodes[i].get("children", []))
+    missing = [name for name in joints if name not in named]
+    if missing or not doc.get("animations"):
+        raise SystemExit(f"animate: the library clip {path.name} is not for the person skeleton ({', '.join(missing) or 'no motion'})")
+    rest_all, world_all = posed(doc, blob, doc["animations"][0])
+
     def turn(m: np.ndarray) -> np.ndarray:
         r = m[..., :3, :3]
         return r / np.linalg.norm(r, axis=-2, keepdims=True)
 
+    parent = {child: i for i, node in enumerate(nodes) for child in node.get("children", [])}
     picks = [named[name] for name in joints]
-    rest = np.array([at_rest(i)[:3, 3] for i in picks])
-    turns = np.stack([turn(placed(i)) @ turn(at_rest(i)).T for i in picks], axis=1)
-    at = np.stack([placed(i)[:, :3, 3] for i in picks], axis=1)
-    floor = float(min(at_rest(i)[1, 3] for i in range(len(nodes)) if re.search(r"ball|toe", nodes[i].get("name", ""), re.IGNORECASE)))
+    rest = rest_all[picks, :3, 3]
+    turns = turn(world_all[:, picks]) @ np.swapaxes(turn(rest_all[picks]), -1, -2)
+    at = world_all[:, picks][..., :3, 3]
+    floor = float(min(rest_all[i, 1, 3] for i in range(len(nodes)) if re.search(r"ball|toe", nodes[i].get("name", ""), re.IGNORECASE)))
     if animal:
         place = {i: k for k, i in enumerate(picks)}
         floor = float(rest[:, 1].min())

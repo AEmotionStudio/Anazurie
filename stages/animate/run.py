@@ -50,6 +50,7 @@ from stagelib import Stage  # noqa: E402
 import beasts  # noqa: E402
 import creature  # noqa: E402
 import library  # noqa: E402
+import own as own_clips  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
 NODES = STAGE_DIR / "vendor" / "comfy_nodes"
@@ -99,8 +100,8 @@ ARMS_OUT = np.radians([0.0, 10.0, 20.0, 30.0, 40.0, 50.0])  # tried in turn
 STANCES = (0.0, 0.25, 0.5, 0.75, 1.0)  # share of the modelled foot spread that is kept, tried in turn
 INSIDE = 0.05  # share of a hand and forearm, or of a lower leg, that may be inside the rest of the body
 INSIDE_WARN = 0.10  # of a hand, over the whole clip
-NOT_A_PERSON = "These ready clips are for animals, and this skeleton is a person's, so they were left out: {clips}."
-NOT_AN_ANIMAL = "These ready clips are made for people, and this skeleton is not a person's, so they were left out: {clips}."
+NOT_A_PERSON = "These clips are for animals, and this skeleton is a person's, so they were left out: {clips}."
+NOT_AN_ANIMAL = "These clips are made for people, and this skeleton is not a person's, so they were left out: {clips}."
 NO_FOUR_LEGS = "The ready clips for four-legged animals were left out, because {why}: {clips}."
 FLOOR_WARN = 0.05  # of the character's height: a clip in which something reaches further below the floor gets a warning
 ROOM_FRAMES, ROOM_POINTS = 8, 90  # what the search for room looks at: moments of the clip, and points on each limb
@@ -893,11 +894,12 @@ def main() -> None:
     person = convention in BONES and bool(humanoid(rig, convention)[0])
     wanted = clips_wanted(params["clips"])
     ready, doubts = library.wanted(params["library"]), []
+    mine = library.wanted(params.get("own", ""))
     if person and creature.meant(wanted) and stage.model_choice("creatures") != "skip":
         stage.log("the clips are written for a creature, so this upright skeleton is animated as one")
         person = False
     model = stage.model_choice("model" if person else "creatures")
-    if model == "skip" and not ready:
+    if model == "skip" and not ready and not mine:
         stage.finish({}, {"skipped": True, "reason": "the skeleton is not an upright two-legged one with known bone names, and no "
                           "motion model for other bodies (UniMate) is set up or switched on", "bones": rig_metrics.get("bones")})
         return
@@ -905,6 +907,11 @@ def main() -> None:
         stage.log(f"no motion model was chosen, so these clips are not made: {[name for name, _ in wanted]}")
         wanted = []
     picked = library.picked(ready, {name.lower() for name, _ in wanted}) if ready else []
+    if mine:
+        taken = {name.lower() for name, _ in wanted} | {clip["as"].lower() for clip in picked}
+        made, why = own_clips.picked(stage.job_dir / "input" / "clips", mine, taken, stage.out_dir / "_own")
+        picked += made
+        doubts += why
     # Clips for people only on a person, and clips for animals only on a four-legged one.
     kind = "person" if person else "four-legged"
     other = [clip["name"] for clip in picked if clip["kind"] != kind]
@@ -921,7 +928,7 @@ def main() -> None:
             doubts.append(NO_FOUR_LEGS.format(why=error, clips=", ".join(clip["name"] for clip in picked)))
             picked = []
     if not wanted and not picked:
-        stage.finish({}, {"skipped": True, "reason": "no clips that fit this skeleton" if ready else "no clips asked for", "warnings": doubts})
+        stage.finish({}, {"skipped": True, "reason": "no clips that fit this skeleton" if ready or mine else "no clips asked for", "warnings": doubts})
         return
     if not wanted:
         installed = True
@@ -980,7 +987,7 @@ def main() -> None:
     if picked:
         stage.progress("library", 0.8, "Reading the ready clips")
         files += library.write(picked, stage.out_dir / "_library")
-        wanted += [(clip["as"], f"{library.SOURCE}: {clip['name']}") for clip in picked]
+        wanted += [(clip["as"], f"{clip.get('title', library.SOURCE)}: {clip['name']}") for clip in picked]
         lap("library")
 
     stage.progress("fit", 0.82, "Fitting the motion to the skeleton")
@@ -1015,8 +1022,9 @@ def main() -> None:
         if check > 0.02:
             raise SystemExit(f"animate: the motion file does not follow the expected conventions (off by {check:.3f} m)")
         found = None
-        if from_library:
-            # Its loops are made to repeat already; the other clips play once, as they were made.
+        if from_library and from_library["loop"] is not None:
+            # Its loops are made to repeat already; the other clips play once, as they were made. A clip of your own
+            # has its loop found as the made ones have.
             if from_library["loop"] and params["loop"]:
                 turns, root = library.round_trip(turns, root)
                 found = (0, len(turns) - 1, 0.0)
@@ -1059,7 +1067,7 @@ def main() -> None:
         "bones_moved": sorted({rig.names[k] for clip in clips for k in clip["tracks"]}),
         "model": model,
         # For the licences that go with the result: the motion model only when it made some of the clips.
-        "used_models": [model] * (model != "library" and len(clips) > len(picked)) + ["mesh2motion"] * bool(picked),
+        "used_models": [model] * (model != "library" and len(clips) > len(picked)) + ["mesh2motion"] * any("title" not in clip for clip in picked),
         **({"skeleton": guide.kind if guide else "four-legged"} if guide or target else {
             "bones_without_a_part": [BONES[convention][j] for j in range(22) if fit.link[j] < 0],
             "sides_swapped": fit.sides_swapped,

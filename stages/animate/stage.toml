@@ -38,7 +38,7 @@ auto: the first of these that you have set up.
 hy-motion: HY-Motion 1.0. The livelier one for punches and dancing. About 45 seconds a clip. Its licence does not allow use in the EU, the UK or South Korea.
 kimodo: Kimodo. Free to use commercially, everywhere. Good at standing, walking and running, calmer in big moves. A few seconds a clip, 10 seconds long at most, and a much smaller download.
 unimate: UniMate. Made for creatures; for people the other two are better. Not for commercial use.
-library: none. Only Ready clips are used; the Clips written in words are left out."""
+library: none. Only Ready clips and Your own clips are used; the Clips written in words are left out."""
 
 [[settings]]
 key = "creatures"
@@ -65,6 +65,13 @@ type = "string"
 default = ""
 label = "Ready clips"
 help = "Clips from the Mesh2Motion library (CC0, free for any use), by name, with semicolons between them: \"Walk_Relaxed; Jog; Sword_Attack\". Pick them with Clip library under the view. They are added to the clips written in words. A four-legged animal takes the ones named after the fox or the horse, such as \"fox/Walk; horse/Trot\"; a person the others."
+
+[[settings]]
+key = "own"
+type = "string"
+default = ""
+label = "Your own clips"
+help = "Animation files of your own, FBX or GLB, by file name with semicolons between them. Add them with Clip library under the view, or `studio clip JOB FILE`; they are kept in the job's input/clips folder. Every animation in a file becomes a clip. A skeleton with Mixamo, Unreal or VRoid bone names is taken for a person's, any other for a four-legged animal's."
 
 [[settings]]
 key = "seconds"
@@ -152,10 +159,6 @@ when = "model=unimate"
 [[requires]]
 model = "unimate"
 when = "creatures=unimate"
-
-[[requires]]
-model = "mesh2motion"
-when = "model=library"
 
 [[requires]]
 model = "mesh2motion"

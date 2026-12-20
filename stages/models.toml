@@ -108,7 +108,7 @@ run = ["scripts/setup-geometry.sh --vecshape"]
 
 [[model]]
 id = "direct3d-v3"
-title = "Direct3D-V3"
+title = "Direct3D-V3 1.1"
 use = "Adds the fine surface detail"
 group = "detail"
 size_gb = 13.2
@@ -127,7 +127,7 @@ run = ["stages/geometry/.venv/bin/python scripts/convert-dinov3.py"]
 
 [[model]]
 id = "direct3d-v3-1536"
-title = "Direct3D-V3, 1536 pass"
+title = "Direct3D-V3 1.1, 1536 pass"
 use = "An optional, slower pass with the finest detail"
 size_gb = 5.7
 licence = "MIT"

@@ -17,7 +17,7 @@ bulky = true
 [[outputs]]
 key = "mesh"
 file = "mesh.glb"
-description = "Detailed mesh from Direct3D-V3 or Hi3D"
+description = "Detailed mesh from Direct3D-V3 1.1 or Hi3D"
 bulky = true
 
 [[settings]]
@@ -58,7 +58,7 @@ choices = ["direct3d-v3", "hi3d"]
 label = "Detail model"
 help = """
 Adds the fine surface to the rough shape.
-direct3d-v3: Direct3D-V3, the usual choice.
+direct3d-v3: Direct3D-V3 1.1, the usual choice.
 hi3d: Hi3D, a second opinion when you do not like the first result. It has not been tested together with Enhance. About two minutes at 1024. Needs to be among your models (scripts/studio.sh models)."""
 
 [[settings]]

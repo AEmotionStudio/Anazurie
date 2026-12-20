@@ -11,7 +11,7 @@ Each step is done by a model that anyone can download, and for most steps there 
 | Picture from a description | Qwen-Image 2.1, MOSS-Image, FLUX.2 klein 4B |
 | Cut-out | BEN3, BiRefNet |
 | Rough shape | TRELLIS.2, Pixal3D, VecShape |
-| Detail | Direct3D-V3, Hi3D |
+| Detail | Direct3D-V3 1.1, Hi3D |
 | Texture | UltraTex, TRELLIS.2 |
 | Low-poly mesh | LATO.2 |
 | Skeleton and skin weights | SkinTokens |
@@ -72,7 +72,7 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 - **Rough-shape model** (Geometry settings) switches the rough shape from TRELLIS.2 to VecShape. TRELLIS.2, the default, takes about a minute against two, gives a cleaner shape with no tears, and is the better choice for most pictures. It may turn the object to face its own way rather than the photo's, and it needs the cut-out stage left on (or a photo with a transparent background). VecShape is the model Direct3D-V3 was published with and works without a cut-out.
 - **Turnaround** (off by default) draws the object from the front, left, back and right with Qwen-Image 2.1 (about a minute and a half) or FLUX.2 klein 4B (under a minute), and **Rough-shape model: Pixal3D** (Geometry settings) builds the rough shape from those four views instead of the photo alone. Choosing Pixal3D in the page switches Turnaround on for you, and the page warns when only one of the two is on; on the command line, set both. Worth trying when TRELLIS.2 gets the sides or back of a character wrong; on flat or thin objects the drawn side views are often wrong, and then so is the shape. Tick the check box to see the four views first: **Draw another turnaround** tries a new seed. Needs Pixal3D among your models.
 - **Texture model** (Texture settings) chooses between UltraTex, which is the sharpest and keeps closest to the picture but may not be used commercially, and TRELLIS.2, which may. TRELLIS.2 is softer, most of all in faces and small patterns. It can only colour a model whose rough shape came from TRELLIS.2 or Pixal3D, not your own rough mesh.
-- **Detail model** (Geometry settings) switches the detail pass from Direct3D-V3 to Hi3D v1.0. Both build on the same rough shape, so it is a second opinion when the first result is not what you wanted: tick the rough-shape check, or use **Run again from here** on Geometry. Hi3D needs to be among your models (`scripts/studio.sh models add hi3d`). At the default 1024 it takes about two minutes; at 1536, about five.
+- **Detail model** (Geometry settings) switches the detail pass from Direct3D-V3 1.1 to Hi3D v1.0. Both build on the same rough shape, so it is a second opinion when the first result is not what you wanted: tick the rough-shape check, or use **Run again from here** on Geometry. Hi3D needs to be among your models (`scripts/studio.sh models add hi3d`). At the default 1024 it takes about two minutes; at 1536, about five.
 - **Optional extras** take your own clay render or normal map, or your own rough mesh (GLB, OBJ or PLY). A rough mesh of your own skips the rough-shape model. They also take photos of the back, sides, top and bottom for the texture; without them the unseen sides are made up from the front photo.
 
 **Game characters**
@@ -154,7 +154,7 @@ A job passes through sixteen stages, one at a time. Each stage is a separate pro
 | Cut-out | `stages/cutout` | Removes the photo's background once, for every later stage, with BEN3 or BiRefNet | 6–8 s |
 | Enhance (optional) | `stages/enhance` | Photo → normal map or clay render, with Qwen-Image 2.1 or FLUX.2 klein 4B | 50–80 s |
 | Turnaround (optional) | `stages/turnaround` | Front, left, back and right views for the Pixal3D rough shape, with Qwen-Image 2.1 or FLUX.2 klein 4B | about 90 s |
-| Geometry | `stages/geometry` | TRELLIS.2 (or Pixal3D, or VecShape) rough mesh, then Direct3D-V3 (or Hi3D) detail | 4–5 min |
+| Geometry | `stages/geometry` | TRELLIS.2 (or Pixal3D, or VecShape) rough mesh, then Direct3D-V3 1.1 (or Hi3D) detail | 4–5 min |
 | Mesh preparation | `stages/bridge` | Weld, reduce to 300k faces, drop loose bits, normalise size | 5–10 s |
 | Texture | `stages/texture` | UV unwrap on the GPU, UltraTex or TRELLIS.2 colours, PBR maps | 75–90 s |
 | Detail bake | `stages/bake` | Normal map from the full-detail mesh, on the CPU | about 10 s |
@@ -253,7 +253,7 @@ Each stage's full output is in `jobs/<job>/logs/<stage>.log`.
 | [FLUX.2 klein 9B](https://huggingface.co/black-forest-labs/FLUX.2-klein-base-9B), with the [UltraTex](https://huggingface.co/Comfy-Org/UltraTex) add-ons | Texture (Best quality) | FLUX Non-Commercial License | The model may only be used non-commercially; paid work needs a licence from Black Forest Labs. The licence lets you use the results for any purpose, but not to train a competing model, and asks for content filtering or a review of results before they are shared. |
 | [DINOv3](https://github.com/facebookresearch/dinov3) | Cut-out (inside BEN3) and Geometry (TRELLIS.2, Pixal3D and Direct3D-V3 read the picture with it) | DINOv3 License | Meta's own terms. Commercial use is allowed; some uses, such as military ones, are not. |
 | [TRELLIS.2](https://huggingface.co/Comfy-Org/TRELLIS.2) | Rough shape (default); texture (Commercial-friendly) | MIT | |
-| [Direct3D-V3](https://huggingface.co/wushuang98/Direct3D-V3-1.1) | Detail (default) | MIT | |
+| [Direct3D-V3 1.1](https://huggingface.co/wushuang98/Direct3D-V3-1.1) | Detail (default) | MIT | |
 | [BEN3](https://huggingface.co/PramaLLC/BEN3) | Cut-out | MIT, says its README; contains DINOv3, under the [DINOv3 License](https://ai.meta.com/resources/models-and-libraries/dinov3-license/) | Meta's licence forbids some uses, such as military ones. |
 | [BiRefNet](https://huggingface.co/ZhengPeng7/BiRefNet) | Cut-out; Turnaround, Direct3D-V3 and Texture use it too | MIT | |
 | [Qwen-Image 2.1](https://huggingface.co/Qwen/Qwen-Image-2.1) | Optional: From a description, Enhance, Turnaround (Best quality) | Qwen Research License | Research or evaluation only; commercial use needs a licence from Qwen. |

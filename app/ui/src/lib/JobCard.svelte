@@ -46,6 +46,8 @@
     if (image.startsWith("concept/") && !job.stages.concept?.outputs.image) return null;
     return fileUrl(job.id, image);
   });
+  // Finished, but a stage has a doubt about its result: say so instead of a plain "Done".
+  const doubtful = $derived(job.status === "done" && stages.some((m) => job.stages[m.name]?.warnings?.length));
   let confirmDelete = $state(false);
   let renaming = $state(false);
   let newName = $state("");
@@ -89,7 +91,7 @@
   <button type="button" class="head" onclick={onselect} aria-pressed={selected}>
     {#if thumbnail}<img src={thumbnail} alt="" />{/if}
     <span class="name">{job.name}</span>
-    <span class="chip {job.status}">{labels[job.status]}</span>
+    <span class="chip {doubtful ? 'review' : job.status}">{doubtful ? "Done, please check" : labels[job.status]}</span>
   </button>
 
   <ol>
@@ -117,6 +119,7 @@
             {#if s.message}<p class="message">{s.message}</p>{/if}
           {/if}
           {#if s.error}<p class="error">{s.error}</p>{/if}
+          {#each s.warnings ?? [] as warning}<p class="doubt">{warning}</p>{/each}
           {#if !active && s.status !== "pending" && job.status !== "review"}
             <div class="again">
               <button type="button" class="link" onclick={() => rerun(m.name, false)}>Run again from here</button>
@@ -278,6 +281,7 @@
     accent-color: var(--accent);
   }
   .message,
+  .doubt,
   .error {
     margin: 0.2rem 0 0;
     font-size: 0.78rem;
@@ -286,6 +290,12 @@
   }
   .error {
     color: #ff9c92;
+  }
+  .doubt {
+    color: #ffd479;
+  }
+  .doubt::first-letter {
+    text-transform: uppercase;
   }
   .again {
     display: flex;

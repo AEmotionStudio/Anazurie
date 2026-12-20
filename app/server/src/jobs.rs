@@ -57,11 +57,14 @@ pub struct StageState {
     /// The stage was switched off and did nothing.
     #[serde(default)]
     pub skipped: bool,
+    /// What the user should know about the result: a doubt, or why a stage that was switched on did nothing.
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 impl StageState {
     fn new(status: Status) -> Self {
-        StageState { status, fraction: None, message: None, started: None, seconds: None, error: None, outputs: BTreeMap::new(), skipped: false }
+        StageState { status, fraction: None, message: None, started: None, seconds: None, error: None, outputs: BTreeMap::new(), skipped: false, warnings: Vec::new() }
     }
 }
 
@@ -874,8 +877,10 @@ impl Hub {
                     .map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect())
                     .unwrap_or_default();
                 let skipped = result.pointer("/metrics/skipped").and_then(Value::as_bool) == Some(true);
+                let warnings = warnings_of(&result);
                 self.update(id, |j| if let Some(s) = j.stages.get_mut(&stage) {
                     s.skipped = skipped;
+                    s.warnings = warnings;
                     s.status = finished;
                     s.fraction = Some(1.0);
                     s.message = None;
@@ -931,9 +936,29 @@ async fn stop_unit(unit: &str, signal: &str) {
         .await;
 }
 
+/// The sentences in a stage's result.json that are meant for the user: `warnings` (a list), `warning`, and
+/// the `reason` a stage that was switched on gives for doing nothing.
+fn warnings_of(result: &Value) -> Vec<String> {
+    let list = result.pointer("/metrics/warnings").and_then(Value::as_array).into_iter().flatten();
+    let single = ["/metrics/warning", "/metrics/reason"].into_iter().filter_map(|key| result.pointer(key));
+    list.chain(single).filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn warnings_reach_the_job() {
+        let of = |metrics: Value| warnings_of(&serde_json::json!({ "metrics": metrics }));
+        assert_eq!(of(serde_json::json!({ "warnings": ["No usable skeleton", 3, " "], "bones": 19 })), ["No usable skeleton"]);
+        assert_eq!(of(serde_json::json!({ "warning": "Almost the whole photo was kept." })), ["Almost the whole photo was kept."]);
+        assert_eq!(of(serde_json::json!({ "skipped": true, "reason": "no rigged model to animate" })), ["no rigged model to animate"]);
+        assert!(of(serde_json::json!({ "skipped": true })).is_empty());
+        assert!(of(serde_json::json!({ "warning": null })).is_empty());
+        // A job saved before stages could warn still loads.
+        assert!(serde_json::from_str::<StageState>(r#"{"status":"done"}"#).unwrap().warnings.is_empty());
+    }
 
     #[test]
     fn prompts_are_cleaned() {

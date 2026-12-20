@@ -37,6 +37,7 @@ SOURCE_GRID = 4096  # the textured model is sampled on a grid this size at most
 CHUNK = 1_000_000
 NEIGHBOURS = 6
 FACING = 0.1  # a point matches when its surface direction agrees at least this much (cosine)
+LAYER_DEPTH = 0.012  # how far outside the low-poly surface the outermost layer is looked for, as a share of the model's size
 AO_DIRECTIONS = 128
 AO_GRID = 640  # depth pictures used for occlusion
 AO_SIZE = 2048  # occlusion is worked out at this size at most, then enlarged
@@ -252,6 +253,25 @@ def spread(image: np.ndarray, covered: np.ndarray, reach: int) -> np.ndarray:
     return image
 
 
+def outermost(position: np.ndarray, direction: np.ndarray, tree, cloud_normal: np.ndarray, depth: float, near: float) -> np.ndarray:
+    """For each place on the low-poly surface, the first point of the textured model met on the way in from `depth`
+    outside to `depth` inside that faces the same way; -1 where there is none.
+
+    Cloth, glasses and teeth lie closer to what is under them than the low-poly surface follows either, so the nearest
+    point is often one of the layer below. Seen from outside, the outermost layer is the one that shows.
+    """
+    chosen = np.full(len(position), -1, dtype=np.int64)
+    height = np.full(len(position), depth, dtype=np.float32)
+    left = np.arange(len(position))
+    while len(left):
+        distance, index = tree.query(position[left] + height[left, None] * direction[left], workers=-1)
+        met = (distance <= near) & (np.einsum("nk,nk->n", cloud_normal[index], direction[left]) > FACING)
+        chosen[left[met]] = index[met]
+        height[left] -= np.maximum(distance, near)  # nothing lies closer than the nearest point, so go that far at once
+        left = left[~met & (height[left] > -depth)]
+    return chosen
+
+
 def main() -> None:
     stage = Stage(Path(__file__).resolve().parent)
     p = stage.params
@@ -333,6 +353,9 @@ def main() -> None:
     texel = (ly // fine) * size + lx // fine
     extent = float((low.positions.max(axis=0) - low.positions.min(axis=0)).max())
     reach = float(p["max_distance"]) * extent
+    corners = high.positions[high.faces]
+    area = float(np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1).sum()) / 2
+    spacing = (area / len(cloud)) ** 0.5  # how far apart the textured model's points lie
     timings["layout"] = time.monotonic() - t
     stage.log(f"textured model: {len(high.faces):,} faces, {len(cloud):,} points; low-poly: {len(low.faces):,} faces, {len(ly):,} places in {size} x {size}")
 
@@ -354,20 +377,22 @@ def main() -> None:
         part = slice(start, start + CHUNK)
         position, n, tan, sign = surface(low, low_owner, ly[part], lx[part], fine_grid)
         direction = unit(n)
+        outer = outermost(position, direction, tree, cloud_normal, LAYER_DEPTH * extent, 1.4 * spacing)
         distance, index = tree.query(position, k=NEIGHBOURS, distance_upper_bound=reach, workers=-1)
         found = np.isfinite(distance)
         index = np.where(found, index, 0)
         agrees = found & (np.einsum("nkj,nj->nk", cloud_normal[index], direction) > FACING)
-        # The nearest point that faces the same way; failing that, the nearest of any (the back of a thin part
-        # can be all there is within reach, or the low-poly surface may be turned over here).
+        # The outermost layer; failing that, the nearest point that faces the same way; failing that, the nearest of
+        # any (the back of a thin part can be all there is within reach, or the low-poly surface may be turned over here).
         first = np.where(agrees.any(axis=1), np.argmax(agrees, axis=1), 0)
         rows = np.arange(len(first))
-        ok = found[rows, first]
-        unsure += int((ok & ~agrees.any(axis=1)).sum())
+        layered = outer >= 0
+        ok = layered | found[rows, first]
+        unsure += int((ok & ~layered & ~agrees.any(axis=1)).sum())
         unmatched += int((~ok).sum())
-        chosen = index[rows, first][ok]
+        chosen = np.where(layered, outer, index[rows, first])[ok]
         matched[start : start + len(first)][ok] = chosen
-        distances.append(distance[rows, first][ok][::16])
+        distances.append(np.linalg.norm(cloud[chosen[::16]] - position[ok][::16], axis=1))
 
         cell = texel[part][ok]
         sy, sx = hy[chosen], hx[chosen]

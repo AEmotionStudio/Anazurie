@@ -43,6 +43,17 @@ label = "Frame it for 3D"
 help = "Adds to your description that the picture should show one whole object, centred, from the front, on plain white in even light. Models come out best from pictures like that. Off: your description is used exactly as written."
 
 [[settings]]
+key = "pose"
+type = "string"
+default = "auto"
+choices = ["auto", "neutral", "as described"]
+label = "Pose"
+help = """
+auto: a neutral pose when the job also makes a skeleton and the description does not name an animal, otherwise as described.
+neutral: standing upright, arms held out from the body. Skeletons come out far better from it. For characters on two legs, also animals that stand upright; others would be drawn with human arms.
+as described: nothing is said about the pose."""
+
+[[settings]]
 key = "resolution"
 type = "int"
 default = 1024

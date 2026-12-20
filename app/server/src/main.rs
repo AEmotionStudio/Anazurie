@@ -236,6 +236,9 @@ async fn follow(hub: &Arc<Hub>, id: &str, start: impl FnOnce() -> Result<(), Str
                 (Status::Cancelled, _) => format!("  {} {name} {took} {}", term::yellow("■"), term::yellow("cancelled")),
                 (status, _) => format!("  {} {name} {}", term::dim("·"), term::dim(&format!("{status:?}").to_lowercase())),
             });
+            for warning in &s.warnings {
+                term::print(&format!("    {}", term::yellow(warning)));
+            }
         }
         if !next.is_empty() {
             term::print(&format!("  {} {}", term::dim("…"), term::dim(&format!("next: {}", next.join(", ")))));

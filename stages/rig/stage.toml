@@ -61,6 +61,13 @@ label = "Seed"
 help = "The starting number for the randomness. The first try uses this number and the others count up from it."
 
 [[settings]]
+key = "check"
+type = "bool"
+default = true
+label = "Refuse a poor skeleton"
+help = "When even the best try bends badly, the model goes on without a skeleton and the job says so, instead of being animated with one that cannot move it. Off: the best try is used, however poor."
+
+[[settings]]
 key = "smoothing"
 type = "int"
 default = 2

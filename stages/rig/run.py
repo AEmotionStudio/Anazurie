@@ -192,6 +192,13 @@ def penalty(m: dict) -> float:
                  + (0.5 if m["humanoid"] is False else 0.0), 4)
 
 
+# Above this, even the best try is of no use. Of nine models, the seven that got a working skeleton scored 0.30 to 1.14
+# and the two that did not 1.85 and 3.70.
+WORST_PENALTY = 1.5
+POOR = ("No usable skeleton came out of {tries} tries, so the model goes on without one. It works best when the picture shows "
+        "the character upright, with the arms well away from the body. You can also run this step again with a new seed.")
+
+
 # -- tidying the weights -------------------------------------------------------------
 
 
@@ -379,6 +386,9 @@ def main() -> None:
         del t["joints"], t["extent"]
         stage.log(f"seed {t['seed']}: {t}")
     best = min(tries, key=lambda t: t["penalty"])
+    usable = best["penalty"] <= WORST_PENALTY or not params["check"]
+    if not usable:
+        stage.log(f"no usable skeleton: the best penalty is {best['penalty']}, the limit {WORST_PENALTY}")
     rig = Rig(made[best["seed"]])
     lap("judge")
 
@@ -395,11 +405,11 @@ def main() -> None:
         **tidied,
         "seam_difference_before": best["seam_difference"],
         "bend_tear_before": best["bend_tear"],
-    }, timings, lap)
+    }, timings, lap, usable)
 
 
-def finish(stage: Stage, made: dict, timings: dict[str, float], lap: Callable[[str], None]) -> None:
-    """Measure the rigged model, draw its two pictures and hand it on."""
+def finish(stage: Stage, made: dict, timings: dict[str, float], lap: Callable[[str], None], usable: bool = True) -> None:
+    """Measure the rigged model, draw its two pictures and hand it on; only the pictures when the skeleton is not usable."""
     params = stage.params
     out = stage.out_dir / "rigged.glb"
     final = Rig(out)
@@ -427,6 +437,8 @@ def finish(stage: Stage, made: dict, timings: dict[str, float], lap: Callable[[s
 
     metrics = {
         **made,
+        "usable": usable,
+        "warnings": [] if usable else [POOR.format(tries=len(made["tries"]))],
         "bones": len(final.names),
         "bone_names": final.names,
         "humanoid": upright,
@@ -438,7 +450,8 @@ def finish(stage: Stage, made: dict, timings: dict[str, float], lap: Callable[[s
         "bytes": out.stat().st_size,
         "timings": timings,
     }
-    stage.finish({"mesh": stage.relative(out), "skeleton": stage.relative(skeleton), "pose_test": stage.relative(pose)}, metrics)
+    model = {"mesh": stage.relative(out)} if usable else {}
+    stage.finish({**model, "skeleton": stage.relative(skeleton), "pose_test": stage.relative(pose)}, metrics)
 
 
 if __name__ == "__main__":

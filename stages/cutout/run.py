@@ -25,6 +25,9 @@ IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 # A picture counts as already cut out when at least this share of it is see-through.
 # A few soft pixels are not enough: Qwen-Image writes a noisy, nearly solid alpha channel.
 OWN_TRANSPARENCY_SHARE = 0.01
+# Alpha this low cannot be seen, but later stages would still count it when they frame the object. BEN3 leaves single
+# pixels of 1 or 2 (of 255) far from it: two characters came out 16 and 24 % smaller in the picture the shape is built from.
+FAINT = 8
 
 os.environ.setdefault("HF_HUB_CACHE", str(ROOT / "models" / "hf" / "hub"))
 os.environ.setdefault("HF_HUB_OFFLINE", "1")  # nothing is downloaded during a job
@@ -101,7 +104,9 @@ def main() -> None:
             with torch.inference_mode():
                 cutout = remover(photo.convert("RGB"), torch.device("cuda"))
 
-    rgba = np.asarray(cutout)
+    rgba = np.array(cutout)
+    rgba[rgba[:, :, 3] <= FAINT, 3] = 0
+    cutout = Image.fromarray(rgba)
     alpha = rgba[:, :, 3].astype(np.float32) / 255.0
     coverage = float((alpha > 0.5).mean())
     warning = None

@@ -2,6 +2,14 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-19: better characters, and results that say when they are poor
+
+- **Doubts are shown.** A stage's warnings now appear on the job card and in the terminal, and the job says "Done, please check" instead of "Done".
+- **A poor skeleton is refused.** When even the best try scores above 1.5, the model goes on without a skeleton and is not animated. Switch off **Refuse a poor skeleton** under Rig to use it anyway. The limit rests on nine models.
+- **Pose setting for drawn pictures.** When a job also makes a skeleton, the character is drawn upright with its arms away from the body. The words that gave a beaver without arms or legs in its skeleton now give a good one in 4 of 4 tries (one picture). Descriptions that name an animal are left alone, because the drawing model gave a horse and a wolf human arms. Photos are not changed.
+- **Cleaner game model.** Low-poly textures takes its colours from the outermost layer, which repairs torn shirts and spotted glasses. It takes about a minute longer. Ragged teeth remain.
+- **Cut-out.** Invisible specks left by BEN3 no longer make the object smaller in the picture the shape is built from.
+
 ## 2026-12-19: a new name, a model chooser, models for commercial work, and creatures
 
 3DStudio became **Anazurie**, under the GPL. You now choose the models yourself and accept their licences, one of the ready-made sets may be used commercially from start to finish, and birds, snakes and four-legged animals can be animated.

@@ -36,6 +36,8 @@ export interface StageState {
   outputs: Record<string, string>;
   /** The stage was switched off and did nothing. */
   skipped?: boolean;
+  /** What the user should know about the result: a doubt, or why a stage that was switched on did nothing. */
+  warnings?: string[];
 }
 
 export interface Job {

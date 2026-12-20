@@ -188,6 +188,18 @@ Presets live in `stages/presets.toml`. Each lists only the settings it changes. 
 
 A stage is a folder under `stages/` with a `stage.toml` and a program that accepts `--job <job folder>`. The manifest lists its command, inputs, outputs and settings; the page builds its settings forms from it, so a new setting needs no UI work. The program reads `<job>/<stage>/params.json`, writes into `<job>/<stage>/`, prints one JSON progress line per update, and writes `result.json` when it succeeds. `stages/stagelib.py` has the helpers; the existing stages are the examples to copy.
 
+### Tests
+
+Every push runs these on GitHub; none of them needs a graphics card or the models:
+
+```bash
+(cd app/server && cargo test)
+(cd app/ui && pnpm check)
+uv run --no-project --python 3.12 --with-requirements stages/tests/requirements.txt pytest stages/tests
+```
+
+To see whether a change made the characters better or worse, `scripts/benchmark.py` runs the 16 characters of `benchmark/characters.toml` with the models on your machine, at 12 to 15 minutes each, and compares their figures with an earlier run. It also puts their pictures on one sheet, because much of what matters cannot be measured. `--help` shows how to run only some characters, or only the later stages.
+
 ## Setting up on a new machine
 
 Needs: an NVIDIA card with 12 GB, the CUDA toolkit (`nvcc`), `uv`, a Rust toolchain, Node with `pnpm`, and 80 to 130 GB of disk for the two ready-made choices with their Python environments.

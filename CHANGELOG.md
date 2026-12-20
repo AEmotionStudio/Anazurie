@@ -2,6 +2,13 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-20: tests, and a fixed set of characters
+
+- **The Animated character preset redraws the picture in a neutral pose first.** The step is left out when the picture was drawn from words in such a pose, and when the words name an animal. For a photo of an animal, switch Neutral pose off.
+- **Corrected notes in the Unity, Unreal and Godot packages.** Animals are no longer described as Humanoid, the normals are kept on import, and Unity's metallic picture now holds occlusion too. The notes say that they have not been tried in the engines yet; [docs/engine-check.md](docs/engine-check.md) is a list for doing so.
+- **Tests** for the Python stages, and all tests run on every push.
+- **`scripts/benchmark.py`** runs the same 16 characters each time and compares the figures with an earlier run.
+
 ## 2026-12-20: characters that move better
 
 - **Neutral pose**, a new optional step: a picture with the arms close to the body, or of a character that sits or crouches, is redrawn upright with the arms held away before the model is built. The drawing is close to the picture, not identical, and leaves out things held in the hands.

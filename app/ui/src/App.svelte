@@ -42,7 +42,7 @@
   let viewer = $state<ReturnType<typeof Viewer> | null>(null);
   let disk = $state<Disk | null>(null);
   let confirmSlim = $state(false);
-  let exportFormats = $state<Record<string, boolean>>({ obj: false, fbx: false, glb: false, godot: false, unity: false, unreal: false, stl: false, "3mf": false });
+  let exportFormats = $state<Record<string, boolean>>({ obj: false, fbx: false, glb: false, godot: false, unity: false, unreal: false, stl: false, "3mf": false, parts_stl: false });
   let exportModel = $state("auto");
   let exportHeight = $state(1.7);
   let dragging = $state(false);
@@ -76,6 +76,8 @@
     { key: "lowbake.mesh", label: "Game model" },
     { key: "bake.mesh", label: "Final" },
     { key: "texture.mesh", label: "Textured" },
+    { key: "parts.mesh", label: "Parts" },
+    { key: "parts.game_mesh", label: "Game parts" },
     { key: "retopo.mesh", label: "Low-poly" },
     { key: "unwrap.mesh", label: "Low-poly UVs" },
     { key: "bridge.mesh", label: "Prepared" },
@@ -125,13 +127,22 @@
   // By default: the best model that is quick to load, else the pictures made on the way while the job is still working.
   const shown = $derived(
     available.find((c) => c.key === pick) ??
-      available.find((c) => !c.image && c.key !== "geometry.mesh") ??
+      available.find((c) => !c.image && c.key !== "geometry.mesh" && !c.key.startsWith("parts.")) ??
       available.find((c) => c.key === "enhance.reference") ??
       available.find((c) => c.key === "turnaround.sheet") ??
       available.find((c) => c.key === "cutout.cutout") ??
       available.find((c) => c.key === "concept.image") ??
       null,
   );
+  const MODES = ["textured", "clay", "normals", "wireframe"] as const;
+  const showsParts = $derived(shown?.key.startsWith("parts.") ?? false);
+  const shownMode = $derived(mode === "parts" && !showsParts ? "textured" : mode);
+
+  function choose(key: string) {
+    if (key.startsWith("parts.") && !showsParts) mode = "parts"; // the pieces look like one model otherwise
+    pick = key;
+  }
+
   const canExport = $derived(
     !!selected && selected.status === "done" && !!(selected.stages.bake?.outputs.mesh ?? selected.stages.texture?.outputs.mesh) && stages.some((m) => m.name === "export"),
   );
@@ -146,7 +157,9 @@
 
   async function runExport() {
     if (!selected) return;
-    const formats = Object.keys(exportFormats).filter((f) => exportFormats[f]).join(",");
+    const formats = Object.keys(exportFormats)
+      .filter((f) => exportFormats[f] && (f !== "parts_stl" || selected?.stages.parts?.outputs.mesh))
+      .join(",");
     if (!formats) return;
     problem = "";
     try {
@@ -441,12 +454,12 @@
     <div class="toolbar">
       <div class="group" role="group" aria-label="Model">
         {#each available as c (c.key)}
-          <button type="button" class:on={shown?.key === c.key} onclick={() => (pick = c.key)} title={c.key === "geometry.mesh" ? "Millions of triangles: slow to load" : ""}>{c.label}</button>
+          <button type="button" class:on={shown?.key === c.key} onclick={() => choose(c.key)} title={c.key === "geometry.mesh" ? "Millions of triangles: slow to load" : ""}>{c.label}</button>
         {/each}
       </div>
       <div class="group" role="group" aria-label="Display" class:dim={shown?.image}>
-        {#each ["textured", "clay", "normals", "wireframe"] as const as m}
-          <button type="button" class:on={mode === m} onclick={() => (mode = m)}>{m[0].toUpperCase() + m.slice(1)}</button>
+        {#each showsParts ? (["parts", ...MODES] as const) : MODES as m}
+          <button type="button" class:on={shownMode === m} title={m === "parts" ? "One colour for each part" : ""} onclick={() => (mode = m)}>{m[0].toUpperCase() + m.slice(1)}</button>
         {/each}
       </div>
       <div class="group" role="group" aria-label="View tools" class:dim={shown?.image || !shown}>
@@ -469,7 +482,7 @@
       {#if shown?.image && shownUrl}
         <div class="picture" class:checker={shown.key === "cutout.cutout"}><img src={shownUrl} alt={shown.label} /></div>
       {:else}
-        <Viewer bind:this={viewer} url={shownUrl} {mode} {light} />
+        <Viewer bind:this={viewer} url={shownUrl} mode={shownMode} {light} />
       {/if}
     </div>
     {#if shown?.key === "bake.mesh"}
@@ -498,6 +511,12 @@
     {/if}
     {#if shown?.key === "retopo.mesh"}
       <p class="tip">The low-poly game mesh, not textured yet. Switch to Wireframe to see how its triangles are laid out.</p>
+    {/if}
+    {#if shown?.key === "parts.mesh"}
+      <p class="tip">The finished model in separate pieces, numbered from the largest. Point at a name to see that piece alone. The names are the model's guesses and often wrong. Not the split you wanted? Run Parts again with a new seed. Another number of parts needs a new job.</p>
+    {/if}
+    {#if shown?.key === "parts.game_mesh"}
+      <p class="tip">The game model cut along the same borders. It has few triangles, so its edges are coarser, and very small parts can be missing. This model has no skeleton.</p>
     {/if}
     {#if shown?.key === "unwrap.mesh"}
       <p class="tip">The low-poly mesh with its UV layout, shown with a checker pattern. Where the squares stay square and the same size, a texture will sit on it without stretching. The colours change across the layout, so a sharp change of colour on the model is a seam.</p>
@@ -531,6 +550,9 @@
         <label title="Zip for Unreal Engine 5: FBX with Unreal's bone names, pictures arranged for Unreal, and a note on importing"><input type="checkbox" bind:checked={exportFormats.unreal} /> Unreal</label>
         <label title="Shape only, from the full-detail mesh, for 3D printing"><input type="checkbox" bind:checked={exportFormats.stl} /> STL</label>
         <label title="Shape only, from the full-detail mesh, for 3D printing"><input type="checkbox" bind:checked={exportFormats["3mf"]} /> 3MF</label>
+        {#if selected?.stages.parts?.outputs.mesh}
+          <label title="One STL for each part, zipped, all in one size, for printing in pieces"><input type="checkbox" bind:checked={exportFormats.parts_stl} /> STL parts</label>
+        {/if}
         <label title="Which model to write. Most finished: animated, else rigged, else the game model, else the detailed model. STL and 3MF always use the full-detail mesh.">
           Model
           <select bind:value={exportModel}>
@@ -849,6 +871,7 @@
   }
   .group {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.3rem;
   }
   .group button.on {

@@ -16,6 +16,7 @@ Each step is done by a model that anyone can download, and for most steps there 
 | Low-poly mesh | LATO.2 |
 | Skeleton and skin weights | SkinTokens |
 | Motion | HY-Motion 1.0 and Kimodo for people, UniMate for creatures |
+| Separate parts | PartLLM |
 
 The seams and flattening of the low-poly mesh, the texture baking, the skeleton for bodies without limbs, the motion fitting and the GLB and FBX writers are Anazurie's own. Everything runs locally; the page is served to this machine only, and no step needs Blender.
 
@@ -32,7 +33,7 @@ scripts/studio.sh
 The first start asks which models to use, because Anazurie comes without any:
 
 - **Commercial-friendly** (62 GB): only models whose licences allow commercial use.
-- **Best quality** (92 GB): the sharpest texture and more, but some of these models are for non-commercial use only, or not for every country.
+- **Best quality** (96 GB): the sharpest texture and more, but some of these models are for non-commercial use only, or not for every country.
 - **Pick your own**, or **Decide later**.
 
 Each model is listed with its size, its licence, a link and a plain warning where there is one. Nothing is downloaded until you have accepted the licences, which are between you and each model's publisher. Your answers stay on this computer, in `models/accepted.json`. Jobs use only the models you chose and never download anything themselves. `scripts/studio.sh models` asks again, and `scripts/studio.sh models add <id>` adds a single one, for example a model that a newer version of Anazurie can use.
@@ -85,12 +86,14 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 
 **Results**
 
+- **Split into parts** (Parts settings) takes the finished model apart with PartLLM: a head, arms and a base, for example, each a separate object in one GLB, with its texture and closed where it was cut. Ask for a **Number of parts** (10 by default), or 0 to let the model decide, which can give anything from 2 to 20. It takes one to two minutes and about 7.5 GB of graphics memory. **Parts** above the viewer gives each part its own colour; point at its name to see it alone. Parts are numbered from the largest, and the name beside the number is a guess that is often wrong. If the job has a game model, that is split along the same borders as **Game parts**, where very small parts can disappear. A rigged or animated model is not split. Switch Parts on before you start the job: the page cannot add it to a job that was made without it.
 - **Other formats** (under the viewer, on a finished job) writes the model for use elsewhere. **Model** picks which one: the most finished the job has (animated, else rigged, else the game model, else the detailed model), the game model, or the detailed model. **Height** is how tall it is in FBX, GLB and the engine packages, where it stands on the floor.
   - **OBJ**: OBJ, MTL and separate texture files in a zip, at the pipeline's own size.
   - **FBX**: binary FBX with the colour and normal pictures embedded and, when the model has them, its skeleton, skin weights and animation clips. Anazurie writes it itself; Blender is not needed. FBX has no place for metallic and roughness, so use GLB or an engine package when those matter.
   - **GLB**: the same model as a GLB in metres.
   - **Godot**, **Unity**, **Unreal**: a zip for that engine with a note on importing. Godot gets a GLB whose repeating clips are named so that Godot loops them. Unity gets an FBX with metallic and smoothness in one picture and occlusion in another. Unreal gets an FBX with Unreal's bone names under a root bone, an occlusion-roughness-metallic picture and a normal map with green flipped.
   - **STL**, **3MF**: the shape only, for 3D printing, from the full-detail mesh, 100 mm on the longest side, standing upright.
+  - **STL parts** (only when the job was split): a zip with one STL for each part, all in one size, for printing in pieces.
 - **Soft / Side / Front light**, **Picture** and **Turntable** sit above the viewer. Picture downloads the current view as a PNG with a transparent background; Turntable records one full turn as a WebM video.
 - **Free space** (top of the job list, or per job) deletes the full-detail and rough meshes of finished jobs, which are most of a job's size. The finished model stays. Re-baking or exporting print files in full detail afterwards needs Geometry run again.
 - **Rename** on a job card changes its name.
@@ -124,6 +127,7 @@ scripts/studio.sh rerun <job> --from rig --set rig.enabled=true --set rig.tries=
 scripts/studio.sh rerun <job> --from animate --set animate.enabled=true --set "animate.clips=Wave: A person waves with the right hand"   # animate the rigged model
 scripts/studio.sh rerun <job> --from animate --set animate.enabled=true --set "animate.clips=Walk: it walks forward; Run: it runs forward"   # a rigged animal, with UniMate
 scripts/studio.sh rerun <job> --from cutout --set cutout.model=birefnet   # the other background remover
+scripts/studio.sh rerun <job> --from parts --set parts.enabled=true --set parts.parts=12 --set export.formats=parts_stl   # split into parts, with an STL of each
 scripts/studio.sh run photo.png --set geometry.detail_model=hi3d   # Hi3D for the detail pass
 scripts/studio.sh run photo.png --set geometry.rough_model=vecshape # VecShape for the rough shape
 scripts/studio.sh models                              # choose models and accept their licences
@@ -138,7 +142,7 @@ Results land in `jobs/<job>/`: `bake/final.glb` is the finished model, `texture/
 
 ## How it is put together
 
-A job passes through fourteen stages, one at a time. Each stage is a separate program in its own folder with its own Python environment, so they cannot break each other.
+A job passes through fifteen stages, one at a time. Each stage is a separate program in its own folder with its own Python environment, so they cannot break each other.
 
 | Stage | Folder | What it does | Typical time |
 |---|---|---|---|
@@ -155,7 +159,8 @@ A job passes through fourteen stages, one at a time. Each stage is a separate pr
 | Low-poly textures | `stages/lowbake` | Colour, normal, and occlusion-roughness-metallic maps for the low-poly mesh, taken from the textured model; skipped when there is no low-poly mesh | about 1 min |
 | Rig | `stages/rig` | A skeleton and skin weights for the game model, from SkinTokens; the best of several tries. Bodies without limbs get a line of bones. Off unless asked for | about 25 s |
 | Animate | `stages/animate` | Motion clips from text (HY-Motion 1.0 or Kimodo for people, UniMate for creatures), fitted to the rig, looped and with feet held on the ground. Off unless asked for | three clips: about 170 s with HY-Motion, 30 s with Kimodo, about 60 s with UniMate |
-| Export (optional) | `stages/export` | OBJ, FBX and GLB with skeleton and clips, packages for Godot, Unity and Unreal, STL, 3MF | 3 s; about 15 s with print files |
+| Parts (optional) | `stages/parts` | PartLLM finds the parts; our own code cuts the model along their borders and closes the cuts | 1–2 min |
+| Export (optional) | `stages/export` | OBJ, FBX and GLB with skeleton and clips, packages for Godot, Unity and Unreal, STL, 3MF, STL of each part | 3 s; about 15 s with print files |
 
 Other folders:
 
@@ -163,7 +168,7 @@ Other folders:
 - `app/ui` — the browser page (Svelte, TypeScript, Three.js).
 - `scripts/` — setup scripts, the launcher, and `capped.sh`, which runs every stage under a memory limit so a runaway stage is stopped without taking the desktop down.
 - `stages/models.toml` — every model, with its licence, size and source.
-- `models/` — downloaded weights (about 62 GB or 92 GB for the two ready-made choices) and your answers about licences. `jobs/` — one folder per job. Neither is tracked by git.
+- `models/` — downloaded weights (about 62 GB or 96 GB for the two ready-made choices) and your answers about licences. `jobs/` — one folder per job. Neither is tracked by git.
 - `docs/img/anazurie-logo.svg` and `docs/img/anazurie-mark.svg` — the logo, with and without the name; `scripts/make-logo.py` draws both.
 - `docs/build-plan.md` — the build log: decisions, measurements and open items.
 - `docs/model-catalogue.md` — the models and tools considered for each step, with licences.
@@ -181,7 +186,7 @@ A stage is a folder under `stages/` with a `stage.toml` and a program that accep
 
 ## Setting up on a new machine
 
-Needs: an NVIDIA card with 12 GB, the CUDA toolkit (`nvcc`), `uv`, a Rust toolchain, Node with `pnpm`, and 80 to 120 GB of disk for the two ready-made choices with their Python environments.
+Needs: an NVIDIA card with 12 GB, the CUDA toolkit (`nvcc`), `uv`, a Rust toolchain, Node with `pnpm`, and 80 to 130 GB of disk for the two ready-made choices with their Python environments.
 
 ```sh
 scripts/studio.sh
@@ -189,9 +194,11 @@ scripts/studio.sh
 
 The first start asks for the models, then sets up the Python environments and downloads what you chose. Building the geometry stage's CUDA extensions is slow the first time. A download that was stopped goes on where it was when you run `scripts/studio.sh models` again, and files already in a ComfyUI models folder are not fetched twice.
 
-The setup scripts can still be run by hand; each one says at its top what it does. `setup-geometry.sh`, `setup-bridge.sh` and `setup-texture.sh` install programs only. The others (`setup-ben3.sh`, `setup-trellis.sh`, `setup-pixal3d.sh`, `setup-hi3d.sh`, `setup-retopo.sh`, `setup-rig.sh`, `setup-animate.sh`, `setup-kimodo.sh`, `setup-unimate.sh`) also download models, under the licences listed [below](#licences), without asking.
+The setup scripts can still be run by hand; each one says at its top what it does. `setup-geometry.sh`, `setup-bridge.sh` and `setup-texture.sh` install programs only. The others (`setup-ben3.sh`, `setup-trellis.sh`, `setup-pixal3d.sh`, `setup-hi3d.sh`, `setup-retopo.sh`, `setup-rig.sh`, `setup-animate.sh`, `setup-kimodo.sh`, `setup-unimate.sh`, `setup-parts.sh`) also download models, under the licences listed [below](#licences), without asking.
 
 LATO.2's code and the `sakalond/ComfyUI-LATO2` runners that start it are kept in `stages/retopo/vendor` at pinned commits; the runners replace LATO.2's compiled extensions with plain Python and rebuild its faces into one closed surface. Weights go to `models/lato2`.
+
+PartLLM has a Python environment of its own in `stages/parts/vendor` (7 GB). `setup-parts.sh` downloads its weights (9.8 GB) from the publisher, not from our mirror, and keeps an 8-bit copy of 4.8 GB in `models/partllm`.
 
 BEN3 runs in the geometry stage's Python environment, so `setup-geometry.sh` has to come before `setup-ben3.sh`. Its code goes to `stages/cutout/vendor` at a pinned commit.
 
@@ -243,5 +250,6 @@ Each stage's full output is in `jobs/<job>/logs/<stage>.log`.
 | [Kimodo](https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2) | Optional animation | NVIDIA Open Model License; its text reader ([Qwen3-Embedding-0.6B](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B) with [an adapter](https://huggingface.co/ubaada/kimodo-qwen3-0.6b-adapter)) Apache-2.0 | |
 | [UniMate](https://huggingface.co/Linzhan/UniMate) | Optional animation of creatures | CC BY-NC 4.0; its text reader ([FLAN-T5 base](https://huggingface.co/google/flan-t5-base)) Apache-2.0 | Not for commercial use. |
 | [HY-Motion 1.0](https://huggingface.co/tencent/HY-Motion-1.0) | Optional animation | Tencent HY-Motion Community License | Neither the model nor the clips it makes may be used in the EU, the UK or South Korea. |
+| [PartLLM](https://huggingface.co/Czvvd/PartLLM) | Optional parts | Its page names none; the [code](https://github.com/czvvd/PartLLM) is Apache-2.0 | The publisher has not said how the model may be used, so treat it as not for commercial use. It is not in our mirror for the same reason. |
 
 Read on 2026-12-19. This is a summary, not legal advice; the licences themselves are what counts, and they can change.

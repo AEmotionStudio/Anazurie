@@ -1,7 +1,7 @@
 name = "export"
 title = "Export"
 description = "Writes the finished model in other formats: OBJ, FBX and GLB, ready-made packages for Godot, Unity and Unreal, or STL and 3MF for 3D printing. A rigged or animated model keeps its skeleton and clips in FBX, GLB and the engine packages."
-order = 10
+order = 11
 command = [".venv/bin/python", "run.py"]
 
 [[inputs]]
@@ -49,12 +49,17 @@ key = "3mf"
 file = "model.3mf"
 description = "Untextured mesh for 3D printing"
 
+[[outputs]]
+key = "parts_stl"
+file = "parts_stl.zip"
+description = "The separate parts for 3D printing: one STL each, all in one size"
+
 [[settings]]
 key = "formats"
 type = "string"
 default = ""
 label = "Extra formats"
-help = "Any of obj, fbx, glb, godot, unity, unreal, stl, 3mf, separated by commas. Empty: this stage is skipped. The page's Export buttons fill this in for a finished job."
+help = "Any of obj, fbx, glb, godot, unity, unreal, stl, 3mf, parts_stl, separated by commas. Empty: this stage is skipped. The page's Export buttons fill this in for a finished job."
 
 [[settings]]
 key = "model"
@@ -62,7 +67,7 @@ type = "string"
 default = "auto"
 choices = ["auto", "game", "detailed"]
 label = "Model to export"
-help = "auto: the most finished model the job has (animated, else rigged, else the game model, else the detailed model). game: the low-poly model, with its skeleton and clips if it has them. detailed: the full-detail textured model. STL and 3MF always come from the full-detail mesh."
+help = "auto: the most finished model the job has (animated, else rigged, else the game model, else the detailed model). game: the low-poly model, with its skeleton and clips if it has them. detailed: the full-detail textured model. STL and 3MF always come from the full-detail mesh, and parts_stl from the Parts step."
 
 [[settings]]
 key = "height_m"
@@ -80,7 +85,7 @@ default = 100.0
 min = 5.0
 max = 2000.0
 label = "Print size (mm)"
-help = "Longest side of the STL and 3MF. They stand upright on the print bed (Z up)."
+help = "Longest side of the STL and 3MF, and of all the parts put together. They stand upright on the print bed (Z up)."
 
 [[settings]]
 key = "print_faces"

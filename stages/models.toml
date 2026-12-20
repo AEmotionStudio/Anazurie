@@ -365,3 +365,20 @@ files = [
   "stages/animate/vendor/unimate_models/flan-t5-base/model.safetensors",
 ]
 run = ["scripts/setup-unimate.sh"]
+
+[[model]]
+id = "partllm"
+title = "PartLLM"
+use = "Splits a finished model into parts"
+size_gb = 4.8
+licence = "Its page names none; the code is Apache-2.0"
+url = "https://huggingface.co/Czvvd/PartLLM"
+terms = "noncommercial"
+note = "The publisher has not said how the model may be used, so treat it as not for commercial use. The download is 9.8 GB, of which 4.8 GB is kept; its own copy of PyTorch takes about 7 GB more."
+sets = ["best"]
+files = [
+  "stages/parts/vendor/PartLLM/verl/models/transformers/qwen3_vl.py",
+  "stages/parts/vendor/.venv/bin/python",
+  "${STUDIO_PARTLLM_MODELS:-models/partllm}/partllm_int8.safetensors",
+]
+run = ["scripts/setup-parts.sh"]

@@ -10,6 +10,8 @@
   on importing it.
 * stl, 3mf - the shape only, from the full-detail mesh, sized in millimetres
   and standing upright (Z up) for 3D printing.
+* parts_stl - the pieces made by the parts stage, one STL each, zipped. All in
+  one size and where they belong in the whole model.
 
 Which model is exported is the ``model`` setting: the most finished one there
 is (animated, then rigged, then the game model, then the detailed model), the
@@ -37,9 +39,10 @@ from fbxlib import write_fbx  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
 PRINT = ("stl", "3mf")
+SHAPES = (*PRINT, "parts_stl")  # made from meshes of their own, not from the chosen model
 ENGINES = ("godot", "unity", "unreal")
-FORMATS = ("obj", "fbx", "glb", *PRINT, *ENGINES)
-FILES = {"obj": "model_obj.zip", "fbx": "model.fbx", "glb": "model.glb", "stl": "model.stl", "3mf": "model.3mf",
+FORMATS = ("obj", "fbx", "glb", *SHAPES, *ENGINES)
+FILES = {"obj": "model_obj.zip", "fbx": "model.fbx", "glb": "model.glb", "stl": "model.stl", "3mf": "model.3mf", "parts_stl": "parts_stl.zip",
          "godot": "character_godot.zip", "unity": "character_unity.zip", "unreal": "character_unreal.zip"}
 # The stages whose model can be exported, most finished first, and what each adds.
 SOURCES = (("animate", "animated"), ("rig", "rigged"), ("lowbake", "game"), ("bake", "detailed"), ("texture", "detailed"))
@@ -313,6 +316,41 @@ def print_mesh(stage: Stage):
     return made, info
 
 
+def export_parts(stage: Stage, target: Path) -> dict:
+    """One STL per piece of the parts stage, in millimetres, Z up, together as large as the print size asks for."""
+    import trimesh
+    from glblib import accessor, read_glb
+
+    source = existing(stage, outputs_of(stage, "parts").get("mesh"))
+    if source is None:
+        raise SystemExit("export: this job has no separate parts; turn on Split into parts and run that step first")
+    doc, blob = read_glb(source)
+    pieces: list[tuple[str, np.ndarray, np.ndarray]] = []
+    for node in doc["nodes"]:
+        points, faces, start = [], [], 0
+        for primitive in doc["meshes"][node["mesh"]]["primitives"]:  # the surface, then the filled cuts
+            p = accessor(doc, blob, primitive["attributes"]["POSITION"])
+            points.append(p)
+            faces.append(accessor(doc, blob, primitive["indices"]).reshape(-1, 3).astype(np.int64) + start)
+            start += len(p)
+        places, at = np.unique(np.vstack(points), axis=0, return_inverse=True)
+        pieces.append((node["name"], places.astype(np.float64), at.reshape(-1)[np.vstack(faces)]))
+    low = np.min([p.min(axis=0) for _, p, _ in pieces], axis=0)
+    high = np.max([p.max(axis=0) for _, p, _ in pieces], axis=0)
+    factor = float(stage.params["print_size_mm"]) / float((high - low).max())
+    origin = np.array([(low[0] + high[0]) / 2.0, low[1], (low[2] + high[2]) / 2.0])
+    report = {}
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as archive:
+        for name, p, f in pieces:
+            p = (p - origin) * factor
+            mesh = trimesh.Trimesh(vertices=np.column_stack([p[:, 0], -p[:, 2], p[:, 1]]), faces=f, process=False)  # Y up -> Z up
+            archive.writestr(zipfile.ZipInfo(f"{name}.stl"), mesh.export(file_type="stl"), zipfile.ZIP_DEFLATED)
+            # Closed: no edge at which the surface ends. trimesh's own test also fails pieces that touch themselves.
+            edges = np.unique(np.sort(f[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1), axis=0, return_counts=True)[1]
+            report[name] = {"faces": int(len(f)), "closed": bool((edges % 2 == 0).all()), "size_mm": [round(float(x), 1) for x in mesh.extents]}
+    return report
+
+
 def write_3mf(path: Path, vertices: np.ndarray, faces: np.ndarray) -> None:
     """A minimal 3MF: one object, in millimetres."""
     model = io.BytesIO()
@@ -357,7 +395,7 @@ def main() -> None:
     outputs: dict[str, str] = {}
     metrics: dict[str, object] = {}
     height = float(stage.params["height_m"])
-    if set(wanted) - set(PRINT):
+    if set(wanted) - set(SHAPES):
         model, kind = chosen_model(stage)
         metrics["model"] = {"from": stage.relative(model), "kind": kind}
         stage.log(f"exporting the {kind} model, {stage.relative(model)}")
@@ -398,7 +436,10 @@ def main() -> None:
                 else:
                     write_3mf(path, np.asarray(mesh.vertices), np.asarray(mesh.faces))
                 done += 1
-    if set(wanted) - set(PRINT):
+    if "parts_stl" in wanted:
+        metrics["parts_stl"] = export_parts(stage, start("parts_stl", "Writing one STL per part"))
+        done += 1
+    if set(wanted) - set(SHAPES):
         metrics["height_m"] = height
     for key, rel in outputs.items():
         metrics.setdefault("bytes", {})[key] = stage.job_path(rel).stat().st_size

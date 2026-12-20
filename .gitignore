@@ -15,6 +15,7 @@ dist/
 /stages/rig/vendor/
 /stages/cutout/vendor/
 /stages/animate/vendor/
+/stages/parts/vendor/
 /stages/texture/ComfyUI/
 
 # Local secrets and editor files

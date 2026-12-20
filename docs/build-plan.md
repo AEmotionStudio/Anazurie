@@ -1006,3 +1006,32 @@ BEN3's code expects `rope_embeddings`, which transformers 5 renamed to `rotary_e
 The turnaround, texture and Direct3D-V3 steps keep BiRefNet, which they start themselves.
 
 **Checked:** `setup-ben3.sh`, with the weights from the mirror; jobs through `studio run`: `auto` takes BEN3 when it is accepted and BiRefNet when it is not, BEN3 by name is refused without its licence, BiRefNet by name works; 30 Rust tests. **Not checked:** the new setting in a browser; the two 3D results on anything but one horse.
+
+## Splitting a model into parts (2026-12-19)
+
+The wish was ComfyUI-MeshSegmenter, which runs PartField. PartLLM (SIGGRAPH Asia 2026) scores higher in its own paper, so both were tried on four of our models (a mech, a slug, a pig with wings, a character in a bin) at 5, 10 and 20 parts. RTX 4070. PartField grouped the same 81,920 surface points with its own clustering settings; its demo groups triangles instead.
+
+| | PartLLM, 8 bits | PartField |
+|---|---|---|
+| Borders | follow the shape: eyes, ears, a banana, engines, shoes | good on the mech; ragged on the three rounded models |
+| One request | 12 to 95 s, about 5 s a part, after about 12 s of loading | about 7 to 10 s |
+| Graphics memory added | 7.4 GB | 2.3 GB |
+| Number of parts | about right, with misses: 20 gave 10 on the slug | exact |
+
+- **8 bits.** Only the language model is in 8 bits. Against full precision on the mech, 98.1 % (automatic) and 99.7 % (10 parts) of the points got the same part, and the names were as poor. At full precision the last step does not fit in 12 GB. 8 bits is slower: 80 ms a word instead of 33.
+- **Names are unreliable**: arms called "Leg", pig ears "Tail Fin". Grey input, the model turned round, and PartLLM's other instruction (parts without names) were no better. So parts are numbered and the name is kept as a guess.
+- **Fewer than ten.** Asked for 5, it gave 1 part on the pig and 2 on the bin character and left out more than 90 % of the surface. It is never asked for fewer than 10; the smallest parts are joined to the neighbour they share most border with.
+- **Skipped surface.** A patch of 2 % or more becomes a part, the rest joins a neighbour.
+- The same seed does not give exactly the same split twice.
+
+**Cutting** (`stages/parts/partslib.py`). Opinions are passed between neighbouring triangles, badly over inward creases, so borders settle there. Each stretch of border between two parts is filled once and both get that filling, one copy turned over. Where three or more parts meet, the stretches between the meeting points are filled towards one shared point. Pieces therefore close by construction. An edge counts as open when an odd number of a part's triangles use it, whichever way they face: LATO.2's meshes have edges whose triangles face opposite ways (356 on the model tried), and an earlier version that went by direction left hundreds of edges open.
+
+**Checked**
+- Cube, cylinder and ring with hand-made labels, with crossings, T-junctions, random labels, a hole and triangles turned over: pieces close and their volumes add up to the whole.
+- Five of our models: every triangle keeps its place, UV, normal and tangent (compared on one, detailed and game model); cutting adds no open edge. Pieces of a model that had holes keep those holes.
+- Pieces can touch themselves at a few edges (up to about 20 more than before cutting), which strict checkers report.
+- Through the server: off, on, another number (rig and animation were not run again), a job from before this stage, export alone, 1 part refused, PartLLM missing refused before starting.
+- Blender reads the objects, names and textures. In the page (headless Chromium): colours, pointing at a name, game parts, STL parts.
+- `setup-parts.sh` from scratch: the same file, byte for byte, as the first conversion.
+
+**Not checked**: a real print; importing the pieces into an engine; more than one game model.

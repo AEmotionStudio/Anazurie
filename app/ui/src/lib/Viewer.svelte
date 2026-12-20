@@ -5,7 +5,7 @@
   import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
   import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
-  export type Mode = "textured" | "clay" | "normals" | "wireframe";
+  export type Mode = "textured" | "clay" | "normals" | "wireframe" | "parts";
   export type Light = "soft" | "side" | "front";
 
   let { url, mode = "textured", light = "soft" }: { url: string | null; mode?: Mode; light?: Light } = $props();
@@ -28,6 +28,40 @@
   const clay = new THREE.MeshStandardMaterial({ color: 0xb9b9b9, roughness: 0.85, metalness: 0 });
   const normals = new THREE.MeshNormalMaterial();
   const wire = new THREE.MeshBasicMaterial({ color: 0x9fd3ff, wireframe: true });
+
+  // A model in separate parts: its objects are named part_01, part_02… and may carry the name it was guessed to have.
+  interface Part {
+    label: string;
+    guess: string;
+    colour: string;
+    meshes: THREE.Mesh[];
+  }
+  let parts = $state.raw<Part[]>([]);
+  let alone = $state(-1);
+  const partPaint = new Map<THREE.Mesh, THREE.MeshStandardMaterial>();
+
+  function findParts(root: THREE.Object3D) {
+    const found: Part[] = [];
+    for (const object of root.children) {
+      const number = /^part_(\d+)$/.exec(object.name)?.[1];
+      if (!number) continue;
+      const index = Number(number) - 1;
+      // Steps of the golden angle keep neighbouring numbers apart in colour.
+      const colour = new THREE.Color().setHSL((index * 0.618034) % 1, 0.62, [0.58, 0.44, 0.7][index % 3]);
+      const meshes: THREE.Mesh[] = [];
+      object.traverse((o) => (o as THREE.Mesh).isMesh && meshes.push(o as THREE.Mesh));
+      const paint = new THREE.MeshStandardMaterial({ color: colour, roughness: 0.75, metalness: 0 });
+      for (const mesh of meshes) partPaint.set(mesh, paint);
+      found.push({ label: `Part ${index + 1}`, guess: String(object.userData.guess ?? ""), colour: `#${colour.getHexString()}`, meshes });
+    }
+    parts = found;
+  }
+
+  function showAlone(index: number) {
+    alone = index;
+    parts.forEach((part, i) => part.meshes.forEach((mesh) => (mesh.visible = index < 0 || i === index)));
+    draw();
+  }
 
   // A rigged model: its animation clips, which one is playing (-1: the rest pose), and the skeleton drawn over it.
   let clips = $state<string[]>([]);
@@ -171,6 +205,10 @@
     originals.clear();
     for (const made of clayWithDetail.values()) made.dispose();
     clayWithDetail.clear();
+    for (const paint of new Set(partPaint.values())) paint.dispose();
+    partPaint.clear();
+    parts = [];
+    alone = -1;
     model = null;
   }
 
@@ -192,7 +230,7 @@
   function applyMode(current: Mode) {
     for (const [mesh, material] of originals) {
       mesh.material =
-        current === "textured" ? material : current === "clay" ? clayFor(mesh, material) : current === "normals" ? normals : wire;
+        current === "textured" ? material : current === "parts" ? (partPaint.get(mesh) ?? material) : current === "clay" ? clayFor(mesh, material) : current === "normals" ? normals : wire;
     }
     draw();
   }
@@ -226,6 +264,7 @@
           count += (g.index ? g.index.count : g.attributes.position.count) / 3;
         });
         faces = Math.round(count);
+        findParts(model);
 
         // Centre the model and pull the camera back until it fits.
         const box = new THREE.Box3().setFromObject(model);
@@ -353,6 +392,17 @@
         <button type="button" class:on={showBones} onclick={toggleBones} title="Draw the skeleton over the model">Bones</button>
       </div>
     {/if}
+    {#if parts.length}
+      <ul class="parts" aria-label="Parts" onmouseleave={() => showAlone(-1)}>
+        {#each parts as part, i (part.label)}
+          <li>
+            <button type="button" class:on={alone === i} onmouseenter={() => showAlone(i)} onfocus={() => showAlone(i)} onblur={() => showAlone(-1)}>
+              <span class="swatch" style:background={part.colour}></span>{part.label}{#if part.guess}<span class="guess">{part.guess}?</span>{/if}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
     <span class="count">
       {recording ? "Recording one full turn…" : `${faces.toLocaleString()} triangles · drag to orbit, scroll to zoom, right-drag to pan`}
     </span>
@@ -411,6 +461,47 @@
     border-color: var(--accent);
     background: var(--accent-soft);
     color: var(--accent);
+  }
+  .parts {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.6rem;
+    max-height: calc(100% - 3rem);
+    margin: 0;
+    padding: 0.35rem;
+    overflow-y: auto;
+    list-style: none;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: rgb(30 33 37 / 0.85);
+  }
+  .parts button {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    width: 100%;
+    padding: 0.15rem 0.4rem;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.82rem;
+    text-align: left;
+    cursor: default;
+  }
+  .parts button.on {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .swatch {
+    flex: none;
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 3px;
+  }
+  .guess {
+    color: var(--muted);
   }
   .count {
     position: absolute;

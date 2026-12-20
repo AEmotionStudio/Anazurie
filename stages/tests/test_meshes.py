@@ -71,3 +71,23 @@ def test_an_island_cut_for_its_length_keeps_its_sharpness():
         flat, area = unwrap.reference_triangles(surface.v[vertex], faces)
         stats = unwrap.measure(flat, area, uv, faces)[1]
         assert stats["folded"] == 0 and stats["squeezed"] <= unwrap.SQUEEZED_ISLAND
+
+
+def test_whiskers_that_hang_on_by_a_fold_stay():
+    """Where a thin part is folded flat, four triangles meet at one edge, and it used to count as loose."""
+    import meshlib
+
+    body = trimesh.creation.icosphere(subdivisions=3)
+    a, b = body.edges_unique[0]
+    count = len(body.vertices)
+    faces = np.concatenate([body.faces, [[a, b, count], [b, a, count]], [[count + 1, count + 2, count + 3]]])
+    keep, removed = meshlib.keep_large_parts(faces, count + 4, 0.01)
+    assert removed == 1 and keep[:-1].all() and not keep[-1]
+
+
+def test_reducing_keeps_to_the_number_asked_for():
+    import meshlib
+
+    ball = trimesh.creation.icosphere(subdivisions=5)
+    _, faces = meshlib.reduce_faces(np.asarray(ball.vertices), np.asarray(ball.faces), 2000)
+    assert 1500 < len(faces) <= 2000 * meshlib.OVER

@@ -278,6 +278,13 @@ def step_enhance(stage: Stage) -> None:
     write_step_report(stage, "enhance", started)
 
 
+def tokens_that_fit(free_mib: float, resolution: int) -> int:
+    """How many tokens Direct3D-V3 1.1 can work on in this much graphics memory, with one of its passes on the card at a
+    time. Fitted to 31 jobs at 1024, all within 110 MiB of it, and one at 1536: a fixed part, and the same for each token."""
+    fixed = 3400.0 if resolution > 1024 else 3100.0
+    return max(20000, int((free_mib - 350.0 - fixed) / 0.0948))
+
+
 def step_refine(stage: Stage) -> None:
     """Direct3D-V3: rough mesh + reference image -> detailed mesh."""
     started = time.monotonic()
@@ -333,6 +340,12 @@ def step_refine(stage: Stage) -> None:
         fraction = 0.45 + 0.5 * (index + completed / max(total, 1)) / len(stages)
         stage.progress("refine", round(fraction, 3), f"Stage {res}: step {completed}/{total}")
 
+    budget = int(p["max_tokens"])
+    if p["one_stage_on_gpu"]:
+        room = tokens_that_fit(torch.cuda.mem_get_info()[0] / 2**20, resolution)
+        if room < budget:
+            stage.log(f"token budget lowered from {budget:,} to {room:,}, which is what the free graphics memory holds")
+            budget = room
     target_faces = int(p["target_faces"]) or None
     image: object = str(reference)
     if foreground is not None:
@@ -347,7 +360,7 @@ def step_refine(stage: Stage) -> None:
         num_inference_steps=p.get("steps"),
         guidance_scale=p.get("cfg"),
         seed=int(p["seed"]),
-        max_tokens=int(p["max_tokens"]),
+        max_tokens=budget,
         target_faces=target_faces,
         background_removed=foreground is not None,
         on_sampling_step=on_step,
@@ -367,6 +380,7 @@ def step_refine(stage: Stage) -> None:
         reference=reference_label(stage, reference),
         stages=list(stages),
         model="direct3d-v3",
+        token_budget=budget,
     )
 
 

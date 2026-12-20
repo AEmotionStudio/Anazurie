@@ -17,6 +17,7 @@ import numpy as np
 import trimesh
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from meshlib import keep_large_parts, reduce_faces  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
 
@@ -35,32 +36,12 @@ def has_uvs(mesh: trimesh.Trimesh) -> bool:
     return uv is not None and len(uv) == len(mesh.vertices)
 
 
-def reduce_faces(vertices: np.ndarray, faces: np.ndarray, target: int) -> tuple[np.ndarray, np.ndarray]:
-    import pyfqmr
-
-    simplifier = pyfqmr.Simplify()
-    simplifier.setMesh(vertices, faces)
-    simplifier.simplify_mesh(target_count=target, aggressiveness=7, preserve_border=True, verbose=False)
-    new_vertices, new_faces, _ = simplifier.getMesh()
-    return np.asarray(new_vertices, dtype=np.float64), np.asarray(new_faces, dtype=np.int64)
-
-
 def drop_small_parts(mesh: trimesh.Trimesh, min_fraction: float) -> tuple[trimesh.Trimesh, int]:
     """Remove disconnected pieces with fewer than min_fraction of all faces."""
-    if min_fraction <= 0:
-        return mesh, 0
-    labels = trimesh.graph.connected_component_labels(mesh.face_adjacency, node_count=len(mesh.faces))
-    counts = np.bincount(labels)
-    if len(counts) <= 1:
-        return mesh, 0
-    keep_label = counts >= max(1, int(np.ceil(min_fraction * len(mesh.faces))))
-    keep_label[np.argmax(counts)] = True  # never drop the main body
-    keep_faces = keep_label[labels]
-    removed = int((~keep_label).sum())
+    keep, removed = keep_large_parts(np.asarray(mesh.faces), len(mesh.vertices), min_fraction)
     if removed == 0:
         return mesh, 0
-    kept = mesh.submesh([np.nonzero(keep_faces)[0]], append=True, repair=False)
-    return kept, removed
+    return mesh.submesh([np.nonzero(keep)[0]], append=True, repair=False), removed
 
 
 def normalise(vertices: np.ndarray, size: float) -> tuple[np.ndarray, np.ndarray]:

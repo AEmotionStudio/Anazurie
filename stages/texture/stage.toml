@@ -82,6 +82,13 @@ type = "path"
 label = "Bottom photo"
 
 [[settings]]
+key = "drawn_views"
+type = "bool"
+default = false
+label = "Use the drawn views"
+help = "Paints the back and the sides after the drawings Turnaround made, when you gave no photos of them. Good for a pattern that should go on round the back, when the picture shows the front squarely. With a picture taken at an angle it can shift colours and put parts of the face on the back of the head."
+
+[[settings]]
 key = "view_resolution"
 type = "int"
 default = 1024

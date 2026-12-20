@@ -2,6 +2,15 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-20: sharper faces, whole whiskers, upright creatures
+
+- **No more blurry patches.** On some game models part of the face got almost no texture. The layout now keeps full sharpness there.
+- **Thin parts survive.** Whiskers, strands and glasses frames are no longer chipped or deleted when the detailed mesh is reduced. This takes no extra time.
+- **Upright creatures.** When every clip is written for a creature ("it walks forward"), an upright dragon is animated as a creature, not as a person. Creatures that walk now keep a foot on the floor.
+- **A warning when a character sinks into the floor.**
+- **The detail pass fits the graphics memory.** It is made a little coarser when the free memory is too small, where cube-shaped and hollow objects could run out of memory before.
+- **Use the drawn views**, a new switch in the Texture settings: paints the back and sides after Turnaround's drawings. Off by default.
+
 ## 2026-12-20: tests, and a fixed set of characters
 
 - **The Animated character preset redraws the picture in a neutral pose first.** The step is left out when the picture was drawn from words in such a pose, and when the words name an animal. For a photo of an animal, switch Neutral pose off.

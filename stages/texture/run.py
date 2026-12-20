@@ -231,6 +231,14 @@ def pick_image(stage: Stage, key: str) -> Path | None:
     return found[0]
 
 
+def drawn_views(stage: Stage) -> dict[str, Path]:
+    """The sides and the back as the Turnaround stage drew them, if it ran."""
+    result = stage.job_dir / "turnaround" / "result.json"
+    made = json.loads(result.read_text()).get("outputs", {}) if result.is_file() else {}
+    paths = {view: stage.job_path(made[f"view_{view}"]) for view in EXTRA_VIEWS if made.get(f"view_{view}")}
+    return {view: path for view, path in paths.items() if path.is_file()}
+
+
 def glb_has_uvs(path: Path) -> bool:
     """True when a GLB carries texture coordinates. Other formats count as having none."""
     import struct
@@ -289,8 +297,11 @@ def main() -> None:
         shutil.copyfile(mesh_path, comfy.dirs["input"] / mesh_name)
         shutil.copyfile(image_path, comfy.dirs["input"] / image_name)
         extra: dict[str, str] = {}
+        given = {view: pick_image(stage, f"view_{view}") for view in EXTRA_VIEWS}
+        if p["drawn_views"] and not any(given.values()):
+            given = drawn_views(stage)
         for view in EXTRA_VIEWS:
-            path = pick_image(stage, f"view_{view}")
+            path = given.get(view)
             if path is not None:
                 extra[view] = f"reference_{view}{path.suffix.lower()}"
                 shutil.copyfile(path, comfy.dirs["input"] / extra[view])

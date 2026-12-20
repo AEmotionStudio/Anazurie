@@ -24,6 +24,7 @@ import numpy as np
 import trimesh
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from meshlib import keep_large_parts  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
@@ -63,18 +64,10 @@ def load_mesh(path: Path) -> trimesh.Trimesh:
 
 def drop_small_parts(mesh: trimesh.Trimesh, min_fraction: float) -> tuple[trimesh.Trimesh, int]:
     """Remove disconnected pieces with fewer than min_fraction of all faces (the bridge stage's rule)."""
-    if min_fraction <= 0 or len(mesh.faces) == 0:
-        return mesh, 0
-    labels = trimesh.graph.connected_component_labels(mesh.face_adjacency, node_count=len(mesh.faces))
-    counts = np.bincount(labels)
-    if len(counts) <= 1:
-        return mesh, 0
-    keep_label = counts >= max(1, int(np.ceil(min_fraction * len(mesh.faces))))
-    keep_label[np.argmax(counts)] = True  # never drop the main body
-    removed = int((~keep_label).sum())
+    keep, removed = keep_large_parts(np.asarray(mesh.faces), len(mesh.vertices), min_fraction)
     if removed == 0:
         return mesh, 0
-    kept = trimesh.Trimesh(vertices=np.asarray(mesh.vertices), faces=np.asarray(mesh.faces)[keep_label[labels]], process=False)
+    kept = trimesh.Trimesh(vertices=np.asarray(mesh.vertices), faces=np.asarray(mesh.faces)[keep], process=False)
     kept.remove_unreferenced_vertices()
     return kept, removed
 

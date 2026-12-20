@@ -85,7 +85,7 @@ default = 120000
 min = 20000
 max = 400000
 label = "Token budget"
-help = "Lower this if the graphics card runs out of memory; some fine detail goes with it. Direct3D-V3 only."
+help = "The most places the detail pass works on at once. It is lowered by itself when the free graphics memory holds less, which costs some fine detail on cube-shaped and hollow objects. Direct3D-V3 only."
 
 [[settings]]
 key = "steps"

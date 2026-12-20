@@ -31,3 +31,19 @@ def test_later_stages_read_the_redrawn_picture(stage_of, tmp_path):
     Image.new("RGB", (4, 4)).save(tmp_path / "job" / "pose" / "image.png")
     assert stage_of("geometry", {"image": "input/image.png"}, drawn).params["image"] == "pose/image.png"
     assert stage_of("geometry", {"image": "input/other.png"}).params["image"] == "input/other.png"
+
+
+def test_the_texture_follows_the_drawn_sides(stage_of, tmp_path):
+    texture = load("texture")
+    made = {"turnaround": {"outputs": {"sheet": "turnaround/sheet.png", "view_back": "turnaround/view_back.png", "view_left": "turnaround/gone.png"}}}
+    (tmp_path / "job" / "turnaround").mkdir(parents=True)
+    Image.new("RGB", (4, 4)).save(tmp_path / "job" / "turnaround" / "view_back.png")
+    assert texture.drawn_views(stage_of("texture")) == {}
+    assert list(texture.drawn_views(stage_of("texture", {}, made))) == ["back"]
+
+
+def test_the_detail_pass_stays_within_the_graphics_memory():
+    geometry = load("geometry")
+    assert 75000 < geometry.tokens_that_fit(10800, 1024) < 78000
+    assert geometry.tokens_that_fit(10800, 1536) < 75000
+    assert geometry.tokens_that_fit(23000, 1024) > 120000

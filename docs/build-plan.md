@@ -1063,3 +1063,22 @@ The wish was ComfyUI-MeshSegmenter, which runs PartField. PartLLM (SIGGRAPH Asia
 **What it found.** 15 of 16 were rightly taken for a person or an animal. The dragon was drawn upright, taken for a person, and sinks 31 % of its height into the floor. The businessman's face and scalp, and parts of the dragon, get far too little texture. The snake keeps a lump of its coil. The robot's glass dome turns solid white. None of these gave a warning.
 
 **Not checked.** Clips were judged by still frames. The set holds no photographs.
+
+## Faults the benchmark found, and the smaller gains (2026-12-20)
+
+**Built and measured.**
+
+| What | Before | After | Tried on |
+|---|---|---|---|
+| Surface with under half the usual texture sharpness | 4.7 % | 0.0 % | businessman; same number of islands and the same seams |
+| Sinks below the floor, share of its height | 31 % | 0 | dragon, now animated by UniMate |
+| Feet above the floor while walking, median | 28 % of its height | 3 % | dragon; horse 3.7 to 0.6 % |
+| Surface lost in mesh preparation, 300,000 triangles | 0.21, 4.7, 0.36 % | 0.003, 2.0, 0.06 % | beaver, moss figure, lion |
+| The same at 20,000 triangles | 0.45, 22, 2.6 % | 0.002, 10, 0.46 % | the same |
+
+- **Unwrap:** an island cut for being too long was laid out again without a stretch limit. It now keeps its part of the good layout, and an island with more than 2 % of its area squeezed is cut up.
+- **Mesh preparation** (`stages/meshlib.py`): pyfqmr with aggressiveness 3, then 7 only when still over budget; loose parts told apart by shared vertices.
+- **Token budget:** graphics memory at 1024 is 3,100 MiB plus 0.0948 MiB a token, within 110 MiB on 31 jobs. The budget is cut to what is free.
+- **Drawn views for the texture:** tried on three models with UltraTex. Cat (picture taken squarely): the badges go on round the back, with slight ghosts where views overlap. Axe: grip and charm change colour on the back. Frog (picture at an angle): a mouth on the back of the head, the cape changes colour. So it is a switch, off by default.
+
+**Not checked.** An object that really needs the lowered token budget. Clips were judged by still frames and figures; the dragon's wings hardly move when it is asked to flap them.

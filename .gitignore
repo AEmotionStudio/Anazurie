@@ -9,6 +9,7 @@ dist/
 # Weights, jobs and vendored checkouts are not tracked
 /models/
 /jobs/
+/benchmark/runs/
 /stages/geometry/vendor/
 /stages/geometry/wheels/
 /stages/retopo/vendor/

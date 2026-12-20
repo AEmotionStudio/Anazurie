@@ -1,0 +1,79 @@
+# The characters scripts/benchmark.py runs. They stay as they are, so that figures from different days can be compared:
+# add a character under a new name rather than changing one.
+#
+# prompt   what is drawn; the seed is fixed, so the same model draws the same picture each time
+# posed    draw the pose the words ask for, and let the Neutral pose step redraw it, as happens with a photo
+# animal   not upright: Neutral pose off, and these clips instead of idle, walk and run
+# person   whether the skeleton should come out as that of an upright character
+
+[knight]
+prompt = "a knight in plate armour without a helmet"
+person = true
+
+[dancer]
+prompt = "a slim woman in a long flowing red dress"
+person = true
+
+[wizard]
+prompt = "an old wizard with a long white beard, a pointed hat and wide sleeves"
+person = true
+
+[businessman]
+prompt = "a man with glasses in a grey suit and tie, realistic"
+person = true
+
+[child]
+prompt = "a cartoon girl with a big head, pigtails and a yellow raincoat"
+person = true
+
+[beaver]
+prompt = "a stout cartoon beaver with sunglasses and a Hawaiian shirt, standing on two legs"
+person = true
+
+[troll]
+prompt = "a fat green troll with a huge belly, short legs and tusks, wearing a loincloth"
+person = true
+
+[robot]
+prompt = "a boxy robot with thick arms, claws and a glass dome on its head"
+person = true
+
+[skeleton]
+prompt = "a skeleton pirate with a tattered coat and a hat"
+person = true
+
+[crossed]
+prompt = "a bald bouncer in a black t-shirt standing with his arms crossed over his chest"
+posed = true
+person = true
+
+[sitting]
+prompt = "a goblin sitting on the ground hugging its knees"
+posed = true
+person = true
+
+[swordsman]
+prompt = "a samurai in a low fighting stance holding a katana in both hands"
+posed = true
+person = true
+
+[dog]
+prompt = "a golden retriever dog standing, seen from the side"
+animal = "Walk: it walks forward; Wag: it wags its tail"
+person = false
+
+[horse]
+prompt = "a brown horse standing, seen from the side"
+animal = "Walk: it walks forward; Gallop: it gallops"
+person = false
+
+[dragon]
+prompt = "a small four-legged dragon with spread wings and a long tail"
+animal = "Walk: it walks forward; Fly: it flaps its wings"
+person = false
+
+[snake]
+prompt = "a green snake raised up with a wide hood"
+animal = "Crawl: it slithers forward"
+person = false
+limbless = true

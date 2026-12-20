@@ -340,6 +340,42 @@ def name_by_place(rig: Rig, convention: str) -> bool:
     return True
 
 
+def sides_by_place(rig: Rig, convention: str) -> list[str]:
+    """Swap left and right in the names of an upright character's arms or legs that lie on the other side. The model faces
+    the viewer, so its left is at positive x. Returns what was swapped. On one robot only the arms were the wrong way round."""
+    if not humanoid(rig, convention)[0]:
+        return []
+    _, _, _, limbs, sides = HUMANOID[convention]
+    at = {name: k for k, name in enumerate(rig.names)}
+    left, right = ({"mixamo": "{S}", "ue5": "_{S}", "vroid": "_{S}_"}[convention].format(S=s) for s in sides)
+
+    def other(name: str) -> str:
+        for a, b in ((left, right), (right, left)):
+            if convention == "mixamo" and name.startswith(a):
+                return b + name[len(a):]
+            if convention == "ue5" and name.endswith(a):
+                return name[:-len(a)] + b
+            if convention == "vroid" and a in name:
+                return name.replace(a, b, 1)
+        return name
+
+    swapped = []
+    for what, limb in (("arms", limbs[0]), ("legs", limbs[3])):
+        pair = [at[limb.format(S=s)] for s in sides]
+        if rig.heads[pair[0]][0] >= rig.heads[pair[1]][0]:
+            continue
+        members: set[int] = set()
+        for k in pair:
+            while rig.parents[k] >= 0 and other(rig.names[rig.parents[k]]) != rig.names[rig.parents[k]]:
+                k = rig.parents[k]  # the collarbone
+            members |= set(rig.subtree(k))
+        for k in members:
+            rig.names[k] = other(rig.names[k])
+            rig.doc["nodes"][rig.joint_nodes[k]]["name"] = rig.names[k]
+        swapped.append(what)
+    return swapped
+
+
 def bone_colours(count: int) -> np.ndarray:
     return np.array([colorsys.hsv_to_rgb((k * 0.618) % 1.0, 0.55, 0.95) for k in range(count)])
 

@@ -18,6 +18,9 @@ import shutil
 import sys
 from pathlib import Path
 
+import numpy as np
+from PIL import Image
+
 STAGE_DIR = Path(__file__).resolve().parent
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 EXTRA_VIEWS = ("right", "back", "left", "top", "bottom")
@@ -35,6 +38,7 @@ MODELS = {
 sys.path.insert(0, str(STAGE_DIR.parent))
 from comfylib import MODEL_PATHS, Comfy, need_model, newest  # noqa: E402
 from stagelib import Stage  # noqa: E402
+from unseen import refill  # noqa: E402
 
 
 def build_workflow(p: dict, mesh_name: str, image_name: str, extra_views: dict[str, str], unwrap: bool = False) -> dict:
@@ -111,6 +115,9 @@ def build_workflow(p: dict, mesh_name: str, image_name: str, extra_views: dict[s
     albedo_saved = node("save_albedo", "SaveImageAdvanced", images=albedo, filename_prefix="albedo",
                         **png, **{"format.channels": "auto"})
     maps = {"base_color": albedo_saved}
+    if p["fill_unseen"]:
+        seen = node("confidence", "MaskToImage", mask=["bake_albedo", 1])
+        node("save_confidence", "SaveImageAdvanced", images=seen, filename_prefix="confidence", **png, **{"format.channels": "auto"})
 
     if p["metallic_roughness"]:
         model_mr = node("lora_mr", "LoraLoaderModelOnly", model=sparse, lora_name=MODELS["lora_mr"], strength_model=1.0)
@@ -331,9 +338,23 @@ def main() -> None:
                 continue
             shutil.copyfile(source, stage.out_dir / final_name)
             outputs[key] = stage.relative(stage.out_dir / final_name)
+        confidence = newest(comfy.dirs["output"], "confidence", ".png")
+        seen = None
+        if confidence:
+            with Image.open(confidence) as picture:
+                seen = np.asarray(picture.convert("L"), dtype=np.float32) / 255.0
     finally:
         comfy.stop()
     shutil.rmtree(work, ignore_errors=True)
+
+    if seen is not None:
+        stage.progress("unseen", 0.97, "Colouring the places no view shows")
+        pictures, share = refill(stage.out_dir / "textured.glb", seen)
+        metrics["poorly_seen_share"] = round(share, 4)
+        for key, picture in (("albedo", pictures["albedo"]), ("roughness", pictures["surface"][..., 1] if "surface" in pictures else None),
+                             ("metallic", pictures["surface"][..., 2] if "surface" in pictures else None)):
+            if key in outputs and picture is not None:
+                Image.fromarray(picture).save(stage.out_dir / f"{key}.png", compress_level=6)
 
     stage.finish(outputs, {"bytes": (stage.out_dir / "textured.glb").stat().st_size, "extra_views": sorted(extra) if painter == "ultratex" else [], **metrics})
 

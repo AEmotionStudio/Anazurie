@@ -134,7 +134,8 @@ enum ModelsCmd {
 fn find_root(given: Option<PathBuf>) -> Result<PathBuf, String> {
     let is_root = |p: &Path| p.join("stages").join("stagelib.py").is_file();
     if let Some(root) = given {
-        return if is_root(&root) { Ok(root) } else { Err(format!("{} is not an Anazurie folder", root.display())) };
+        // The stages are started in folders of their own, where a relative path would lead nowhere.
+        return if is_root(&root) { std::path::absolute(&root).map_err(|e| format!("{}: {e}", root.display())) } else { Err(format!("{} is not an Anazurie folder", root.display())) };
     }
     let starts = [std::env::current_dir().ok(), std::env::current_exe().ok()];
     for start in starts.into_iter().flatten() {

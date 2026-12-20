@@ -1,6 +1,6 @@
 # Trying an export in Unity and Unreal
 
-The packages for Unity and Unreal follow the engines' documentation, but nobody has opened them there yet. This is a list for doing it once by hand. Allow about 20 minutes for each engine.
+The packages for Unity and Unreal follow the engines' documentation, but nobody has opened them there yet. This is a list for doing it once by hand. Allow about 20 minutes for each engine. The check in Unreal is not planned for now; its list stays for anyone who wants to do it.
 
 Use two finished jobs: a two-legged character and an animal, both animated. For each, open **Export** in the page, tick **Unity** and **Unreal**, and download the zips. Follow the `README.txt` in each zip, step by step, as if you had never seen it.
 

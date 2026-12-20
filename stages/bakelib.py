@@ -5,11 +5,15 @@ numpy only.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import shutil
 import struct
 from pathlib import Path
 
 import numpy as np
+
+from glblib import accessor, read_glb
 
 FLOAT = 5126
 
@@ -56,6 +60,97 @@ class Appender:
         return b"".join(self.parts)
 
 
+def with_look(model: Path, look: Path | None, out: Path) -> None:
+    """Write `model` with the material and pictures of `look`, or with none. Both have one material at most."""
+    doc, blob = read_glb(model)
+    for key in ("materials", "textures", "images", "samplers"):
+        doc.pop(key, None)
+    old, doc["bufferViews"] = doc["bufferViews"], []
+    made = Appender(doc, b"")
+
+    def moved(view: dict, data: bytes) -> int:
+        start = view.get("byteOffset", 0)
+        index = made.view(data[start:start + view["byteLength"]], view.get("target"))
+        if "byteStride" in view:
+            doc["bufferViews"][index]["byteStride"] = view["byteStride"]
+        return index
+
+    places = {i: moved(old[i], blob) for i in sorted({a["bufferView"] for a in doc["accessors"]})}
+    for a in doc["accessors"]:
+        a["bufferView"] = places[a["bufferView"]]
+    dressed = False
+    if look is not None:
+        theirs, data = read_glb(look)
+        for key in ("materials", "textures", "samplers"):
+            if theirs.get(key):
+                doc[key] = theirs[key]
+        if theirs.get("images"):
+            doc["images"] = [{**image, "bufferView": moved(theirs["bufferViews"][image["bufferView"]], data)} for image in theirs["images"]]
+        dressed = bool(theirs.get("materials"))
+    for mesh in doc["meshes"]:
+        for prim in mesh["primitives"]:
+            prim.pop("material", None)
+            if dressed:
+                prim["material"] = 0
+    write_glb(out, doc, made.blob())
+
+
+def with_pictures(model: Path, pictures: dict[int, bytes], out: Path) -> None:
+    """Write `model` with other PNG files in place of some of its images, given by their number."""
+    doc, blob = read_glb(model)
+    changed = {doc["images"][index]["bufferView"]: data for index, data in pictures.items()}
+    old, doc["bufferViews"] = doc["bufferViews"], []
+    made = Appender(doc, b"")
+    for i, view in enumerate(old):
+        start = view.get("byteOffset", 0)
+        made.view(changed.get(i, blob[start:start + view["byteLength"]]))
+        doc["bufferViews"][i].update({key: view[key] for key in ("target", "byteStride") if key in view})
+    for index in pictures:
+        doc["images"][index]["mimeType"] = "image/png"
+    write_glb(out, doc, made.blob())
+
+
+def shape_of(path: Path) -> str:
+    """A fingerprint of everything in a model but its look and its clips: the same for two models that differ only in those."""
+    doc, blob = read_glb(path)
+    seen = hashlib.sha256()
+    skins = doc.get("skins", [])
+    seen.update(json.dumps([doc.get("nodes"), [s["joints"] for s in skins]], sort_keys=True).encode())
+    used = [s["inverseBindMatrices"] for s in skins if "inverseBindMatrices" in s]
+    for mesh in doc["meshes"]:
+        for prim in mesh["primitives"]:
+            used += [prim["indices"], *(prim["attributes"][name] for name in sorted(prim["attributes"]))]
+    for index in used:
+        values = accessor(doc, blob, index)
+        seen.update(f"{values.dtype}{values.shape}".encode())
+        seen.update(values.tobytes())
+    return seen.hexdigest()
+
+
+# -- work kept from the last run --------------------------------------------
+
+
+def keep_note(folder: Path, made_from: dict) -> None:
+    (folder / "made_from.json").write_text(json.dumps(made_from, indent=2))
+
+
+def take_over(job: Path, stage: str, folder: str, made_from: dict) -> bool:
+    """Whether the stage's `folder` holds work made from exactly this. After a rerun it lies among the results that were
+    set aside, and is copied over from there."""
+    here = job / stage / folder
+    for place in (here, job / "previous" / stage / folder):
+        try:
+            same = json.loads((place / "made_from.json").read_text()) == json.loads(json.dumps(made_from))
+        except (OSError, ValueError):
+            continue
+        if same:
+            if place != here:
+                shutil.rmtree(here, ignore_errors=True)
+                shutil.copytree(place, here)
+            return True
+    return False
+
+
 # -- geometry ---------------------------------------------------------------
 
 
@@ -63,10 +158,12 @@ def unit(v: np.ndarray) -> np.ndarray:
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-20)
 
 
-def smooth_normals(positions: np.ndarray, faces: np.ndarray) -> np.ndarray:
+def smooth_normals(positions: np.ndarray, faces: np.ndarray, side: np.ndarray | None = None) -> np.ndarray:
     """Area-weighted vertex normals. Vertices that share a position (split
-    along UV seams) get the same normal, so seams do not show in shading."""
-    _, weld = np.unique(positions, axis=0, return_inverse=True)
+    along UV seams) get the same normal, so seams do not show in shading.
+    With `side`, a number for each vertex, only those of the same side do."""
+    where = positions if side is None else np.column_stack([positions, side])
+    _, weld = np.unique(where, axis=0, return_inverse=True)
     weld = weld.reshape(-1)
     p = positions.astype(np.float64)
     face_n = np.cross(p[faces[:, 1]] - p[faces[:, 0]], p[faces[:, 2]] - p[faces[:, 0]])

@@ -1115,3 +1115,17 @@ The skeleton's open edges come from the prepared mesh, which LATO.2 closes and t
 **Checked.** In headless Chromium at 1920x1080 on a copy of a benchmark job: the start button in sight, the licence line, a refused rerun shown on the card, a new texture with the low-poly mesh and UVs kept, the tab title, and the notices after stopping and restarting the server. Server and stage tests.
 
 **Not checked.** The chooser's warnings on a computer that really is too small. A slow answer from ComfyUI (not provoked). Hi3D and Enhance after the old reference step was taken out of Geometry.
+
+## Better results (2026-12-20)
+
+Group 7 of `TODO.md`. Run `turned` of the benchmark, from the low-poly textures on: skeleton, swordsman, robot, dog. The texture step was run by itself on the beaver and the businessman.
+
+**Triangles that face inwards.** Measured by looking at the game model from 40 directions: the share of what is seen that shows the back of a triangle. `turn_outwards` in `stages/lowbake/run.py` turns a triangle that is seen more from behind than from the front, and gives the two sides of the surface normals of their own where they meet. A sheet that is seen from both sides alike stays as it is. Over all 16 characters this takes the share from 0.2-3.6 % to 0.2-1.1 %; the worst was the skeleton. Some of what remains is the measurement itself: the detailed meshes show 0.03 to 0.5 %.
+
+**Places no view shows.** ComfyUI's bake also gives out how well each place was seen. Below 0.04 the colour is replaced by one that runs smoothly along the surface between the places around (`stages/texture/unseen.py`). With a limit of 0.25 or 0.08, hems and teeth that can be seen became blurred. 10 to 15 seconds more. TRELLIS.2's texture does not need it.
+
+**Facing forward.** `stages/rig/facing.py` finds the upright plane whose two sides are mirror images. On all 16 characters, also when turned by 40 and by 90 degrees on purpose, it gave the right direction. The dog was the only one that did not face forward. Its walk went 0.11 of its length before and 1.8 after.
+
+**Kept work.** `_tries` and `_motion` carry a note of what they were made from (`made_from.json`); a rerun takes them over from `previous/` when it is the same. Rig and Animate on the swordsman after a new texture: 26 seconds, about 3 minutes 20 before.
+
+**Not checked.** Unity: the command line tool is not signed in and there is no active licence. Grazing animals seen from the side, whose head is not the highest end. A full run from a picture to the export with all of this together.

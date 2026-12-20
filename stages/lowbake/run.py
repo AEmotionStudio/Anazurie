@@ -38,6 +38,8 @@ CHUNK = 1_000_000
 NEIGHBOURS = 6
 FACING = 0.1  # a point matches when its surface direction agrees at least this much (cosine)
 LAYER_DEPTH = 0.012  # how far outside the low-poly surface the outermost layer is looked for, as a share of the model's size
+SEEN_SAMPLES, SEEN_GRID, SEEN_VIEWS = 1_000_000, 192, 40  # for telling which side of each triangle is looked at
+SEEN_LEAST = 4  # seen from behind at fewer places than this, a triangle stays as it is
 AO_DIRECTIONS = 128
 AO_GRID = 640  # depth pictures used for occlusion
 AO_SIZE = 2048  # occlusion is worked out at this size at most, then enlarged
@@ -272,6 +274,69 @@ def outermost(position: np.ndarray, direction: np.ndarray, tree, cloud_normal: n
     return chosen
 
 
+def seen_sides(positions: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """For each triangle, at how many places its front and its back are seen from outside, over views from all round."""
+    corners = positions[faces].astype(np.float64)
+    cross = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    size = np.linalg.norm(cross, axis=1)
+    rng = np.random.default_rng(0)
+    face = rng.choice(len(faces), SEEN_SAMPLES, p=size / size.sum())
+    u, v = rng.random((2, SEEN_SAMPLES))
+    over = u + v > 1
+    u[over], v[over] = 1 - u[over], 1 - v[over]
+    a, b, c = (corners[face, k] for k in range(3))
+    points = a + u[:, None] * (b - a) + v[:, None] * (c - a)
+    middle = (positions.min(axis=0) + positions.max(axis=0)) / 2
+    points -= middle
+    points *= 0.5 / max(float(np.linalg.norm(positions - middle, axis=1).max()), 1e-9)
+    normal = cross / np.maximum(size, 1e-20)[:, None]
+    front, back = np.zeros(len(faces), dtype=np.int64), np.zeros(len(faces), dtype=np.int64)
+    for d in sphere_directions(SEEN_VIEWS).astype(np.float64):
+        side = np.cross(d, [1.0, 0.0, 0.0] if abs(d[0]) < 0.9 else [0.0, 1.0, 0.0])
+        side /= np.linalg.norm(side)
+        x, y = ((points @ axis + 0.5) * (SEEN_GRID - 1) + 0.5 for axis in (side, np.cross(d, side)))
+        cell = y.astype(np.int64) * SEEN_GRID + x.astype(np.int64)
+        order = np.argsort(points @ d)
+        top = np.full(SEEN_GRID * SEEN_GRID, -1, dtype=np.int64)
+        top[cell[order]] = face[order]  # written from far to near, so the nearest stays
+        shown = top[top >= 0]
+        facing = normal[shown] @ d
+        front += np.bincount(shown[facing > 0.15], minlength=len(faces))
+        back += np.bincount(shown[facing < -0.15], minlength=len(faces))
+    return front, back
+
+
+def turn_outwards(positions: np.ndarray, uv: np.ndarray, faces: np.ndarray):
+    """Turn over the triangles that are mostly seen from behind. A game engine does not draw those, which leaves holes.
+
+    Where neighbours then face opposite ways, the surface changes sides. The two sides get vertices of their own, or
+    their shared normals would cancel out. Returns positions, uv, faces, the side of each vertex and how many turned.
+    """
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    front, back = seen_sides(positions, faces)
+    wrong = (back > 1.15 * front) & (back >= SEEN_LEAST)  # a sheet seen from both sides has no right way round
+    faces = faces.copy()
+    faces[wrong] = faces[wrong][:, ::-1]
+
+    _, weld = np.unique(positions, axis=0, return_inverse=True)
+    corner = weld.reshape(-1)[faces]
+    start, end = corner.reshape(-1), corner[:, [1, 2, 0]].reshape(-1)
+    owner = np.repeat(np.arange(len(faces)), 3)
+    key = np.minimum(start, end) * len(positions) + np.maximum(start, end)
+    order = np.argsort(key, kind="stable")
+    pair = np.flatnonzero(key[order][1:] == key[order][:-1])
+    i, j = order[pair], order[pair + 1]
+    agree = start[i] != start[j]
+    links = coo_matrix((np.ones(int(agree.sum())), (owner[i][agree], owner[j][agree])), shape=(len(faces),) * 2)
+    _, side = connected_components(links, directed=False)
+
+    split, index = np.unique(np.column_stack([faces.reshape(-1), np.repeat(side, 3)]), axis=0, return_inverse=True)
+    vertex = split[:, 0]
+    return positions[vertex], uv[vertex], index.reshape(-1, 3), split[:, 1], int(wrong.sum())
+
+
 def main() -> None:
     stage = Stage(Path(__file__).resolve().parent)
     p = stage.params
@@ -341,7 +406,8 @@ def main() -> None:
     stage.progress("layout", 0.2, "Mapping the low-poly mesh onto the texture")
     t = time.monotonic()
     low = Model(low_path, "the low-poly mesh")
-    low.normals = smooth_normals(low.positions, low.faces)
+    low.positions, low.uv, low.faces, side, turned = turn_outwards(low.positions, low.uv, low.faces)
+    low.normals = smooth_normals(low.positions, low.faces, side)
     low.tangent = tangents(low.positions, low.uv, low.faces, low.normals)
     # Several places are looked up inside each texel, about as many as the textured model has points to give.
     fine = int(np.clip(round(grid / size), 1, 4))
@@ -496,7 +562,7 @@ def main() -> None:
             "metallicFactor": 1.0, "roughnessFactor": 1.0,
         },
         "normalTexture": {"index": 2},
-        # As on the textured model. A face the low-poly stage left the wrong way round then still shows.
+        # As on the textured model. A sheet without thickness, such as a thin hem, then shows from both sides.
         "doubleSided": True,
     }
     if p["ambient_occlusion"]:
@@ -563,6 +629,7 @@ def main() -> None:
             "source_points": int(len(cloud)),
             "faces": int(len(low.faces)),
             "vertices": int(len(low.positions)),
+            "faces_turned": turned,
             "texels": int(covered.sum()),
             "coverage": round(float(covered.mean()), 3),
             "places_per_texel": fine * fine,

@@ -11,7 +11,8 @@ several are tried and each try is measured:
 
 A body without limbs, such as a snake, does not go to the model: limbless.py lays its bones along its middle.
 
-The best try is kept and its weights are tidied: vertices that share a
+The best try is used, unless the settings name another; all are drawn side by side and kept, so that choosing another,
+or a new texture on the same model, does not run the model again. The chosen try's weights are tidied: vertices that share a
 position (split along UV seams) get the same weights, so seams do not open
 when the model bends; the weights are smoothed a little; small loose parts
 follow one bone; weak influences are dropped. Two pictures are written: the skeleton over the model, and the model
@@ -33,12 +34,14 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from bakelib import keep_note, shape_of, take_over, with_look  # noqa: E402
 from riglib import (  # noqa: E402
-    BEND, Rig, bone_colours, draw, edges_of, humanoid, name_by_place, perpendicular, posed, rotation, torn_edges, welded,
+    BEND, Rig, bone_colours, draw, edges_of, humanoid, name_by_place, perpendicular, posed, rotation, sides_by_place, torn_edges, welded,
 )
 from stagelib import Stage  # noqa: E402
 
 import limbless  # noqa: E402
+from facing import facing, read_shape, turn_model  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
 ROOT = STAGE_DIR.parent.parent
@@ -198,6 +201,9 @@ WORST_PENALTY = 1.5
 POOR = ("No usable skeleton came out of {tries} tries, so the model goes on without one. It works best when the picture shows "
         "the character upright, with the arms well away from the body: switch on Neutral pose to have it redrawn like that. "
         "You can also run this step again with a new seed.")
+FACES = {"forward": 0.0, "right": 90.0, "left": -90.0, "away": 180.0}  # degrees, for what the setting says
+TURNED = ("The model was seen from the side, so it was turned by {degrees} degrees to face forward. If it faces the wrong way now, "
+          "set Faces in the Rig settings and run this step again.")
 ASTRAY_WARN = 0.05  # share of a limbless body's surface that lies away from its middle line
 COILED = ("The body touches itself, as a coiled snake does, so its bones pass a loop by and that piece will not bend along. Use a "
           "picture where the body lies stretched out and no part of it touches another.")
@@ -271,6 +277,26 @@ def test_pose(rig: Rig, roles: dict[int, tuple[int, int]]) -> dict[int, np.ndarr
             axis = perpendicular(rig.heads[k] - rig.heads[p])[rig.depth[k] % 2]
             turns[k] = rotation(axis, np.radians(25.0) * (1 if k % 2 else -1))
     return turns
+
+
+def sheet(rigs: dict[int, Rig], first_seed: int, used: int):
+    """The skeleton of every try, front and side, two tries to a row, each under the number that the setting takes."""
+    from PIL import Image, ImageDraw
+
+    tile, head = 300, 24
+    rows = -(-len(rigs) // 2)
+    out = Image.new("RGB", (4 * tile, rows * (tile + head)), (24, 24, 28))
+    pen = ImageDraw.Draw(out)
+    for i, (seed, rig) in enumerate(rigs.items()):
+        low, high = rig.positions.min(axis=0), rig.positions.max(axis=0)
+        share = rig.weights / np.maximum(rig.weights.sum(axis=1, keepdims=True), 1e-12)
+        picture = draw(rig.positions, rig.faces, share @ bone_colours(len(rig.names)), rig.heads, rig.parents,
+                       (low + high) / 2, float((high - low).max()) * 1.08, views=(0.0, 90.0), view=tile)
+        x, y = i % 2 * 2 * tile, i // 2 * (tile + head)
+        out.paste(picture, (x, y + head))
+        note = f"Try {seed - first_seed + 1}: {len(rig.names)} bones" + ("  (used)" if seed == used else "")
+        pen.text((x + 8, y + 6), note, fill=(255, 210, 60) if seed == used else (235, 235, 235))
+    return out
 
 
 # -- running the model ---------------------------------------------------------------------
@@ -370,15 +396,38 @@ def main() -> None:
             return
         if params["body"] == "limbless":
             raise SystemExit("rig: this model cannot be given a skeleton without limbs; set Body to auto")
+    # Game engines, the motion models and the names of left and right all take a model to face forward.
+    towards, seen = FACES.get(params["faces"]), {}
+    if towards is None:
+        stage.progress("rig", 0.03, "Finding out which way it faces")
+        towards, seen = facing(*read_shape(source))
+    doubts = []
+    if towards:
+        turn_model(source, stage.out_dir / "turned.glb", towards)
+        source = stage.out_dir / "turned.glb"
+        stage.log(f"the model faces {towards:.0f} degrees to the side and was turned to the front: {seen}")
+        if seen:
+            doubts = [TURNED.format(degrees=abs(round(towards)))]
     checkpoint = CHECKPOINTS[params["weights"]]
-    if not (NODES / "ComfyUI-SkinTokens" / "nodes_skintokens.py").is_file() or not (COMFY_MODELS / "checkpoints" / checkpoint).exists():
+    tries_dir = stage.out_dir / "_tries"
+    made_from = {"version": 1, "shape": shape_of(source), **{key: params[key] for key in ("seed", "tries", "weights", "bone_names", "skeleton_style")}}
+    kept = take_over(stage.job_dir, "rig", "_tries", made_from)
+    if kept:
+        stage.log("using the skeletons kept from the last run")
+    elif not (NODES / "ComfyUI-SkinTokens" / "nodes_skintokens.py").is_file() or not (COMFY_MODELS / "checkpoints" / checkpoint).exists():
         raise SystemExit("rig: SkinTokens is not set up; run `scripts/studio.sh models`")
-    stage.require_free_gpu("rig", 3000)
 
-    stage.progress("rig", 0.02, "Starting SkinTokens")
-    shutil.rmtree(stage.out_dir / "_tries", ignore_errors=True)
     seeds = [params["seed"] + i for i in range(params["tries"])]
-    made = run_model(stage, source, checkpoint, seeds)
+    if not kept:
+        stage.require_free_gpu("rig", 3000)
+        stage.progress("rig", 0.02, "Starting SkinTokens")
+        shutil.rmtree(tries_dir, ignore_errors=True)
+        made = run_model(stage, source, checkpoint, seeds)
+        if made:
+            for path in made.values():
+                with_look(path, None, path)
+            keep_note(tries_dir, made_from)
+    made = {seed: path for seed in seeds if (path := tries_dir / f"seed_{seed}.glb").is_file()}
     lap("model")
     if not made:
         raise SystemExit("rig: SkinTokens did not finish a skeleton for any seed; see rig/comfy.log. Try another seed.")
@@ -386,7 +435,8 @@ def main() -> None:
     stage.progress("judge", 0.62, "Comparing the tries")
     rigs = {seed: Rig(path) for seed, path in made.items()}
     renamed = {seed: name_by_place(rig, params["bone_names"]) for seed, rig in rigs.items()}
-    tries = [{"seed": seed, "named_by_place": renamed[seed], **measure(rig, params["bone_names"])} for seed, rig in rigs.items()]
+    swapped = {seed: sides_by_place(rig, params["bone_names"]) for seed, rig in rigs.items()}
+    tries = [{"seed": seed, "named_by_place": renamed[seed], "sides_swapped": swapped[seed], **measure(rig, params["bone_names"])} for seed, rig in rigs.items()]
     for t in tries:
         t["disagreement"] = round(disagreement(t["joints"], [o["joints"] for o in tries if o is not t], t["extent"]), 4)
         t["penalty"] = penalty(t)
@@ -394,7 +444,14 @@ def main() -> None:
         del t["joints"], t["extent"]
         stage.log(f"seed {t['seed']}: {t}")
     best = min(tries, key=lambda t: t["penalty"])
-    usable = best["penalty"] <= WORST_PENALTY or not params["check"]
+    if params["use_try"]:
+        asked = next((t for t in tries if t["seed"] == params["seed"] + params["use_try"] - 1), None)
+        if asked is None:
+            raise SystemExit(f"rig: there is no try {params['use_try']}; there are {', '.join(str(t['seed'] - params['seed'] + 1) for t in tries)}")
+        best = asked
+    picture = stage.out_dir / "tries.png"
+    sheet(rigs, params["seed"], best["seed"]).save(picture)
+    usable = best["penalty"] <= WORST_PENALTY or not params["check"] or bool(params["use_try"])
     if not usable:
         stage.log(f"no usable skeleton: the best penalty is {best['penalty']}, the limit {WORST_PENALTY}")
     rig = rigs[best["seed"]]
@@ -403,21 +460,24 @@ def main() -> None:
     stage.progress("tidy", 0.75, "Tidying the weights")
     weights, tidied = tidy(rig, params["smoothing"])
     rig.save(out, weights)
+    with_look(out, source, out)
     lap("tidy")
-    shutil.rmtree(stage.out_dir / "_tries", ignore_errors=True)
     finish(stage, {
         "body": "limbs",
         "weights": params["weights"],
         "seed_used": best["seed"],
+        "try_used": best["seed"] - params["seed"] + 1,
+        "tries_reused": kept,
+        "faced": round(towards, 1),
         "tries": tries,
         **tidied,
         "seam_difference_before": best["seam_difference"],
         "bend_tear_before": best["bend_tear"],
-    }, timings, lap, usable)
+    }, timings, lap, usable, doubts, pictures={"tries": stage.relative(picture)})
 
 
 def finish(stage: Stage, made: dict, timings: dict[str, float], lap: Callable[[str], None], usable: bool = True,
-           doubts: Sequence[str] = ()) -> None:
+           doubts: Sequence[str] = (), pictures: dict[str, str] | None = None) -> None:
     """Measure the rigged model, draw its two pictures and hand it on; only the pictures when the skeleton is not usable."""
     params = stage.params
     out = stage.out_dir / "rigged.glb"
@@ -460,7 +520,7 @@ def finish(stage: Stage, made: dict, timings: dict[str, float], lap: Callable[[s
         "timings": timings,
     }
     model = {"mesh": stage.relative(out)} if usable else {}
-    stage.finish({**model, "skeleton": stage.relative(skeleton), "pose_test": stage.relative(pose)}, metrics)
+    stage.finish({**model, "skeleton": stage.relative(skeleton), "pose_test": stage.relative(pose), **(pictures or {})}, metrics)
 
 
 if __name__ == "__main__":

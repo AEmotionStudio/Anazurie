@@ -1,10 +1,11 @@
 """Telling a two-legged character by where its bones are."""
 
 import numpy as np
+import pytest
 from conftest import FIGURE, write_figure
 
 import limbless
-from riglib import BONES, Rig, humanoid, name_by_place, two_legged
+from riglib import BONES, Rig, humanoid, name_by_place, sides_by_place, two_legged
 
 NAMES = [bone[0] for bone in FIGURE]
 
@@ -86,3 +87,28 @@ def test_a_coil_that_touches_itself_is_noticed():
     a, b = 38 * 12, (40 + 120 + 1) * 12
     faces = np.concatenate([faces, [(a + k, b + k, b + (k + 1) % 12) for k in range(12)]])
     assert limbless.body_of(points, faces, sure=True).astray > .2
+
+
+@pytest.mark.parametrize("convention", ["mixamo", "ue5", "vroid"])
+def test_arms_named_for_the_other_side_are_put_right(tmp_path, convention):
+    rig = Rig(write_figure(tmp_path / "figure.glb"))
+    named = dict(zip(BONES["mixamo"], BONES[convention]))
+    good = [named[n] for n in rig.names]
+    other = {s + b: t + b for s, t in (("Left", "Right"), ("Right", "Left")) for b in ("Shoulder", "Arm", "ForeArm", "Hand")}
+    rig.names = [named[other.get(n, n)] for n in rig.names]
+    assert rig.names != good and sides_by_place(rig, convention) == ["arms"] and rig.names == good
+    assert sides_by_place(rig, convention) == []
+
+
+@pytest.mark.parametrize("angle", [0, 40, 90, -90])
+def test_the_way_a_model_faces_is_found(angle):
+    import trimesh
+    from facing import facing, turned
+
+    def block(size, at):
+        return trimesh.creation.box(size, trimesh.transformations.translation_matrix(at))
+
+    legs = [block((.08, .4, .08), (x, .2, z)) for x in (-.1, .1) for z in (-.35, .3)]
+    dog = trimesh.util.concatenate([*legs, block((.3, .3, .9), (0, .5, 0)), block((.2, .25, .35), (0, .8, .5)), block((.05, .05, .4), (0, .5, -.6))])
+    found, _ = facing(turned(np.asarray(dog.vertices), -angle), np.asarray(dog.faces))
+    assert found == pytest.approx(angle, abs=3)

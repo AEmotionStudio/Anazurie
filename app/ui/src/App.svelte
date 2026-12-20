@@ -91,6 +91,7 @@
     { key: "animate.clips", label: "Clips" },
     { key: "rig.skeleton", label: "Skeleton" },
     { key: "rig.pose_test", label: "Pose test" },
+    { key: "rig.tries", label: "All tries" },
     { key: "lowbake.comparison", label: "Detailed vs game model" },
     { key: "unwrap.layout", label: "UV layout" },
     { key: "enhance.reference", label: "Detail reference" },
@@ -538,6 +539,9 @@
     {/if}
     {#if shown?.key === "rig.skeleton"}
       <p class="tip">The skeleton over the model from the front, side and back. Each colour is the area one bone moves; where colours blend, two bones share the surface.</p>
+    {/if}
+    {#if shown?.key === "rig.tries"}
+      <p class="tip">The skeletons of all tries, front and side. If another suits the model better than the used one, enter its number as Use try under Change settings, in Rig. The skeletons are not made again.</p>
     {/if}
     {#if shown?.key === "rig.pose_test"}
       <p class="tip">The model bent into a test pose to show how the rig holds up. Red faces were stretched to more than twice their size or squashed. A few at the edge of a cloak are normal; red across a limb means that joint will look wrong when animated, and another seed may do better.</p>

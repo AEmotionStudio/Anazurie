@@ -107,3 +107,26 @@ def test_reducing_keeps_to_the_number_asked_for():
     ball = trimesh.creation.icosphere(subdivisions=5)
     _, faces = meshlib.reduce_faces(np.asarray(ball.vertices), np.asarray(ball.faces), 2000)
     assert 1500 < len(faces) <= 2000 * meshlib.OVER
+
+
+def test_triangles_seen_from_behind_are_turned_and_keep_their_own_normals():
+    lowbake = load("lowbake")
+    ball = trimesh.creation.icosphere(subdivisions=3)
+    places, good = np.asarray(ball.vertices, np.float32), np.asarray(ball.faces, np.int64)
+    bad = good.copy()
+    patch = ball.triangles_center[:, 1] > 0.6
+    bad[patch] = bad[patch][:, ::-1]
+    uv = places[:, :2] * 0.5 + 0.5
+    out, out_uv, faces, side, turned = lowbake.turn_outwards(places, uv, bad)
+    assert turned == patch.sum() and len(np.unique(side)) == 1 and len(out) == len(places)
+    assert np.allclose(out[faces].mean(axis=1), ball.triangles_center, atol=1e-6)
+    normals = lowbake.smooth_normals(out, faces, side)
+    assert ((normals * out).sum(axis=1) > 0.99).all()
+
+    # A sheet seen from both sides stays as it is; where its two halves face opposite ways, each has its own normals.
+    sheet = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], np.float32)
+    halves = np.array([[0, 1, 2], [0, 3, 2]])
+    out, _, faces, side, turned = lowbake.turn_outwards(sheet, sheet[:, :2], halves)
+    normals = lowbake.smooth_normals(out, faces, side)
+    assert turned == 0 and len(out) == 6
+    assert np.allclose(normals[faces[0], 2], 1) and np.allclose(normals[faces[1], 2], -1)

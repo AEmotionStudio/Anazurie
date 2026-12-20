@@ -24,6 +24,11 @@ key = "pose_test"
 file = "pose_test.png"
 description = "The model bent into a test pose. Faces that tore are red."
 
+[[outputs]]
+key = "tries"
+file = "tries.png"
+description = "The skeletons of all tries, front and side. Set Use try to the number of the one you want."
+
 [[settings]]
 key = "enabled"
 type = "bool"
@@ -43,13 +48,35 @@ limbs: anything with arms, legs, wings or fins. SkinTokens makes the skeleton.
 limbless: a snake, a worm, an eel. The bones are laid along the middle of the body, from tail to head; no model is needed."""
 
 [[settings]]
+key = "faces"
+type = "string"
+default = "auto"
+choices = ["auto", "forward", "left", "right", "away"]
+label = "Faces"
+help = """
+Which way the model faces in the picture. It is turned to the front, because game engines and the motion models take a model to face forward.
+auto: finds out from its two matching halves.
+forward: leaves it as it is.
+left, right: towards that side of the picture.
+away: shows its back."""
+
+[[settings]]
 key = "tries"
 type = "int"
 default = 4
 min = 1
 max = 12
 label = "Tries"
-help = "Makes this many skeletons, a few seconds each, and keeps the one that bends best."
+help = "Makes this many skeletons, a few seconds each, and uses the one that bends best."
+
+[[settings]]
+key = "use_try"
+type = "int"
+default = 0
+min = 0
+max = 12
+label = "Use try"
+help = "0: the one that bends best. When that skeleton is wrong, look at the All tries picture and enter the number of a better one; the skeletons are not made again."
 
 [[settings]]
 key = "seed"

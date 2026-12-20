@@ -17,10 +17,7 @@ texture_size = 2048
 [[preset]]
 name = "max-detail"
 title = "Max detail"
-description = "The most detail this machine gives: Enhance switched on, one million triangles and a 4K normal map. About two minutes slower, and the file is around 65 MB."
-
-[preset.settings.enhance]
-enabled = true
+description = "The most detail this machine gives: one million triangles and a 4K normal map. The file is around 65 MB."
 
 [preset.settings.bridge]
 target_faces = 1000000

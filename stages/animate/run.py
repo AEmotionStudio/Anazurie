@@ -42,7 +42,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from bakelib import Appender, write_glb  # noqa: E402
+from bakelib import Appender, keep_note, shape_of, take_over, write_glb  # noqa: E402
 from glblib import accessor, image_bytes, read_glb  # noqa: E402
 from riglib import BONES, Rig, draw, edges_of, humanoid, rotation, skinned, torn_edges  # noqa: E402
 from stagelib import Stage  # noqa: E402
@@ -947,7 +947,12 @@ def main() -> None:
             stage.finish({}, {"skipped": True, "reason": str(error), "bones": rig_metrics.get("bones")})
             return
         stage.log(f"{guide.kind}: {dict(zip((rig.names[k] for k in guide.bones), guide.labels))}")
-    given = [Path(p) for p in sorted((stage.out_dir / "_motion").glob("clip*.npz"))] if params["reuse_motion"] else []
+    # The motion takes most of the time. For a person it follows from the words alone, for a creature from its skeleton too;
+    # when neither changed, as after a new texture, it is fitted again without being written again.
+    made_from = {"version": 1, "model": model, "clips": wanted, "shape": shape_of(source) if guide else None,
+                 **{key: params[key] for key in ("seconds", "seed", "steps", "guidance")}}
+    same = take_over(stage.job_dir, "animate", "_motion", made_from)
+    given = [Path(p) for p in sorted((stage.out_dir / "_motion").glob("clip*.npz"))] if same or params["reuse_motion"] else []
     if len(given) == len(wanted):
         stage.log("using the motion kept from the last run")
         files = given
@@ -961,6 +966,7 @@ def main() -> None:
             files = creature.write_motion(stage, guide, wanted, kept)
         else:
             files = (run_kimodo if model == "kimodo" else run_hy_motion)(stage, wanted, kept)
+        keep_note(kept, made_from)
     lap("model")
 
     stage.progress("fit", 0.82, "Fitting the motion to the skeleton")

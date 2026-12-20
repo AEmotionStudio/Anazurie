@@ -19,7 +19,7 @@ type = "bool"
 default = false
 label = "Make a detail reference"
 help = """
-Worth trying when fine detail comes out soft. It can change small features such as eyes, so check the result under Detail reference above the viewer. Adds about a minute. Off: the detail pass follows the picture itself."""
+Worth trying when fine detail comes out soft. It can change small features such as eyes, and add relief that is not in your picture, so check the result under Detail reference above the viewer. Adds about a minute. Off: the detail pass follows the picture itself."""
 
 [[settings]]
 key = "image"

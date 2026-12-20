@@ -2,6 +2,16 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-20: better results
+
+- **No more streaks in hidden places.** Inside clothes, under coats and along inner arms and legs the texture had bands of colour and dotted seams. Places that no view shows well now take a smooth colour from around them. This adds 10 to 15 seconds.
+- **Fewer holes in game engines.** Triangles of the game model that faced inwards are turned outwards.
+- **Models face forward.** An animal drawn from the side is turned to the front before it gets its skeleton. Set **Faces** in the Rig settings if it guessed wrong.
+- **Choose another skeleton.** All tries are shown under **All tries**; enter a number as **Use try** in the Rig settings. The skeletons are not made again.
+- **A new texture no longer makes the skeletons and the motion again.** That saves about three minutes.
+- **Left and right arms** that the rigging model named the wrong way round are put right.
+- **Max detail** no longer switches Enhance on, because Enhance can add relief that your picture does not have.
+
 ## 2026-12-20: everyday use
 
 - **The page says when it lost Anazurie**, or when Anazurie was restarted and has a new link. The browser tab shows the step, "Waiting for you", "Done" or "Failed".

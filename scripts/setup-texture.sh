@@ -24,6 +24,12 @@ say() { printf '\n== %s\n' "$*"; }
 say "ComfyUI $COMFY_TAG"
 [ -d "$COMFY/.git" ] || git clone --depth 1 --branch "$COMFY_TAG" "$COMFY_REPO" "$COMFY"
 echo "ComfyUI at $(git -C "$COMFY" describe --tags --always)"
+# The projection drops paint in the background's colour next to every step in depth. White paint beside an eyelid is
+# an eye, though, so here it does that only along the outer outline.
+PROJECTION=$COMFY/comfy_extras/nodes_mesh_postprocess.py
+sed -i 's/_background_rim_keep(view, ~torch.isfinite(depth\[i\]), edges\[i\])/_background_rim_keep(view, ~torch.isfinite(depth[i]), ~torch.isfinite(depth[i]))/' "$PROJECTION"
+grep -q '_background_rim_keep(view, ~torch.isfinite(depth\[i\]), ~torch.isfinite(depth\[i\]))' "$PROJECTION" ||
+  { echo "the texture projection in ComfyUI $COMFY_TAG is not the one this script changes" >&2; exit 1; }
 
 say "Python environment"
 [ -x "$PY" ] || uv venv --python 3.12 "$STAGE/.venv"

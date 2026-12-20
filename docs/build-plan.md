@@ -1046,7 +1046,7 @@ The wish was ComfyUI-MeshSegmenter, which runs PartField. PartLLM (SIGGRAPH Asia
 | Skin movement at window joins, median frame 0.14 % | 0.96, 0.68, 0.67 % | 0.11, 0.22, 0.13 % | lion, Idle |
 | Low-poly mesh to detailed mesh, mean distance | 0.00217, 0.00180 | 0.00163, 0.00146 | two beavers |
 | Face pixels with a wrong colour | 6.3, 6.1 % | 4.7, 4.3 % | two beavers, front |
-| Best rig penalty | 1.85 (refused) | 0.34 | first beaver, from its picture against redrawn with FLUX.2 klein |
+| Best rig penalty | 1.85 (refused) | 0.34 | first beaver, from its picture against redrawn with Qwen-Image 2.1 (FLUX.2 klein was only compared as a drawing) |
 
 **Checked.** The first beaver through the server with Neutral pose, rig and animation: about 13 minutes; it now idles, walks and runs. Its skeleton had a spare joint between hips and thighs that put every leg name one joint off; `humanoid` now notices and the names are repaired. Names by place against SkinTokens' own names: the same for 105 of 107 bones on five characters; pig, lion and slug are refused. Clips fitted to a rat, a mech, a frog and a woman in a dress, with quickly reduced meshes. Eyes: cat and dolphin clean, mech unchanged. Five pictures redrawn with both models.
 

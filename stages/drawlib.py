@@ -9,6 +9,8 @@ Both graphs follow ComfyUI's own templates and save one PNG named after ``prefix
 
 from __future__ import annotations
 
+import re
+
 from comfylib import find_model, need_model
 
 KLEIN = {"unet": ("diffusion_models", "flux-2-klein-4b-fp8.safetensors"),
@@ -24,6 +26,20 @@ QWEN_LORA = "qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors"
 QWEN_SIGMAS = "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0"  # the eight-step Turbo schedule
 MOSS_NEGATIVE = "nsfw, worst quality, bad anatomy, watermark, jpeg artifact"
 PNG = {"format": "png", "format.bit_depth": "8-bit", "format.input_color_space": "sRGB", "format.channels": "auto"}
+
+# The drawing model gives an animal human arms when the text speaks of arms at all, even to say that it has none
+# (seen on a horse and a wolf). So a description that names one is left alone, unless it is said to stand upright.
+ANIMALS = re.compile(r"\b(horse|pony|foal|donkey|zebra|unicorn|dog|puppy|cat|kitten|wolf|fox|lion|tiger|leopard|panther|cheetah|bear|"
+                     r"cow|bull|ox|buffalo|bison|goat|sheep|lamb|pig|boar|deer|stag|elk|moose|camel|llama|giraffe|elephant|rhino\w*|"
+                     r"hippo\w*|crocodile|alligator|lizard|turtle|tortoise|dinosaur|dragon|griffin|snake|python|cobra|worm|slug|snail|"
+                     r"spider|scorpion|crab|insect|beetle|bird|eagle|owl|crow|raven|parrot|duck|chicken|fish|shark|dolphin|whale|"
+                     r"quadruped|four-legged)(s|es)?\b|\bwolves\b", re.IGNORECASE)
+UPRIGHT = re.compile(r"\b(upright|two legs|two-legged|bipedal|humanoid|anthropomorphic|[ta][- ]?pose)\b", re.IGNORECASE)
+
+
+def names_animal(text: str) -> bool:
+    """Whether a description names an animal that is not said to stand upright."""
+    return bool(ANIMALS.search(text)) and not UPRIGHT.search(text)
 
 
 def find(stage_name: str, files: dict[str, tuple[str, str]], source: str) -> dict[str, str]:

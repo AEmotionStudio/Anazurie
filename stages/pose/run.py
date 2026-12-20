@@ -76,9 +76,18 @@ def main() -> None:
     if others.get("geometry", {}).get("coarse_mesh"):
         stage.finish({}, {"skipped": True, "reason": "the job has a shape of its own, which a new pose would not fit"})
         return
+    source = source_image(stage)
+    drawn = stage.job_dir / "concept" / "result.json"
+    if source.parent.name == "concept" and drawn.is_file():
+        made = json.loads(drawn.read_text()).get("metrics", {})
+        if made.get("neutral_pose"):
+            stage.finish({}, {"skipped": True, "reason": "the picture was drawn in a neutral pose already"})
+            return
+        if drawlib.names_animal(str(others.get("concept", {}).get("prompt") or "")):
+            stage.finish({}, {"skipped": True, "reason": "the description names an animal, which would be drawn with human arms"})
+            return
     from PIL import Image
 
-    source = source_image(stage)
     prompt = " ".join([PROMPT, " ".join(str(p["note"] or "").split())]).strip()
     choice = stage.model_choice("model")
     if choice == "flux-klein-4b":

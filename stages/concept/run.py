@@ -11,7 +11,6 @@ Uses the texture stage's ComfyUI and Python environment (.venv is a link to it).
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import sys
 from pathlib import Path
@@ -38,15 +37,6 @@ FRAMING = ("Shown as one whole object, centred and fully in frame, seen from the
 # try when it was drawn with its paws on its belly, and a good one in every try with its arms held out.
 POSE = ("The character stands upright in a neutral pose for 3D rigging, legs straight and slightly apart, feet flat on the "
         "ground, both arms held out to the sides, well away from the body. Anything it carries is in its hand, clear of the body.")
-# The drawing model gives an animal human arms when the text speaks of arms at all, even to say that it has none
-# (seen on a horse and a wolf). So "auto" leaves a description alone that names one, unless it is said to stand upright.
-ANIMALS = re.compile(r"\b(horse|pony|foal|donkey|zebra|unicorn|dog|puppy|cat|kitten|wolf|fox|lion|tiger|leopard|panther|cheetah|bear|"
-                     r"cow|bull|ox|buffalo|bison|goat|sheep|lamb|pig|boar|deer|stag|elk|moose|camel|llama|giraffe|elephant|rhino\w*|"
-                     r"hippo\w*|crocodile|alligator|lizard|turtle|tortoise|dinosaur|dragon|griffin|snake|python|cobra|worm|slug|snail|"
-                     r"spider|scorpion|crab|insect|beetle|bird|eagle|owl|crow|raven|parrot|duck|chicken|fish|shark|dolphin|whale|"
-                     r"quadruped|four-legged)(s|es)?\b|\bwolves\b", re.IGNORECASE)
-UPRIGHT = re.compile(r"\b(upright|two legs|two-legged|bipedal|humanoid|anthropomorphic|[ta][- ]?pose)\b", re.IGNORECASE)
-
 LABELS = {
     "unet": "Loading the drawing model",
     "clip": "Loading the text encoder",
@@ -67,7 +57,7 @@ def wants_pose(stage: Stage) -> bool:
         return False
     rig = json.loads(job.read_text()).get("params", {}).get("rig", {})
     text = str(stage.params["prompt"] or "")
-    return rig.get("enabled") is True and rig.get("body") != "limbless" and (not ANIMALS.search(text) or bool(UPRIGHT.search(text)))
+    return rig.get("enabled") is True and rig.get("body") != "limbless" and not drawlib.names_animal(text)
 
 
 def full_prompt(p: dict, pose: bool = False) -> str:

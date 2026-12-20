@@ -49,6 +49,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/events", get(events))
         .route("/api/jobs", get(list_jobs).post(create_job).layer(DefaultBodyLimit::max(700 * 1024 * 1024)))
         .route("/api/disk", get(disk))
+        .route("/api/library", get(library))
+        .route("/api/library/videos/{*path}", get(library_video))
         .route("/api/slim", post(slim_all))
         .route("/api/jobs/{id}", get(get_job).delete(delete_job).patch(rename_job))
         .route("/api/jobs/{id}/slim", post(slim_job))
@@ -226,6 +228,35 @@ async fn disk(State(app): Shared) -> Json<Value> {
     Json(json!({ "jobs": jobs, "total": jobs.values().sum::<u64>(), "free": free }))
 }
 
+/// Where the animate stage keeps the ready-made clips (scripts/setup-library.sh).
+fn library_dir(root: &FsPath) -> PathBuf {
+    root.join("stages").join("animate").join("vendor").join("mesh2motion")
+}
+
+/// The ready-made clips for people, as the page lists them; none when the library is not set up.
+async fn library(State(app): Shared) -> Json<Value> {
+    let path = library_dir(&app.hub.root).join("manifest.json");
+    let read = tokio::fs::read(&path).await.ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    let clips: Vec<Value> = read
+        .as_ref()
+        .and_then(|m| m.pointer("/rigs/human/animations"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|a| a["name"] != "Rest Pose")
+        .map(|a| {
+            let stem = a["file"].as_str().and_then(|f| f.rsplit('/').next()).unwrap_or("").trim_end_matches(".glb");
+            let tags: Vec<&Value> = a["tags"].as_array().into_iter().flatten().filter(|t| *t != "quaternius").collect();
+            json!({ "name": a["name"], "video": format!("{stem}.mp4"), "tags": tags, "loop": a["loop"], "seconds": a["duration"] })
+        })
+        .collect();
+    Json(json!({ "clips": clips }))
+}
+
+async fn library_video(State(app): Shared, Path(path): Path<String>, headers: HeaderMap) -> Result<Response, ApiError> {
+    send_file(&library_dir(&app.hub.root).join("videos"), &path, false, headers.get(header::IF_NONE_MATCH)).await
+}
+
 #[derive(Deserialize)]
 struct Rerun {
     /// First stage to run again; later stages follow.
@@ -392,6 +423,7 @@ fn content_type(path: &FsPath) -> &'static str {
         Some("woff2") => "font/woff2",
         Some("log" | "txt" | "obj" | "ply") => "text/plain; charset=utf-8",
         Some("zip") => "application/zip",
+        Some("mp4") => "video/mp4",
         Some("fbx") => "application/octet-stream",
         Some("stl") => "model/stl",
         Some("3mf") => "model/3mf",

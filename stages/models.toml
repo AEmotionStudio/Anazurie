@@ -367,6 +367,18 @@ files = [
 run = ["scripts/setup-unimate.sh"]
 
 [[model]]
+id = "mesh2motion"
+title = "Mesh2Motion clips"
+use = "250 ready-made animation clips for people: walks, runs, fights, dances, work. No graphics card needed"
+size_gb = 0.05
+licence = "CC0 1.0"
+url = "https://github.com/Mesh2Motion/mesh2motion-app"
+terms = "open"
+sets = ["commercial", "best"]
+files = ["stages/animate/vendor/mesh2motion/manifest.json", "stages/animate/vendor/mesh2motion/clips/walk.npz"]
+run = ["scripts/setup-library.sh"]
+
+[[model]]
 id = "partllm"
 title = "PartLLM"
 use = "Splits a finished model into parts"

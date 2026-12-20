@@ -48,6 +48,7 @@ from riglib import BONES, Rig, draw, edges_of, humanoid, rotation, skinned, torn
 from stagelib import Stage  # noqa: E402
 
 import creature  # noqa: E402
+import library  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
 NODES = STAGE_DIR / "vendor" / "comfy_nodes"
@@ -61,7 +62,7 @@ MODEL_FILES = {
 }
 KIMODO_FILES = ["kimodo/kimodo/model/kimodo_model.py", "kimodo_models/Kimodo-SOMA-RP-v1.2/model.safetensors",
                 "kimodo_models/Qwen3-Embedding-0.6B/model.safetensors", "kimodo_models/text-adapter/adapter.safetensors"]
-TITLES = {"kimodo": "Kimodo", "hy-motion": "HY-Motion", "unimate": "UniMate"}
+TITLES = {"kimodo": "Kimodo", "hy-motion": "HY-Motion", "unimate": "UniMate", "library": "the clip library"}
 KIMODO_LONGEST = 10.0  # seconds; it was trained on clips up to this length
 OWN = {"kimodo": {"steps": 100, "guidance": 2.0}, "hy-motion": {"steps": 50, "guidance": 5.0},
        "unimate": {"steps": 50, "guidance": 3.0}}  # when a setting is 0
@@ -97,6 +98,7 @@ ARMS_OUT = np.radians([0.0, 10.0, 20.0, 30.0, 40.0, 50.0])  # tried in turn
 STANCES = (0.0, 0.25, 0.5, 0.75, 1.0)  # share of the modelled foot spread that is kept, tried in turn
 INSIDE = 0.05  # share of a hand and forearm, or of a lower leg, that may be inside the rest of the body
 INSIDE_WARN = 0.10  # of a hand, over the whole clip
+NOT_A_PERSON = "The ready clips are made for people, and this skeleton is not a person's, so they were left out."
 FLOOR_WARN = 0.05  # of the character's height: a clip in which something reaches further below the floor gets a warning
 ROOM_FRAMES, ROOM_POINTS = 8, 90  # what the search for room looks at: moments of the clip, and points on each limb
 TILE = 300
@@ -906,6 +908,11 @@ def main() -> None:
     rig = Rig(source)
     person = convention in BONES and bool(humanoid(rig, convention)[0])
     wanted = clips_wanted(params["clips"])
+    ready, doubts = library.wanted(params["library"]), []
+    if ready and not person:
+        stage.log(f"ready clips left out, because the skeleton is not a person's: {ready}")
+        doubts.append(NOT_A_PERSON)
+        ready = []
     if person and creature.meant(wanted) and stage.model_choice("creatures") != "skip":
         stage.log("the clips are written for a creature, so this upright skeleton is animated as one")
         person = False
@@ -914,19 +921,25 @@ def main() -> None:
         stage.finish({}, {"skipped": True, "reason": "the skeleton is not an upright two-legged one with known bone names, and no "
                           "motion model for other bodies (UniMate) is set up or switched on", "bones": rig_metrics.get("bones")})
         return
-    if not wanted:
+    if model == "library" and wanted:
+        stage.log(f"no motion model was chosen, so these clips are not made: {[name for name, _ in wanted]}")
+        wanted = []
+    if not wanted and not ready:
         stage.finish({}, {"skipped": True, "reason": "no clips asked for"})
         return
-    if model == "unimate":
-        ready = all((STAGE_DIR / "vendor" / f).is_file() for f in creature.FILES)
+    picked = library.picked(ready, {name.lower() for name, _ in wanted}) if ready else []
+    if not wanted:
+        installed = True
+    elif model == "unimate":
+        installed = all((STAGE_DIR / "vendor" / f).is_file() for f in creature.FILES)
     elif model == "kimodo":
-        ready = all((STAGE_DIR / "vendor" / f).is_file() for f in KIMODO_FILES)
+        installed = all((STAGE_DIR / "vendor" / f).is_file() for f in KIMODO_FILES)
     else:
-        ready = all((MODELS / f).exists() for f in MODEL_FILES.values()) and all(
+        installed = all((MODELS / f).exists() for f in MODEL_FILES.values()) and all(
             f.is_file() for f in (PACK / "nodes_modular.py", BODY / "j_template.bin"))
-    if not ready:
+    if not installed:
         raise SystemExit(f"animate: {TITLES[model]} is not set up; run `scripts/studio.sh models`")
-    for key, own in OWN[model].items():
+    for key, own in OWN.get(model, {}).items():
         params[key] = params[key] or own
 
     started = time.monotonic()
@@ -952,9 +965,10 @@ def main() -> None:
     made_from = {"version": 1, "model": model, "clips": wanted, "shape": shape_of(source) if guide else None,
                  **{key: params[key] for key in ("seconds", "seed", "steps", "guidance")}}
     same = take_over(stage.job_dir, "animate", "_motion", made_from)
-    given = [Path(p) for p in sorted((stage.out_dir / "_motion").glob("clip*.npz"))] if same or params["reuse_motion"] else []
+    given = [Path(p) for p in sorted((stage.out_dir / "_motion").glob("clip*.npz"))] if wanted and (same or params["reuse_motion"]) else []
     if len(given) == len(wanted):
-        stage.log("using the motion kept from the last run")
+        if wanted:
+            stage.log("using the motion kept from the last run")
         files = given
     else:
         stage.require_free_gpu("animate", 6000 if model == "hy-motion" else 3500)
@@ -968,6 +982,11 @@ def main() -> None:
             files = (run_kimodo if model == "kimodo" else run_hy_motion)(stage, wanted, kept)
         keep_note(kept, made_from)
     lap("model")
+    if picked:
+        stage.progress("library", 0.8, "Reading the ready clips")
+        files += library.write(picked, stage.out_dir / "_library")
+        wanted += [(clip["as"], f"{library.SOURCE}: {clip['name']}") for clip in picked]
+        lap("library")
 
     stage.progress("fit", 0.82, "Fitting the motion to the skeleton")
     clips = []
@@ -986,7 +1005,13 @@ def main() -> None:
         if check > 0.02:
             raise SystemExit(f"animate: the motion file does not follow the expected conventions (off by {check:.3f} m)")
         found = None
-        if params["loop"]:
+        from_library = next((clip for clip in picked if clip["as"] == name), None)
+        if from_library:
+            # Its loops are made to repeat already; the other clips play once, as they were made.
+            if from_library["loop"] and params["loop"]:
+                turns, root = library.round_trip(turns, root)
+                found = (0, len(turns) - 1, 0.0)
+        elif params["loop"]:
             first, last = steady(root)
             found = find_loop(looks(turns, root, body)[first:last])
             if found:
@@ -1019,11 +1044,13 @@ def main() -> None:
 
     sunk = [clip["name"] for clip in clips if clip["metrics"].get("hands_inside_body", 0.0) > INSIDE_WARN]
     warnings = [f"The hands still sink into the body in {', '.join(sunk)}."] if sunk else []
-    warnings += floor_warnings(clips)
+    warnings += floor_warnings(clips) + doubts
     stage.finish({"mesh": stage.relative(out), "clips": stage.relative(picture)}, {
         "clips": {clip["name"]: clip["metrics"] for clip in clips},
         "bones_moved": sorted({rig.names[k] for clip in clips for k in clip["tracks"]}),
         "model": model,
+        # For the licences that go with the result: the motion model only when it made some of the clips.
+        "used_models": [model] * (model != "library" and len(clips) > len(picked)) + ["mesh2motion"] * bool(picked),
         **({"skeleton": guide.kind} if guide else {
             "bones_without_a_part": [BONES[convention][j] for j in range(22) if fit.link[j] < 0],
             "sides_swapped": fit.sides_swapped,

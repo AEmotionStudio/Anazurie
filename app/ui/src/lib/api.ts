@@ -181,3 +181,14 @@ export function formatSeconds(total: number): string {
   const s = Math.max(0, Math.round(total));
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
 }
+
+/** A ready-made clip for people from the Mesh2Motion library. `video` shows it on Mesh2Motion's own figure. */
+export interface LibraryClip {
+  name: string;
+  video: string;
+  tags: string[];
+  loop: boolean;
+  seconds: number;
+}
+export const getLibrary = () => call<{ clips: LibraryClip[] }>("/api/library");
+export const libraryVideo = (file: string) => `/api/library/videos/${encodeURIComponent(file)}`;

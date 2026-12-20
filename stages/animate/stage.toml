@@ -30,14 +30,15 @@ help = "Needs a rigged model, so switch on the low-poly mesh and the rig as well
 key = "model"
 type = "string"
 default = "auto"
-choices = ["auto", "hy-motion", "kimodo", "unimate"]
+choices = ["auto", "hy-motion", "kimodo", "unimate", "library"]
 label = "Motion model"
 help = """
 For upright, two-legged characters.
 auto: the first of these that you have set up.
 hy-motion: HY-Motion 1.0. The livelier one for punches and dancing. About 45 seconds a clip. Its licence does not allow use in the EU, the UK or South Korea.
 kimodo: Kimodo. Free to use commercially, everywhere. Good at standing, walking and running, calmer in big moves. A few seconds a clip, 10 seconds long at most, and a much smaller download.
-unimate: UniMate. Made for creatures; for people the other two are better. Not for commercial use."""
+unimate: UniMate. Made for creatures; for people the other two are better. Not for commercial use.
+library: none. Only Ready clips are used; the Clips written in words are left out."""
 
 [[settings]]
 key = "creatures"
@@ -57,6 +58,13 @@ type = "string"
 default = "Idle: A person stands still, relaxed, shifting their weight a little; Walk: A person walks forward at a steady pace; Run: A person runs forward"
 label = "Clips"
 help = "Write each clip as Name: what the person does, with semicolons between clips. Describe plain body movement in English, and say \"a person\" rather than naming your character: the motion model only knows people. For a creature, also one that stands upright, start every clip with \"it\" and describe one simple movement: \"Fly: it flies in place, flapping its wings; Slither: it slithers in place\"."
+
+[[settings]]
+key = "library"
+type = "string"
+default = ""
+label = "Ready clips"
+help = "Clips from the Mesh2Motion library (CC0, free for any use), by name, with semicolons between them: \"Walk_Relaxed; Jog; Sword_Attack\". Pick them with Clip library under the view. They are added to the clips written in words, and work for upright two-legged characters only."
 
 [[settings]]
 key = "seconds"
@@ -144,6 +152,10 @@ when = "model=unimate"
 [[requires]]
 model = "unimate"
 when = "creatures=unimate"
+
+[[requires]]
+model = "mesh2motion"
+when = "model=library"
 
 [[requires]]
 name = "Nothing"

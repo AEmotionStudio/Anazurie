@@ -2,6 +2,12 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-20: a library of ready clips
+
+- **250 ready-made clips for people**, from Mesh2Motion: walks, runs, sword and bow attacks, dances, work, climbing, swimming. They are free for any use (CC0). Open **Clip library** under the view, search, watch a clip, tick the ones you want and press **Apply**: they are fitted to your character in a few seconds each and appear in **Animated** and in every export.
+- They go with the clips written in words, or instead of them: then no motion model and no graphics card are needed.
+- Set up with `scripts/studio.sh models` (Mesh2Motion clips, 45 MB). For two-legged characters only; animals follow later.
+
 ## 2026-12-20: place the bones by hand
 
 - **Drag a joint to where it belongs.** Show **Rigged model** or **Animated**, press **Place bones** in the corner of the view and drag the dots. A dot goes to the middle of the arm or leg under the pointer, the other side follows like a mirror, and **Undo** takes a step back. **Apply** fits the skin to your skeleton in about 15 seconds and runs the animation again. **Start over** brings back the skeleton as it was made.

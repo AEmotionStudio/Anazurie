@@ -21,6 +21,7 @@
   import logo from "./lib/logo.svg";
   import JobCard from "./lib/JobCard.svelte";
   import type { PlacedJoints } from "./lib/boneEditor";
+  import ClipLibrary from "./lib/ClipLibrary.svelte";
   import Settings from "./lib/Settings.svelte";
   import Viewer, { type Light, type Mode } from "./lib/Viewer.svelte";
   import { preview } from "./lib/preview";
@@ -205,6 +206,31 @@
     const kept = Object.fromEntries(Object.entries(selected.params.rig ?? {}).filter(([key]) => !files.includes(key)));
     try {
       upsert(await rerunJob(selected.id, "rig", { rig: { ...kept, ...changes } }));
+    } catch (error) {
+      problem = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  // The ready-made clips of the job, and running its Animate step again with others.
+  const canAnimate = $derived(
+    !!selected && !!selected.stages.rig?.outputs.mesh && stages.some((m) => m.name === "animate") && !["queued", "running", "review"].includes(selected.status),
+  );
+  const readyClips = $derived(
+    String(selected?.params.animate?.library ?? "")
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+
+  async function animateWith(names: string[], words: boolean) {
+    if (!selected) return;
+    problem = "";
+    const files = stages.find((m) => m.name === "animate")?.settings.filter((s) => s.type === "path").map((s) => s.key) ?? [];
+    const kept = Object.fromEntries(Object.entries(selected.params.animate ?? {}).filter(([key]) => !files.includes(key)));
+    const model = words ? (kept.model === "library" ? "auto" : (kept.model ?? "auto")) : "library";
+    try {
+      upsert(await rerunJob(selected.id, "animate", { animate: { ...kept, enabled: true, library: names.join("; "), model } }));
+      pick = "animate.mesh";
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
     }
@@ -616,6 +642,9 @@
         Download:
         {#each downloads as d (d.key)}<a href={d.url}>{d.label}</a>{/each}
       </p>
+    {/if}
+    {#if canAnimate}
+      <ClipLibrary chosen={readyClips} wordsToo={selected?.params.animate?.model !== "library"} onapply={animateWith} />
     {/if}
     {#if canExport}
       <p class="downloads export">

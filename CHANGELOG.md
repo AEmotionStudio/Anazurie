@@ -2,6 +2,10 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-20: placing bones on bodies without limbs
+
+- **Place bones and Paint weights on a snake.** The Rig step now marks a limbless body's skeleton, so both buttons appear. A moved joint takes the skin of the two stretches beside it with it, measured again along the middle line, which bends with the joints; the rest of the body keeps its weights. No SkinTokens run is needed, so Apply takes seconds.
+
 ## 2026-12-20: bending while placing bones
 
 - **Try a clip** in Place bones: the model plays it with the joints where you put them, the skin near the moved joints shared out roughly by distance, so you see where an elbow or knee will bend before pressing Apply. Rest pose goes back to placing.

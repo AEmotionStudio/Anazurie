@@ -1188,7 +1188,7 @@ The cut-out leaves glass half transparent over an area. Laid on white for the pa
 
 **Checked.** In Chromium on the swordsman: the heat map, a stroke on the left shoulder of 368 vertices on both sides, undo, Apply. The Rig step ran in 4 seconds. Every painted vertex came back in rigged.glb as sent (within 3e-8), and the four own clips were fitted again without a warning. 77 Python tests (1 new), 41 Rust tests.
 
-**Not checked.** Painting a body without limbs (the button shows only on models with a mark, which those lack); painting on a draft skeleton; how painted weights hold after Place bones changes the skin around them (they are kept as painted).
+**Not checked.** Painting a body without limbs (the button showed only on models with a mark, which those lacked until the next part); painting on a draft skeleton; how painted weights hold after Place bones changes the skin around them (they are kept as painted).
 
 ## Weapon in the hand (2026-12-20)
 
@@ -1221,3 +1221,11 @@ The cut-out leaves glass half transparent over an area. Laid on white for the pa
 **Checked.** In Chromium on the swordsman: Place bones, Run played before and after dragging the left elbow toward the wrist; the arm bends lower, the model does not tear, Rest pose brings the dots back and Undo stays available. Type check and build clean.
 
 **Not checked.** The same moment of a clip before and after a move (the page's own clock could not be held still from the test), so how closely the rough weights foretell SkinTokens' after Apply is not measured; an animal's skeleton.
+
+## Placing bones on bodies without limbs (2026-12-20)
+
+**Built.** The limbless branch of `stages/rig/run.py` now marks `rigged.glb` the way the other branch does, with the mark of the skeleton as laid, so the page offers Place bones and Paint weights. Placed joints go to `limbless.moved`: the middle line of the body is bent along with the joints (each piece moves as the joints at its ends did, so it keeps its curve; the tips go with the last joints), and only vertices of the two stretches beside a moved joint are measured against it again with `on_line`, kept within those two stretches. Their weights come from the same sharing as before (`limbless.shared`). The root goes on standing between the two lines unless it was moved itself. Painted weights are put over the result as on any rig.
+
+**Checked.** A test: the same place gives the same weights, and a joint moved half a stretch along a tube hands about half a stretch of skin from one bone to the next, while the middle of the body keeps its weights. On the benchmark snake (in a scratch copy): moving the Neck joint halfway back gave the Neck 544 vertices' worth of weight instead of 421 and the bone behind it 262 instead of 392, kept the mark, and the bend test tore 0.6 % of the faces. In Chromium the dots showed along the snake, a dot was dragged, Crawl played on the moved bones, and Apply ran the Rig step with both joints in two seconds.
+
+**Not checked.** A joint dragged sideways off the body, or past its neighbour (the skin stays within the two stretches); painting on a snake in the page.

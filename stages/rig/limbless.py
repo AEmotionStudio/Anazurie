@@ -202,16 +202,67 @@ def skeleton(body: Body, convention: str) -> tuple[list[str], list[int], np.ndar
     else:
         names = [f"bone_{i}" for i in range(2 * half + 1)]
 
+    return names, parents, heads, shared(body.along / whole * stretches, half)
+
+
+def shared(stretch: np.ndarray, half: int) -> np.ndarray:
+    """The weights of vertices that lie this far along, counted in stretches from the tail tip."""
+    stretches = 2 * half + 1
     # Which bone carries each stretch, from the tail to the head; a vertex goes from one to the next between their middles.
     carrier = np.r_[np.arange(2 * half, half, -1), 0, np.arange(1, half + 1)]
-    spot = np.clip(body.along / whole * stretches - 0.5, 0.0, stretches - 1.0)
+    spot = np.clip(stretch - 0.5, 0.0, stretches - 1.0)
     low = np.minimum(spot.astype(int), stretches - 2)
     share = spot - low
-    weights = np.zeros((len(spot), len(names)))
+    weights = np.zeros((len(spot), stretches))
     rows = np.arange(len(spot))
     weights[rows, carrier[low]] = 1.0 - share
     weights[rows, carrier[low + 1]] = share
-    return names, parents, heads, weights
+    return weights
+
+
+def moved(body: Body, heads: np.ndarray, at: dict[int, np.ndarray], positions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Joints put elsewhere by hand: the joints and the weights after it. A joint of the line is where one stretch
+    ends and the next begins, so the vertices around a moved one are measured again against the line through the
+    joints as they stand now; the rest keep their weights, and the root goes on standing between the two lines
+    unless it was moved itself."""
+    half = (len(heads) - 1) // 2
+    stretches = 2 * half + 1
+    strange = [k for k in at if not 0 <= k < len(heads)]
+    if strange:
+        raise SystemExit(f"rig: there is no bone {strange[0]}; the skeleton has {len(heads)}")
+    old, heads = heads, heads.copy()
+    for k, place in at.items():
+        heads[k] = place
+    if 0 not in at:
+        heads[0] = (heads[1] + heads[1 + half]) / 2
+    order = [*range(2 * half, half, -1), *range(1, half + 1)]  # the joints from the tail to the head
+    # The middle line bends along with the joints: each piece of it moves as the joints at its two ends did, so
+    # that it keeps its curve, and the tips go along with the last joints.
+    whole = max(float(body.run[-1]), 1e-12)
+    cuts = np.linspace(0.0, whole, stretches + 1)
+    places = np.unique(np.r_[body.run, cuts])
+    shift = np.concatenate([[heads[order[0]] - old[order[0]]], heads[order] - old[order], [heads[order[-1]] - old[order[-1]]]])
+    line = body.at(places) + np.stack([np.interp(places, cuts, shift[:, i]) for i in range(3)], axis=1)
+    along = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+    run = np.interp(cuts, places, along)  # where each joint is along the line now
+    stretch = body.along / whole * stretches
+    # Only the two stretches on either side of a moved joint are measured again, and their vertices stay in them.
+    low, high = np.full(len(stretch), np.inf), np.full(len(stretch), -np.inf)
+    for k in at:
+        if k:
+            j = order.index(k) + 1  # the joint ends stretch j - 1 and begins stretch j
+            near = (stretch > j - 1) & (stretch < j + 1)
+            low[near], high[near] = np.minimum(low[near], j - 1), np.maximum(high[near], j + 1)
+    touched = np.isfinite(low)
+    if touched.any():
+        i = np.clip(stretch[touched].astype(int), 0, stretches - 1)
+        prior = run[i] + (stretch[touched] - i) * (run[i + 1] - run[i])
+        spot = np.clip(on_line(positions[touched], prior, line, 1.5 * run[-1] / stretches), run[low[touched].astype(int)],
+                       run[high[touched].astype(int)])
+        j = np.clip(np.searchsorted(run, spot, side="right") - 1, 0, stretches - 1)
+        stretch = stretch.copy()
+        stretch[touched] = j + (spot - run[j]) / np.maximum(run[j + 1] - run[j], 1e-12)
+    return heads, shared(stretch, half)
 
 
 def write_skinned(doc: dict, blob: bytes, names: list[str], parents: list[int], heads: np.ndarray, weights: np.ndarray, out: Path) -> bool:
@@ -248,6 +299,16 @@ def write_skinned(doc: dict, blob: bytes, names: list[str], parents: list[int], 
     doc["scenes"][doc.get("scene", 0)]["nodes"].append(start)
     write_glb(out, doc, more.blob())
     return True
+
+
+def placed(source: Path, out: Path, convention: str, body: Body, at: dict[int, np.ndarray]) -> None:
+    """Write the model again with joints put elsewhere by hand."""
+    doc, blob = read_glb(source)
+    prim = doc["meshes"][0]["primitives"][0]
+    positions = accessor(doc, blob, prim["attributes"]["POSITION"]).astype(np.float64)
+    names, parents, heads, _ = skeleton(body, convention)
+    heads, weights = moved(body, heads, at, positions)
+    write_skinned(doc, blob, names, parents, heads, weights, out)
 
 
 def rigged(source: Path, out: Path, convention: str, sure: bool = False) -> Body | None:

@@ -400,11 +400,23 @@ def main() -> None:
         stage.progress("rig", 0.02, "Looking for limbs")
         body = limbless.rigged(source, out, params["bone_names"], sure=params["body"] == "limbless")
         if body is not None:
+            doubts = [COILED] if body.astray > ASTRAY_WARN else []
+            mark = placed.mark_of(out)
+            moves = wanted["at"] if wanted else {}
+            if wanted and wanted["skeleton"] != mark:
+                moves = {}
+                doubts.append(OTHER)
+            if moves:
+                limbless.placed(source, out, params["bone_names"], body, moves)
+            placed.save_marked(out, mark, bool(moves))
+            made = {"body": "limbless", "used_models": [], "astray": round(body.astray, 4), "joints_placed": len(moves)}
+            painted = placed.read_painted(params["painted"])
+            if painted and painted["skeleton"] != mark:
+                doubts.append(UNPAINTED)
+            elif painted:
+                made["vertices_painted"] = placed.paint(out, painted)
             lap("limbless")
-            if wanted:
-                stage.log("placed joints are not used on a body without limbs")
-            made = {"body": "limbless", "used_models": [], "astray": round(body.astray, 4)}
-            finish(stage, made, timings, lap, doubts=[COILED] if body.astray > ASTRAY_WARN else [])
+            finish(stage, made, timings, lap, doubts=doubts)
             return
         if params["body"] == "limbless":
             raise SystemExit("rig: this model cannot be given a skeleton without limbs; set Body to auto")

@@ -112,3 +112,20 @@ def test_the_way_a_model_faces_is_found(angle):
     dog = trimesh.util.concatenate([*legs, block((.3, .3, .9), (0, .5, 0)), block((.2, .25, .35), (0, .8, .5)), block((.05, .05, .4), (0, .5, -.6))])
     found, _ = facing(turned(np.asarray(dog.vertices), -angle), np.asarray(dog.faces))
     assert found == pytest.approx(angle, abs=3)
+
+
+def test_a_joint_of_a_snake_can_be_moved_along_it():
+    points, faces = tube(np.stack([0 * np.linspace(0, 1, 120), 0 * np.linspace(0, 1, 120), 2.0 * np.linspace(0, 1, 120)], axis=1))
+    body = limbless.body_of(points, faces, sure=True)
+    names, parents, heads, weights = limbless.skeleton(body, "mixamo")
+    half = (len(heads) - 1) // 2
+    step = float(body.run[-1]) / (2 * half + 1)
+    k = 2 * half - 1  # the second joint from the tail tip
+    _, same = limbless.moved(body, heads, {k: heads[k]}, points)
+    assert np.allclose(same, weights, atol=0.02)
+    _, after = limbless.moved(body, heads, {k: heads[k] + (heads[1] - heads[k]) / np.linalg.norm(heads[1] - heads[k]) * 0.5 * step}, points)
+    # The joint moved half a stretch towards the head: its bone, which reaches from it to the tail, carries more, and the one above it less.
+    assert after[:, k].sum() > weights[:, k].sum() + 15 and after[:, k - 1].sum() < weights[:, k - 1].sum() - 15
+    far = np.abs(body.along - body.run[-1] / 2) < body.run[-1] / 4  # the middle of the body was not touched
+    assert np.allclose(after[far], weights[far])
+    assert np.allclose(after.sum(axis=1), 1.0)

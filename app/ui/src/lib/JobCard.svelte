@@ -47,6 +47,9 @@
   });
   // Finished, but a stage has a doubt about its result: say so instead of a plain "Done".
   const doubtful = $derived(job.status === "done" && stages.some((m) => job.stages[m.name]?.warnings?.length));
+  // What the licences of the models that made it allow.
+  const used = $derived([...new Map(stages.flatMap((m) => (job.stages[m.name]?.status === "done" ? (job.stages[m.name].models ?? []) : [])).map((x) => [x.id, x])).values()]);
+  const limited = $derived(used.filter((x) => x.terms === (used.some((y) => y.terms === "noncommercial") ? "noncommercial" : "conditions")));
   let confirmDelete = $state(false);
   let renaming = $state(false);
   let newName = $state("");
@@ -163,6 +166,12 @@
       {/if}
     {/each}
   </ol>
+  {#if limited.length}
+    <p class="licence" class:not={limited[0].terms === "noncommercial"}>
+      Made with models {limited[0].terms === "noncommercial" ? "for non-commercial use only" : "that allow commercial use with conditions"}:
+      {#each limited as x, i (x.id)}{i ? ", " : " "}<a href={x.url} target="_blank" rel="noreferrer" title={x.licence}>{x.title}</a>{/each}
+    </p>
+  {/if}
 
   {#if job.status === "review"}
     {@const paused = stages.find((m) => job.stages[m.name]?.status === "review")}
@@ -337,6 +346,17 @@
     accent-color: var(--accent);
   }
   .message,
+  .licence {
+    margin: 0.4rem 0 0;
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+  .licence.not {
+    color: #ffd479;
+  }
+  .licence a {
+    color: inherit;
+  }
   .doubt,
   .error {
     margin: 0.2rem 0 0;

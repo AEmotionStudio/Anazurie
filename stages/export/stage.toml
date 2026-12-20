@@ -40,6 +40,11 @@ file = "character_unreal.zip"
 description = "For Unreal Engine 5: FBX with Unreal's bone names and a root bone, pictures arranged for Unreal, and a note on importing"
 
 [[outputs]]
+key = "licences"
+file = "LICENCES.txt"
+description = "Which models made this, their licences, and whether it may be used commercially; also inside every zip"
+
+[[outputs]]
 key = "stl"
 file = "model.stl"
 description = "Untextured mesh for 3D printing"

@@ -175,19 +175,22 @@ class Character:
 
 
 def resized_glb(source: Path, target: Path, factor: float, shift: np.ndarray, bone_names: dict[str, str] | None = None,
-                clip_names: dict[str, str] | None = None) -> None:
+                clip_names: dict[str, str] | None = None, about: dict | None = None) -> None:
     """A copy of a GLB with every length times ``factor`` after moving the model by ``shift``, so the size is real
     and not carried by a scaled node, which engines handle badly on skinned models. Bones and clips can be renamed."""
     from bakelib import write_glb
 
     doc, blob = read_glb(source)
     blob = bytearray(blob)
+    if about:
+        doc.setdefault("asset", {"version": "2.0"}).setdefault("extras", {}).update(about)
     shift = np.asarray(shift, np.float64)
     nodes = doc["nodes"]
     above = {child: i for i, node in enumerate(nodes) for child in node.get("children", [])}
     holder = next(i for i, node in enumerate(nodes) if "mesh" in node)
+    bones = {j for skin in doc.get("skins", []) for j in skin["joints"]}  # moved further down, with or without a node above them
     for i, node in enumerate(nodes):
-        if (i == holder or i in above.values()) and i not in above and not np.allclose(node_matrix(node), np.eye(4), atol=1e-6):
+        if i not in bones and (i == holder or i in above.values()) and i not in above and not np.allclose(node_matrix(node), np.eye(4), atol=1e-6):
             if "skin" not in node:
                 raise SystemExit("export: this model's top node is moved or turned, which the GLB export does not handle")
 

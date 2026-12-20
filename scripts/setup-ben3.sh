@@ -28,7 +28,7 @@ say() { printf '\n== %s\n' "$*"; }
 [ -x "$PY" ] || { echo "The geometry stage's Python environment is missing; run scripts/setup-geometry.sh first" >&2; exit 1; }
 
 say "Python packages"
-"$PY" -c 'import cv2' 2>/dev/null || uv pip install --python "$PY" opencv-python-headless
+"$PY" -c 'import cv2' 2>/dev/null || uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/geometry.txt" opencv-python-headless
 
 say "BEN3's code"
 if [ ! -d "$CODE/.git" ]; then
@@ -58,3 +58,4 @@ import run
 run.load_ben3("cpu")
 print("BEN3 is ready")
 EOF
+"$ROOT/scripts/setup-done.sh" "$0" "$@"

@@ -52,8 +52,8 @@ say() { printf '\n== %s\n' "$*"; }
 
 say "Python environment"
 [ -x "$PY" ] || uv venv --python 3.12 "$STAGE/.venv"
-uv pip install --python "$PY" "torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" --index-url "$TORCH_INDEX"
-uv pip install --python "$PY" -r "$COMFY/requirements.txt" \
+uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/animate.txt" "torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" --index-url "$TORCH_INDEX"
+uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/animate.txt" -r "$COMFY/requirements.txt" \
   "torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" --extra-index-url "$TORCH_INDEX" \
   "torchdiffeq>=0.2.5" "accelerate>=0.30" "smplx>=0.1.28" matplotlib requests tqdm huggingface_hub \
   "transformers>=4.50.3,<5"   # the pack's text model loader was written for the 4 series; with 5 its CLIP half gets no weights
@@ -116,3 +116,4 @@ assert tuple(int(x) for x in torch.__version__.split(".")[:2]) >= (2, 6), "PyTor
 size = sum((models / n).stat().st_size for n in files) / 2**30
 print(f"The animate stage is ready (torch {torch.__version__}, CUDA {torch.cuda.is_available()}, weights {size:.1f} GB)")
 EOF
+"$ROOT/scripts/setup-done.sh" "$0" "$@"

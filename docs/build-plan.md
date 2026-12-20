@@ -1082,3 +1082,28 @@ The wish was ComfyUI-MeshSegmenter, which runs PartField. PartLLM (SIGGRAPH Asia
 - **Drawn views for the texture:** tried on three models with UltraTex. Cat (picture taken squarely): the badges go on round the back, with slight ghosts where views overlap. Axe: grip and charm change colour on the back. Frog (picture at an angle): a mouth on the back of the head, the cape changes colour. So it is a switch, off by default.
 
 **Not checked.** An object that really needs the lowered token budget. Clips were judged by still frames and figures; the dragon's wings hardly move when it is asked to flap them.
+
+## Ready for a release: setup, licences, and the reduced low-poly mesh (2026-12-20)
+
+**A second way to the low-poly mesh.** `method = "reduce"` in `stages/retopo` uses the same gentle reduction as mesh preparation, down to twice as many triangles as the vertices asked for. Three benchmark characters from `retopo` on, LATO.2 against reduce:
+
+| | businessman | beaver | skeleton |
+|---|---|---|---|
+| distance to the detailed surface | 0.0026 → 0.0005 | 0.0020 → 0.0009 | 0.0021 → 0.0008 |
+| colour difference | 0.009 → 0.004 | 0.017 → 0.008 | 0.025 → 0.017 |
+| outline difference | 0.039 → 0.005 | 0.011 → 0.003 | 0.061 → 0.027 |
+| skeleton penalty (lower is better) | about the same | about the same | 0.30 → 0.68, no longer recognised as a person |
+| torn edges when bent | about the same | 0.012 → 0.006 | about the same |
+| open edges | 0 | 0 | 0 → 450 |
+
+The skeleton's open edges come from the prepared mesh, which LATO.2 closes and the reduction does not. LATO.2 stays the default until the owner decides.
+
+**Snakes.** The benchmark's snake was drawn coiled; the coil grew together, so the walk along the body took the short way and left a loop (15 to 18 % of the surface) hanging on one bone. Small loops straighten out by themselves in `body_of`, large ones do not. The drawing is now asked for stretched out and seen from the side (asking for it "from the front" gave the same coil). A pose in the description, such as "raised up", is then not followed; **Pose: as described** does that. The benchmark's snake again, start to end: torn edges 0.0124 → 0.0003, no lump, no warning. LATO.2 leaves the thin end of the tail ragged. More than 5 % of the surface away from the line gives a warning.
+
+**Ready-made extensions.** `scripts/build-wheels.sh` builds them for RTX 20 to 50 (compute capability 7.5 to 12.0). On a benchmark mesh, voxels at 512 and 1024 and the filled holes were identical to the ones compiled here. They need glibc 2.34.
+
+**Setup notes.** `scripts/setup-done.sh`, the last line of every setup script, copies the script and its list of versions to `stages/.setup`. No copy: it broke off. Another text: it has changed. `setup` in `app/server/src/models.rs` compares.
+
+**Rehearsal of a clean installation.** A copy of exactly what git holds, in a new folder with a space in its name and without the CUDA toolkit set: `setup-geometry.sh`, `setup-bridge.sh`, `setup-texture.sh` and the program part of `setup-retopo.sh` all finished, nothing was compiled, and the packages were the same versions as here. It used uv's cache and this computer's own system libraries, and downloaded no models, so it does not replace the test on another computer.
+
+**Licences.** A finished stage notes its models in `job.json`: those its result names, otherwise those its settings ask for.

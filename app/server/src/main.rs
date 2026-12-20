@@ -251,6 +251,9 @@ async fn follow(hub: &Arc<Hub>, id: &str, start: impl FnOnce() -> Result<(), Str
             ));
         }
         return if matches!(job.status, Status::Done | Status::Review) {
+            if let Some(note) = models::commercial_note(job.stages.values().filter(|s| s.status == Status::Done).flat_map(|s| &s.models)) {
+                term::print(&format!("\n{}", term::yellow(&note)));
+            }
             term::print(&format!("\n{}", term::accent("Files")));
             for m in &hub.manifests {
                 if let Some(s) = job.stages.get(&m.name) {
@@ -432,10 +435,8 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
             follow(&hub, &id, || hub.enqueue(&id, None, false)).await
         }
         Cmd::Rerun { job, from, set } => {
-            if hub.get(&job).is_none() {
-                return Err(format!("no job {job:?} (only jobs created by Anazurie can be run again)"));
-            }
-            let changes = parse_sets(&set)?.as_object().cloned().unwrap_or_default();
+            let current = hub.get(&job).ok_or_else(|| format!("no job {job:?} (only jobs created by Anazurie can be run again)"))?;
+            let changes = with_changes(&current.params, &parse_sets(&set)?);
             follow(&hub, &job, || hub.rerun(&job, &from, &changes)).await
         }
         Cmd::Continue { job, set } => {
@@ -451,6 +452,18 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
         }
         Cmd::Serve { port } => serve(hub, port).await.map(|_| ExitCode::SUCCESS),
     }
+}
+
+/// The whole settings of each stage that `--set` touches: the job's own, with the changes in them. A stage's settings are
+/// replaced as a whole, so sending only the changes would put all its others back to their defaults.
+fn with_changes(params: &Map<String, Value>, sets: &Value) -> Map<String, Value> {
+    let mut whole = Map::new();
+    for (stage, changes) in sets.as_object().into_iter().flatten() {
+        let mut settings = params.get(stage).and_then(Value::as_object).cloned().unwrap_or_default();
+        settings.extend(changes.as_object().cloned().unwrap_or_default());
+        whole.insert(stage.clone(), Value::Object(settings));
+    }
+    whole
 }
 
 #[tokio::main]
@@ -470,6 +483,13 @@ async fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rerun_keeps_the_other_settings() {
+        let params = Map::from_iter([("retopo".to_string(), serde_json::json!({"enabled": true, "seed": 3})), ("rig".to_string(), serde_json::json!({"enabled": true}))]);
+        let whole = with_changes(&params, &parse_sets(&["retopo.seed=4".into(), "bake.size=1024".into()]).unwrap());
+        assert_eq!(Value::Object(whole), serde_json::json!({"retopo": {"enabled": true, "seed": 4}, "bake": {"size": 1024}}));
+    }
 
     #[test]
     fn set_pairs() {

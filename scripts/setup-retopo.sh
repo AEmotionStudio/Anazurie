@@ -55,8 +55,8 @@ checkout "$LATO" "$LATO_REPO" "$LATO_COMMIT"
 
 say "Python environment"
 [ -x "$PY" ] || uv venv --python 3.12 "$STAGE/.venv"
-uv pip install --python "$PY" "torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" --index-url "$TORCH_INDEX"
-uv pip install --python "$PY" "numpy<2.3" scipy trimesh pillow tqdm psutil easydict huggingface_hub safetensors \
+uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/retopo.txt" "torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" --index-url "$TORCH_INDEX"
+uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/retopo.txt" "numpy<2.3" scipy trimesh pillow tqdm psutil easydict huggingface_hub safetensors \
   "spconv-cu126==2.3.8"
 
 say "LATO.2 weights -> $MODELS"
@@ -107,3 +107,4 @@ assert not missing, f"missing weights: {missing}"
 print("torch", torch.__version__, "cuda", torch.version.cuda, "gpu", torch.cuda.get_device_name(0))
 print("retopo stage environment is ready")
 EOF
+"$ROOT/scripts/setup-done.sh" "$0" "$@"

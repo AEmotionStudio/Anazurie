@@ -12,6 +12,7 @@ dist/
 /benchmark/runs/
 /stages/geometry/vendor/
 /stages/geometry/wheels/
+/stages/.setup/
 /stages/retopo/vendor/
 /stages/rig/vendor/
 /stages/cutout/vendor/

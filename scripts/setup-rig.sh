@@ -76,3 +76,4 @@ for name in sys.argv[3:]:
     assert (folder / name).is_file(), f"missing: {folder / name}"
 print("The rig stage is ready (" + ", ".join(f"{n}: {(folder / n).stat().st_size / 2**30:.2f} GB" for n in sys.argv[3:]) + ")")
 EOF
+"$ROOT/scripts/setup-done.sh" "$0" "$@"

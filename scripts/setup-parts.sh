@@ -44,10 +44,10 @@ git -C "$CODE" log -1 --format='%h %cs %s'
 
 say "Python environment"
 [ -x "$PY" ] || uv venv --python 3.11 "$ENV"
-uv pip install --python "$PY" "torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" --index-url "$TORCH_INDEX"
+uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/parts.txt" "torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" --index-url "$TORCH_INDEX"
 # One step, so that nothing here replaces the transformers version PartLLM's own files are made for.
 # Copied, not linked: those files go inside the package, which must not be shared with uv's cache.
-uv pip install --python "$PY" --link-mode=copy --find-links "$PYG_WHEELS" --only-binary torch-scatter,torch-cluster \
+uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/parts.txt" --link-mode=copy --find-links "$PYG_WHEELS" --only-binary torch-scatter,torch-cluster \
   "torch==$TORCH_VERSION" "torch-scatter==2.1.2+pt28cu128" "torch-cluster==1.6.3+pt28cu128" "spconv-cu126==2.3.8" \
   "transformers==4.57.3" "numpy<2" accelerate addict "diffusers<0.37" einops huggingface-hub python-igraph safetensors scipy timm trimesh pillow
 # Attention through PyTorch itself; compiling the real flash-attn takes hours (see the file).
@@ -77,3 +77,4 @@ assert not missing, f"missing weights: {missing}"
 print("torch", torch.__version__, "cuda", torch.version.cuda, "gpu", torch.cuda.get_device_name(0))
 print("parts stage environment is ready")
 EOF
+"$ROOT/scripts/setup-done.sh" "$0" "$@"

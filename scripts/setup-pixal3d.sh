@@ -45,3 +45,4 @@ for file in $FILES; do
   size=$((size + $(stat -L -c %s "$MODELS/$file")))
 done
 echo "Pixal3D multi-view is ready ($((size / 1073741824)) GB of weights)"
+"$ROOT/scripts/setup-done.sh" "$0" "$@"

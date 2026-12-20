@@ -276,6 +276,7 @@ pub async fn banner(hub: &Hub, port: u16, url: &str) {
         }
         None => out.push(row("Memory", &term::dim("unknown"))),
     }
+    warnings.extend(crate::models::setup_notice(&hub.root, &hub.models));
     let gpus = tokio::task::spawn_blocking(sysinfo::gpus).await.unwrap_or_default();
     if gpus.is_empty() {
         out.push(row("GPU", &term::yellow("no NVIDIA card found (nvidia-smi did not answer)")));

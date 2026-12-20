@@ -45,12 +45,45 @@ pub struct Model {
     pub needs: Vec<String>,
     #[serde(default)]
     pub files: Vec<String>,
+    /// Setup scripts that fetch or install it.
+    #[serde(default, skip_serializing)]
+    pub run: Vec<String>,
 }
 
 impl Model {
     pub fn installed(&self, root: &Path) -> bool {
-        self.files.iter().all(|f| present(root, f))
+        self.files.iter().all(|f| present(root, f)) && self.run.iter().all(|c| setup(root, c) != Setup::Unfinished)
     }
+
+    /// It works, but the script that installed it has changed since.
+    fn outdated(&self, root: &Path) -> bool {
+        self.installed(root) && self.run.iter().any(|c| setup(root, c) == Setup::Outdated)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Setup {
+    /// Never run, or it broke off.
+    Unfinished,
+    /// Finished, but the script or its list of versions is another one now.
+    Outdated,
+    Done,
+}
+
+/// How far a setup script got on this computer, from the note that scripts/setup-done.sh writes as its last step.
+fn setup(root: &Path, command: &str) -> Setup {
+    let mut words = command.split_whitespace();
+    let script = words.next().unwrap_or_default();
+    let name = Path::new(script).file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+    if !name.starts_with("setup-") {
+        return Setup::Done; // a helper that makes a file; the list of files covers it
+    }
+    let Ok(note) = std::fs::read(root.join("stages/.setup").join(format!("{name}{}", words.collect::<String>()))) else {
+        return Setup::Unfinished;
+    };
+    let mut now = std::fs::read(root.join(script)).unwrap_or_default();
+    now.extend(std::fs::read(root.join(format!("scripts/versions/{}.txt", name.trim_start_matches("setup-")))).unwrap_or_default());
+    if now == note { Setup::Done } else { Setup::Outdated }
 }
 
 #[derive(Deserialize)]
@@ -249,6 +282,50 @@ pub fn with_needs(models: &[Model], ids: &BTreeSet<String>) -> Vec<Model> {
     }
 }
 
+/// A model that made a stage's result, as a job notes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsedModel {
+    pub id: String,
+    pub title: String,
+    pub terms: Terms,
+    pub licence: String,
+    pub url: String,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// The models a finished stage used: those its result names (`used_models`, or the one `model`), otherwise all its settings ask for.
+pub fn used(models: &[Model], m: &Manifest, params: &Value, result: &Value) -> Vec<UsedModel> {
+    let known = |id: &str| models.iter().any(|x| x.id == id);
+    let named = result.pointer("/metrics/used_models").and_then(Value::as_array);
+    let one = result.pointer("/metrics/model").and_then(Value::as_str).filter(|id| known(id));
+    let ids: BTreeSet<String> = match (named, one) {
+        (Some(list), _) => list.iter().filter_map(Value::as_str).map(String::from).collect(),
+        (None, Some(id)) => BTreeSet::from([id.to_string()]),
+        (None, None) => {
+            let params = params.as_object().cloned().unwrap_or_default();
+            m.requires.iter().filter(|r| r.applies(m, &params)).filter_map(|r| r.model.clone()).collect()
+        }
+    };
+    with_needs(models, &ids)
+        .into_iter()
+        .map(|x| UsedModel { id: x.id, title: x.title, terms: x.terms, licence: x.licence, url: x.url, note: x.note })
+        .collect()
+}
+
+/// Whether what these models made may be used commercially, in one line; `None` when every licence allows it.
+pub fn commercial_note<'a>(used: impl Iterator<Item = &'a UsedModel> + Clone) -> Option<String> {
+    let titles = |t: Terms| used.clone().filter(|m| m.terms == t).map(|m| m.title.as_str()).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ");
+    let (not, conditions) = (titles(Terms::NonCommercial), titles(Terms::Conditions));
+    if !not.is_empty() {
+        Some(format!("Made with models for non-commercial use only: {not}"))
+    } else if !conditions.is_empty() {
+        Some(format!("Made with models that allow commercial use with conditions: {conditions}"))
+    } else {
+        None
+    }
+}
+
 /// Groups a job cannot do without that none of `picked` belongs to.
 pub fn missing_groups(models: &[Model], picked: &[Model]) -> Vec<String> {
     let groups: Vec<&String> = models.iter().filter_map(|m| m.group.as_ref()).collect();
@@ -381,6 +458,20 @@ const ENVIRONMENTS: [(&str, &str); 3] = [
     ("stages/texture/ComfyUI/main.py", "scripts/setup-texture.sh"),
 ];
 
+fn unfinished(root: &Path) -> Vec<&'static str> {
+    ENVIRONMENTS.iter().filter(|(file, script)| !root.join(file).exists() || setup(root, script) != Setup::Done).map(|(_, script)| *script).collect()
+}
+
+/// What to tell the user at the start when a setup broke off, or when an update brought newer programs.
+pub fn setup_notice(root: &Path, models: &[Model]) -> Option<String> {
+    let using = Accepted::read(root).ok().flatten()?.using;
+    let old = models.iter().filter(|m| using.contains(&m.id) && m.outdated(root)).count();
+    if old == 0 && unfinished(root).is_empty() {
+        return None;
+    }
+    Some("some programs are not fully set up, or there are newer ones; run `scripts/studio.sh models` and keep your choice".into())
+}
+
 fn run_script(root: &Path, program: &str, args: &[&str]) -> Result<(), String> {
     let status = Command::new(root.join(program)).args(args).current_dir(root).status().map_err(|e| format!("could not start {program}: {e}"))?;
     if status.success() { Ok(()) } else { Err(format!("{program} {} did not finish", args.join(" "))) }
@@ -388,8 +479,9 @@ fn run_script(root: &Path, program: &str, args: &[&str]) -> Result<(), String> {
 
 fn download(root: &Path, picked: &[Model]) -> Result<(), String> {
     let wanted: Vec<&Model> = picked.iter().filter(|m| !m.installed(root)).collect();
-    let scripts: Vec<&str> = ENVIRONMENTS.iter().filter(|(file, _)| !root.join(file).exists()).map(|(_, script)| *script).collect();
-    if wanted.is_empty() && scripts.is_empty() {
+    let scripts = unfinished(root);
+    let updates: Vec<&Model> = picked.iter().filter(|m| m.outdated(root)).collect();
+    if wanted.is_empty() && scripts.is_empty() && updates.is_empty() {
         println!("\n  {} Everything you chose is on this computer.", term::green("✓"));
         return Ok(());
     }
@@ -397,6 +489,9 @@ fn download(root: &Path, picked: &[Model]) -> Result<(), String> {
     println!("\n{}", term::accent("Download"));
     for m in &wanted {
         println!("  {} {:>6.1} GB", term::pad(&term::bold(&m.title), 34), m.size_gb);
+    }
+    if !updates.is_empty() {
+        println!("  {}", term::dim(&format!("and newer programs for {}", updates.iter().map(|m| m.title.as_str()).collect::<Vec<_>>().join(", "))));
     }
     if !scripts.is_empty() {
         println!("  {}", term::dim("and the programs that run them: Python environments of several GB each"));
@@ -414,7 +509,7 @@ fn download(root: &Path, picked: &[Model]) -> Result<(), String> {
         println!("\n{}", term::accent(&format!("━━ {script}")));
         run_script(root, script, &[])?;
     }
-    for m in &wanted {
+    for m in wanted.iter().chain(&updates) {
         println!("\n{}", term::accent(&format!("━━ {}", m.title)));
         run_script(root, "stages/texture/.venv/bin/python", &["scripts/get-model.py", &m.id])?;
         if !m.installed(root) {
@@ -510,6 +605,23 @@ pub fn can_ask() -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_setup_that_broke_off_or_changed_is_noticed() {
+        let root = folder("setup", &[]);
+        std::fs::create_dir_all(root.join("scripts/versions")).unwrap();
+        std::fs::create_dir_all(root.join("stages/.setup")).unwrap();
+        std::fs::write(root.join("scripts/setup-a.sh"), "one").unwrap();
+        std::fs::write(root.join("scripts/versions/a.txt"), "two").unwrap();
+        assert_eq!(setup(&root, "scripts/setup-a.sh"), Setup::Unfinished);
+        std::fs::write(root.join("stages/.setup/setup-a"), "onetwo").unwrap();
+        assert_eq!(setup(&root, "scripts/setup-a.sh"), Setup::Done);
+        assert_eq!(setup(&root, "scripts/setup-a.sh --more"), Setup::Unfinished);
+        assert_eq!(setup(&root, "some/python scripts/convert.py"), Setup::Done);
+        std::fs::write(root.join("scripts/versions/a.txt"), "three").unwrap();
+        assert_eq!(setup(&root, "scripts/setup-a.sh"), Setup::Outdated);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     const LIST: &str = r#"
         [[model]]
         id = "open"
@@ -543,6 +655,23 @@ mod tests {
         needs = ["base"]
         files = ["here/sharp"]
     "#;
+    #[test]
+    fn a_result_names_the_models_that_made_it() {
+        let models = parse(LIST).unwrap();
+        let m: Manifest = toml::from_str(STAGE).unwrap();
+        let ids = |params: Value, metrics: Value| {
+            used(&models, &m, &params, &serde_json::json!({ "metrics": metrics })).into_iter().map(|u| u.id).collect::<Vec<_>>()
+        };
+        let sharp = serde_json::json!({ "painter": "sharp" });
+        assert_eq!(ids(sharp.clone(), serde_json::json!({})), ["base", "sharp"]);
+        assert_eq!(ids(sharp.clone(), serde_json::json!({ "model": "open" })), ["open"]);
+        assert_eq!(ids(sharp.clone(), serde_json::json!({ "used_models": [] })), [""; 0]);
+        let all = used(&models, &m, &sharp, &Value::Null);
+        assert_eq!(commercial_note(all.iter()).unwrap(), "Made with models for non-commercial use only: Sharp");
+        assert_eq!(commercial_note(all[..1].iter()).unwrap(), "Made with models that allow commercial use with conditions: Base");
+        assert_eq!(commercial_note([].iter()), None);
+    }
+
     const STAGE: &str = r#"
         name = "texture"
         title = "Texture"

@@ -38,6 +38,8 @@ export interface StageState {
   skipped?: boolean;
   /** What the user should know about the result: a doubt, or why a stage that was switched on did nothing. */
   warnings?: string[];
+  /** The models that made the result, and what their licences allow. */
+  models?: { id: string; title: string; terms: "open" | "conditions" | "noncommercial"; licence: string; url: string }[];
 }
 
 export interface Job {

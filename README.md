@@ -4,6 +4,10 @@
 
 Anazurie (an-AZH-uh-ree) turns a photo, or a description in words, into a textured 3D model on your own machine, and on from there to a rigged, animated game character. Drop a photo in the browser page, wait about six minutes, and download a GLB with colour, metallic, roughness and normal maps. With the **Animated character** preset the job goes on for about five more minutes: a low-poly mesh, UVs, baked textures, a skeleton with skin weights, and idle, walk and run clips, exported as GLB or FBX or as a package for Godot, Unity or Unreal (the files were checked in Blender and three.js, not yet in the engines themselves). Birds, snakes and four-legged animals can be animated too.
 
+![Four characters: the picture each was drawn as, the game model from three sides, and four moments of its walk](docs/img/results.jpg)
+
+*Four of the 16 characters of the [benchmark](#tests), each from a description such as "a stout cartoon beaver with sunglasses and a Hawaiian shirt, standing on two legs", with the Animated character preset and the Best quality models, as they came out. The game models have about 8,000 triangles.*
+
 Each step is done by a model that anyone can download, and for most steps there is a choice:
 
 | Step | Models |
@@ -77,7 +81,7 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 
 **Game characters**
 
-- **Make a low-poly mesh** (Low-poly mesh settings, or the **Game character** preset) rebuilds the prepared mesh as a light game mesh with LATO.2: about 4,000 vertices and 8,000 triangles by default, 5,000 vertices at most, closed and in one piece where the model is. It appears as **Low-poly** above the viewer; use Wireframe to see the layout. Needs LATO.2 among your models, takes about a minute and about 6.5 GB of graphics memory.
+- **Make a low-poly mesh** (Low-poly mesh settings, or the **Game character** preset) rebuilds the prepared mesh as a light game mesh with LATO.2: about 4,000 vertices and 8,000 triangles by default, 5,000 vertices at most, closed and in one piece where the model is. It appears as **Low-poly** above the viewer; use Wireframe to see the layout. Needs LATO.2 among your models, takes about a minute and about 6.5 GB of graphics memory. **Way of making it: reduce** takes triangles away from the detailed mesh instead: it needs no model, takes seconds, allows up to 20,000 vertices and keeps faces, glasses and other thin parts much closer to the original, with less regular triangles and sometimes open edges. On three test characters the surface was two to five times closer; two of them also bent better, and one got a worse skeleton.
 - **Low-poly UVs** follows by itself whenever a low-poly mesh was made: it lays the mesh out flat in a few large islands, all at the same texel density, on the CPU in 10 to 30 seconds (up to a minute and a half on some meshes). **Low-poly UVs** above the viewer shows the mesh with a checker pattern, and **UV layout** the islands. The islands are packed by [foil](https://github.com/codepawl/foil). Under Low-poly UVs the method can be switched to foil's own unwrapping, which takes about a second but cuts the mesh into more pieces, or to xatlas.
 - **Low-poly textures** follows the UVs: the low-poly mesh gets the detailed model's colour, surface detail (as a normal map), metallic and roughness, plus an ambient occlusion map, all at 2048 by default. It takes about a minute on the CPU and needs no graphics memory. **Game model** above the viewer shows the result, and **Detailed vs game model** shows the two side by side under the same light.
 - **Rig the model** (Rig settings, or the **Game character** preset) gives the game model a skeleton and skin weights with SkinTokens. A snake, or anything else without limbs, gets its bones laid along the middle of its body instead. Otherwise it makes four tries with different seeds, a few seconds each, measures how each one bends and keeps the best, then tidies its weights. A two-legged character gets Mixamo bone names by default; other shapes, such as a four-legged animal, get a skeleton too, but the names then mean little. **Skeleton** and **Pose test** above the viewer show the result; the pose test marks in red the faces that tore when the model was bent. Needs SkinTokens among your models, takes about 25 seconds and about 2.2 GB of graphics memory.
@@ -202,13 +206,15 @@ To see whether a change made the characters better or worse, `scripts/benchmark.
 
 ## Setting up on a new machine
 
-Needs: an NVIDIA card with 12 GB, the CUDA toolkit (`nvcc`), `uv`, a Rust toolchain, Node with `pnpm`, and 80 to 130 GB of disk for the two ready-made choices with their Python environments.
+Needs: an NVIDIA card with 12 GB (RTX 20 series or newer), Linux as new as Ubuntu 22.04, `uv`, a Rust toolchain, Node with `pnpm`, and 80 to 130 GB of disk for the two ready-made choices with their Python environments.
 
 ```sh
 scripts/studio.sh
 ```
 
-The first start asks for the models, then sets up the Python environments and downloads what you chose. Building the geometry stage's CUDA extensions is slow the first time. A download that was stopped goes on where it was when you run `scripts/studio.sh models` again, and files already in a ComfyUI models folder are not fetched twice.
+The first start asks for the models, then sets up the Python environments and downloads what you chose. Nothing has to be compiled for the graphics card: the two CUDA extensions come ready-made, and only where they do not load is NVIDIA's CUDA toolkit needed to build them. A download that was stopped goes on where it was when you run `scripts/studio.sh models` again, and files already in a ComfyUI models folder are not fetched twice.
+
+**After an update**, start Anazurie as usual. When a setup script has changed, or an earlier setup broke off, the start-up screen says so; run `scripts/studio.sh models` and keep your choice, and only what changed is done again. The Python packages are installed in the versions Anazurie was tested with, listed in `scripts/versions`.
 
 The setup scripts can still be run by hand; each one says at its top what it does. `setup-geometry.sh`, `setup-bridge.sh` and `setup-texture.sh` install programs only. The others (`setup-ben3.sh`, `setup-trellis.sh`, `setup-pixal3d.sh`, `setup-hi3d.sh`, `setup-retopo.sh`, `setup-rig.sh`, `setup-animate.sh`, `setup-kimodo.sh`, `setup-unimate.sh`, `setup-parts.sh`) also download models, under the licences listed [below](#licences), without asking.
 
@@ -247,6 +253,8 @@ Each stage's full output is in `jobs/<job>/logs/<stage>.log`.
 **Anazurie** is free software under the [GNU General Public License, version 3](LICENSE). You may use, change, share and sell it; if you pass on a copy, changed or not, you pass on its source under the same licence. The models you make with it are yours as far as Anazurie is concerned. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists the work of others it includes or downloads.
 
 **The models are not part of Anazurie.** You choose them at the first start, accept each licence and download them from our mirror or from their publishers, so it is up to you to keep to their terms. **For commercial work, choose Commercial-friendly.** Every model in it allows commercial use as we read its licence; **Best quality** includes models that do not, above all the one that paints the texture.
+
+Each finished job says on its card when a model it used is for non-commercial use only or has conditions. Every export comes with a `LICENCES.txt` that lists the models behind that result and their licences; it is also inside each zip, and a GLB carries the same in its `asset` block.
 
 | Model | Used for | Licence | Worth knowing |
 |---|---|---|---|

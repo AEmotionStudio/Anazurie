@@ -58,7 +58,7 @@ echo "ComfyUI-Hi3D at $(git -C "$PACK" rev-parse --short HEAD)"
 
 say "Live progress for the geometry stage"
 # The geometry stage follows ComfyUI's progress over a websocket.
-"$GEOMETRY_PY" -c "import aiohttp" 2>/dev/null || uv pip install --python "$GEOMETRY_PY" aiohttp
+"$GEOMETRY_PY" -c "import aiohttp" 2>/dev/null || uv pip install --python "$GEOMETRY_PY" --constraint "$ROOT/scripts/versions/geometry.txt" aiohttp
 
 # Print the local path of one file of a Hub repository, downloading it if needed.
 hub_file() {  # <repo> <file> [revision]
@@ -113,3 +113,4 @@ for path in (checkpoint, encoders / "dinov2-large.safetensors", encoders / "clip
     assert path.is_file(), f"missing: {path}"
 print(f"Hi3D is ready ({checkpoint.stat().st_size / 2**30:.1f} GB of INT8 weights)")
 EOF
+"$ROOT/scripts/setup-done.sh" "$0" "$@"

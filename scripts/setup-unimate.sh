@@ -40,9 +40,9 @@ say() { printf '\n== %s\n' "$*"; }
 
 say "Python environment"
 [ -x "$PY" ] || uv venv --python 3.12 "$STAGE/.venv"
-uv pip install --python "$PY" "torch==$TORCH_VERSION" --index-url "$TORCH_INDEX"
+uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/animate.txt" "torch==$TORCH_VERSION" --index-url "$TORCH_INDEX"
 # The same limit on transformers as scripts/setup-animate.sh, so all three can share the environment.
-uv pip install --python "$PY" "torch==$TORCH_VERSION" --extra-index-url "$TORCH_INDEX" "transformers>=4.50.3,<5" \
+uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/animate.txt" "torch==$TORCH_VERSION" --extra-index-url "$TORCH_INDEX" "transformers>=4.50.3,<5" \
   einops numpy scipy pillow safetensors huggingface_hub
 
 say "UniMate's code"
@@ -86,3 +86,4 @@ for which in unimate_motion.MODELS:
     net, _, joints = unimate_motion.load("cpu", which)
     print(f"UniMate's {which} model is ready ({sum(p.numel() for p in net.parameters()) / 1e6:.0f} million parameters, up to {joints} joints)")
 EOF
+"$ROOT/scripts/setup-done.sh" "$0" "$@"

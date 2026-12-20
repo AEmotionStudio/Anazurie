@@ -37,9 +37,9 @@ say() { printf '\n== %s\n' "$*"; }
 
 say "Python environment"
 [ -x "$PY" ] || uv venv --python 3.12 "$STAGE/.venv"
-uv pip install --python "$PY" "torch==$TORCH_VERSION" --index-url "$TORCH_INDEX"
+uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/animate.txt" "torch==$TORCH_VERSION" --index-url "$TORCH_INDEX"
 # The same limit on transformers as scripts/setup-animate.sh, so the two can share the environment.
-uv pip install --python "$PY" "torch==$TORCH_VERSION" --extra-index-url "$TORCH_INDEX" "transformers>=4.50.3,<5" \
+uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/animate.txt" "torch==$TORCH_VERSION" --extra-index-url "$TORCH_INDEX" "transformers>=4.50.3,<5" \
   "hydra-core>=1.3,<1.4" "omegaconf>=2.3" einops numpy scipy pillow pydantic safetensors filelock packaging tqdm huggingface_hub
 
 say "Kimodo's code"
@@ -82,3 +82,4 @@ import kimodo_motion
 model = kimodo_motion.load("cpu")
 print(f"Kimodo is ready ({sum(p.numel() for p in model.denoiser.parameters()) / 1e6:.0f} million parameters, {model.fps} frames a second)")
 EOF
+"$ROOT/scripts/setup-done.sh" "$0" "$@"

@@ -34,6 +34,7 @@ import numpy as np
 STAGE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(STAGE_DIR.parent))
 sys.path.insert(0, str(STAGE_DIR))
+import licences  # noqa: E402
 from character import UNREAL_NAMES, Character, resized_glb  # noqa: E402
 from fbxlib import write_fbx  # noqa: E402
 from stagelib import Stage  # noqa: E402
@@ -61,6 +62,13 @@ def metrics_of(stage: Stage, name: str) -> dict:
 def existing(stage: Stage, relative: str | None) -> Path | None:
     path = stage.job_path(relative) if relative else None
     return path if path is not None and path.is_file() else None
+
+
+def about(stage: Stage) -> dict:
+    """What a GLB says about itself in its `asset` block."""
+    models = licences.models_of(stage.job_dir)
+    return {"commercialUse": licences.verdict(models),
+            "models": [{"title": m["title"], "licence": m["licence"], "url": m["url"]} for m in models]}
 
 
 def lines(fmt: str, values: np.ndarray) -> bytes:
@@ -203,7 +211,7 @@ def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, hei
 
     if engine == "godot":
         renamed = {name: f"{name}-loop" for name in loops}
-        resized_glb(model, work, factor, shift, clip_names=renamed)
+        resized_glb(model, work, factor, shift, clip_names=renamed, about=about(stage))
         files["character.glb"] = work.read_bytes()
         work.unlink()
         info["loop_names"] = sorted(renamed.values())
@@ -399,7 +407,7 @@ def main() -> None:
     unknown = sorted(set(wanted) - set(FORMATS))
     if unknown:
         raise SystemExit(f"export: unknown format {', '.join(unknown)}; choose from {', '.join(FORMATS)}")
-    for old in FILES.values():
+    for old in (*FILES.values(), licences.FILE):
         (stage.out_dir / old).unlink(missing_ok=True)
     if not wanted:
         stage.log("no extra formats asked for")
@@ -429,7 +437,7 @@ def main() -> None:
     if "glb" in wanted:
         target = start("glb", "Writing GLB")
         character = Character(model)
-        resized_glb(model, target, *sizing(character, height))
+        resized_glb(model, target, *sizing(character, height), about=about(stage))
         metrics["glb"] = {"faces": int(len(character.faces)), "bones": len(character.bones), "clips": [c["name"] for c in character.clips]}
         done += 1
     for engine in ENGINES:
@@ -455,6 +463,16 @@ def main() -> None:
         done += 1
     if set(wanted) - set(SHAPES):
         metrics["height_m"] = height
+    models = licences.models_of(stage.job_dir)
+    note = licences.text(models)
+    metrics["commercial_use"] = licences.verdict(models)
+    for rel in outputs.values():
+        path = stage.job_path(rel)
+        if path.suffix == ".zip":
+            with zipfile.ZipFile(path, "a") as archive:
+                archive.writestr(zipfile.ZipInfo(licences.FILE), note, zipfile.ZIP_DEFLATED)
+    outputs["licences"] = stage.relative(stage.out_dir / licences.FILE)
+    stage.job_path(outputs["licences"]).write_text(note)
     for key, rel in outputs.items():
         metrics.setdefault("bytes", {})[key] = stage.job_path(rel).stat().st_size
     stage.finish(outputs, metrics)

@@ -2,6 +2,18 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-20: easier to set up, and licences with every result
+
+- **No CUDA toolkit needed.** The two extensions that had to be compiled now come ready-made.
+- **A setup that broke off is noticed** and offered again. So is one that changed with an update: run `scripts/studio.sh models` and keep your choice. If you set Anazurie up before today, it will ask for this once.
+- **Fixed versions.** The Python packages are installed in the versions Anazurie was tested with.
+- **Licences with every result.** The job card, the terminal and every export say which models made a character and whether they are for non-commercial use only.
+- **A second way to make the low-poly mesh**, "reduce", in the Low-poly mesh settings. It keeps faces, glasses and thin parts much closer to the original.
+- **Snakes are drawn stretched out** when the job makes a skeleton, and a body that touches itself gives a warning.
+- **Snakes can be exported as GLB** and for Godot again. It stopped with an error about a moved top node.
+- **`studio rerun --set`** keeps the stage's other settings. It used to set them back to their defaults.
+- **Pictures of results** in the README.
+
 ## 2026-12-20: sharper faces, whole whiskers, upright creatures
 
 - **No more blurry patches.** On some game models part of the face got almost no texture. The layout now keeps full sharpness there.

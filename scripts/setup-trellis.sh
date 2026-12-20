@@ -27,7 +27,7 @@ say() { printf '\n== %s\n' "$*"; }
 
 say "Live progress for the geometry stage"
 # The geometry stage follows ComfyUI's progress over a websocket.
-"$GEOMETRY_PY" -c "import aiohttp" 2>/dev/null || uv pip install --python "$GEOMETRY_PY" aiohttp
+"$GEOMETRY_PY" -c "import aiohttp" 2>/dev/null || uv pip install --python "$GEOMETRY_PY" --constraint "$ROOT/scripts/versions/geometry.txt" aiohttp
 
 say "Weights"
 FILES="diffusion_models/trellis_2_int8_convrot.safetensors vae/trellis_2_shape_vae_bf16.safetensors clip_vision/dino_v3_vit_l.safetensors"
@@ -53,3 +53,4 @@ for name in files:
     size += path.stat().st_size
 print(f"TRELLIS.2 is ready ({size / 2**30:.1f} GB of weights)")
 EOF
+"$ROOT/scripts/setup-done.sh" "$0" "$@"

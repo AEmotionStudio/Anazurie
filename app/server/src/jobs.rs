@@ -18,7 +18,7 @@ use tokio::sync::{Notify, broadcast};
 
 use crate::console::runs_in;
 use crate::manifest::{self, Manifest};
-use crate::models::{self, Model, Shelf};
+use crate::models::{self, Model, Shelf, UsedModel};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -60,11 +60,14 @@ pub struct StageState {
     /// What the user should know about the result: a doubt, or why a stage that was switched on did nothing.
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// The models that made the result, with what their licences allow.
+    #[serde(default)]
+    pub models: Vec<UsedModel>,
 }
 
 impl StageState {
     fn new(status: Status) -> Self {
-        StageState { status, fraction: None, message: None, started: None, seconds: None, error: None, outputs: BTreeMap::new(), skipped: false, warnings: Vec::new() }
+        StageState { status, fraction: None, message: None, started: None, seconds: None, error: None, outputs: BTreeMap::new(), skipped: false, warnings: Vec::new(), models: Vec::new() }
     }
 }
 
@@ -332,6 +335,14 @@ impl Hub {
                     } else if state.status == Status::Queued {
                         state.status = Status::Cancelled;
                     }
+                }
+            }
+            // Jobs from before 2026-12-20 did not note their models.
+            for m in &manifests {
+                let Some(state) = job.stages.get_mut(&m.name).filter(|s| s.status == Status::Done && !s.skipped && s.models.is_empty()) else { continue };
+                let read = |name: &str| std::fs::read(entry.path().join(&m.name).join(name)).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+                if let (Some(params), Some(result)) = (read("params.json"), read("result.json")) {
+                    state.models = models::used(&models, m, &params, &result);
                 }
             }
             jobs.insert(job.id.clone(), job);
@@ -1118,9 +1129,11 @@ impl Hub {
                     .unwrap_or_default();
                 let skipped = result.pointer("/metrics/skipped").and_then(Value::as_bool) == Some(true);
                 let warnings = warnings_of(&result);
+                let models = if skipped { Vec::new() } else { models::used(&self.models, m, &params, &result) };
                 self.update(id, |j| if let Some(s) = j.stages.get_mut(&stage) {
                     s.skipped = skipped;
                     s.warnings = warnings;
+                    s.models = models;
                     s.status = finished;
                     s.fraction = Some(1.0);
                     s.message = None;

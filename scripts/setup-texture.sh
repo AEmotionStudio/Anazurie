@@ -33,8 +33,8 @@ grep -q '_background_rim_keep(view, ~torch.isfinite(depth\[i\]), ~torch.isfinite
 
 say "Python environment"
 [ -x "$PY" ] || uv venv --python 3.12 "$STAGE/.venv"
-uv pip install --python "$PY" "torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" --index-url "$TORCH_INDEX"
-uv pip install --python "$PY" -r "$COMFY/requirements.txt" \
+uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/texture.txt" "torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" --index-url "$TORCH_INDEX"
+uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/texture.txt" -r "$COMFY/requirements.txt" \
   "torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" --extra-index-url "$TORCH_INDEX"
 
 say "Model search paths"
@@ -58,3 +58,4 @@ ln -sfn ../texture/.venv "$ROOT/stages/enhance/.venv"
 say "Check"
 "$PY" -c "import torch; print('torch', torch.__version__, 'cuda', torch.version.cuda)"
 echo "texture stage environment is ready"
+"$ROOT/scripts/setup-done.sh" "$0" "$@"

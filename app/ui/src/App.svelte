@@ -101,11 +101,18 @@
     for (const c of choices) {
       const [stage, output] = c.key.split(".");
       const state = selected?.stages[stage];
-      const file = state?.status === "done" || state?.status === "review" ? state.outputs[output] : undefined;
-      if (!file) continue;
+      let file = state?.status === "done" || state?.status === "review" ? state.outputs[output] : undefined;
+      let label = c.label;
+      if (!file) {
+        // Not made again yet: show what was there before the rerun.
+        const before = selected?.previous?.stages[stage]?.outputs[output];
+        if (!before?.startsWith(`${stage}/`)) continue;
+        file = `previous/${before}`;
+        label = `${c.label} (before)`;
+      }
       const lower = file.toLowerCase();
-      if (lower.endsWith(".glb")) found.push({ ...c, file, image: false });
-      else if (/\.(png|jpe?g|webp)$/.test(lower)) found.push({ ...c, file, image: true });
+      if (lower.endsWith(".glb")) found.push({ ...c, label, file, image: false });
+      else if (/\.(png|jpe?g|webp)$/.test(lower)) found.push({ ...c, label, file, image: true });
     }
     const photo = selected?.params.geometry?.image ?? selected?.params.texture?.image;
     if (typeof photo === "string" && !photo.startsWith("concept/")) found.push({ key: "input.photo", label: "Photo", file: photo, image: true });
@@ -144,7 +151,7 @@
   }
 
   const canExport = $derived(
-    !!selected && selected.status === "done" && !!(selected.stages.bake?.outputs.mesh ?? selected.stages.texture?.outputs.mesh) && stages.some((m) => m.name === "export"),
+    !!selected && !["queued", "running", "review"].includes(selected.status) && !!(selected.stages.bake?.outputs.mesh ?? selected.stages.texture?.outputs.mesh) && stages.some((m) => m.name === "export"),
   );
 
   async function refreshDisk() {
@@ -162,8 +169,10 @@
       .join(",");
     if (!formats) return;
     problem = "";
+    // The other export settings of the job, such as the print size, stay as they are.
+    const kept = selected.params.export ?? {};
     try {
-      upsert(await rerunJob(selected.id, "export", { export: { formats, model: exportModel, height_m: Math.min(100, Math.max(0.01, Number(exportHeight) || 1.7)) } }));
+      upsert(await rerunJob(selected.id, "export", { export: { ...kept, formats, model: exportModel, height_m: Math.min(100, Math.max(0.01, Number(exportHeight) || 1.7)) } }));
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
     }
@@ -513,7 +522,7 @@
       <p class="tip">The low-poly game mesh, not textured yet. Switch to Wireframe to see how its triangles are laid out.</p>
     {/if}
     {#if shown?.key === "parts.mesh"}
-      <p class="tip">The finished model in separate pieces, numbered from the largest. Point at a name to see that piece alone. The names are the model's guesses and often wrong. Not the split you wanted? Run Parts again with a new seed. Another number of parts needs a new job.</p>
+      <p class="tip">The finished model in separate pieces, numbered from the largest. Point at a name to see that piece alone. The names are the model's guesses and often wrong. Not the split you wanted? Run Parts again with a new seed, or ask for another number under Change settings.</p>
     {/if}
     {#if shown?.key === "parts.game_mesh"}
       <p class="tip">The game model cut along the same borders. It has few triangles, so its edges are coarser, and very small parts can be missing. This model has no skeleton.</p>
@@ -575,7 +584,7 @@
       <p class="disk">
         <span>{formatBytes(disk.total)} used{disk.free != null ? ` · ${formatBytes(disk.free)} free` : ""}</span>
         {#if confirmSlim}
-          <span class="ask">Delete the full-detail and rough meshes of every finished job? The finished models stay.</span>
+          <span class="ask">Delete the full-detail and rough meshes, and the earlier versions, of every finished job? The finished models stay.</span>
           <button type="button" class="danger" onclick={freeSpace}>Free space</button>
           <button type="button" onclick={() => (confirmSlim = false)}>Keep</button>
         {:else}
@@ -596,7 +605,6 @@
         choiceLabel={shapeChoice?.label}
         selected={job.id === selectedId}
         onselect={() => { selectedId = job.id; pick = null; }}
-        onerror={(m) => (problem = m)}
         onchange={refreshDisk}
       />
     {/each}

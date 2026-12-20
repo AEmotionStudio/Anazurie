@@ -55,6 +55,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/jobs/{id}/cancel", post(cancel_job))
         .route("/api/jobs/{id}/run", post(rerun_job))
         .route("/api/jobs/{id}/continue", post(continue_job))
+        .route("/api/jobs/{id}/previous", post(swap_job))
         .route("/api/jobs/{id}/files/{*path}", get(job_file))
         .fallback(get(static_file))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
@@ -238,11 +239,16 @@ async fn rerun_job(State(app): Shared, Path(id): Path<String>, Json(body): Json<
     if app.hub.get(&id).is_none() {
         return Err(not_found());
     }
-    for (stage, settings) in body.params.iter().flatten() {
-        let settings = settings.as_object().ok_or_else(|| bad(format!("{stage}: settings must be an object")))?;
-        app.hub.set_params(&id, stage, settings).map_err(bad)?;
+    app.hub.rerun(&id, &body.from, &body.params.unwrap_or_default()).map_err(|e| (StatusCode::CONFLICT, e))?;
+    app.hub.get(&id).map(Json).ok_or_else(not_found)
+}
+
+/// Exchange the job's results with the version from before its last rerun.
+async fn swap_job(State(app): Shared, Path(id): Path<String>) -> Result<Json<Job>, ApiError> {
+    if app.hub.get(&id).is_none() {
+        return Err(not_found());
     }
-    app.hub.enqueue(&id, Some(&body.from), false).map_err(|e| (StatusCode::CONFLICT, e))?;
+    app.hub.swap_previous(&id).map_err(|e| (StatusCode::CONFLICT, e))?;
     app.hub.get(&id).map(Json).ok_or_else(not_found)
 }
 

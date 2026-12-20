@@ -275,6 +275,7 @@ async fn serve(hub: Arc<Hub>, port: u16) -> Result<(), String> {
         .map_err(|e| format!("could not listen on 127.0.0.1:{port}: {e}"))?;
     let url = format!("http://127.0.0.1:{port}/?token={token}");
     console::banner(&hub, port, &url).await;
+    hub.requeue_waiting();
     hub.spawn_worker();
     let watcher = tokio::spawn(console::watch(hub.clone(), url));
     let stop = {
@@ -434,12 +435,8 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
             if hub.get(&job).is_none() {
                 return Err(format!("no job {job:?} (only jobs created by Anazurie can be run again)"));
             }
-            if let Value::Object(by_stage) = parse_sets(&set)? {
-                for (stage, settings) in &by_stage {
-                    hub.set_params(&job, stage, settings.as_object().ok_or("bad --set")?)?;
-                }
-            }
-            follow(&hub, &job, || hub.enqueue(&job, Some(&from), false)).await
+            let changes = parse_sets(&set)?.as_object().cloned().unwrap_or_default();
+            follow(&hub, &job, || hub.rerun(&job, &from, &changes)).await
         }
         Cmd::Continue { job, set } => {
             let current = hub.get(&job).ok_or_else(|| format!("no job {job:?}"))?;

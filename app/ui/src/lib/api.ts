@@ -48,6 +48,8 @@ export interface Job {
   review?: boolean;
   params: Record<string, Record<string, unknown>>;
   stages: Record<string, StageState>;
+  /** What the job had made before its last rerun; those files lie under `previous/`. */
+  previous?: { from: string; status: Status; stages: Record<string, StageState> };
 }
 
 export type Params = Record<string, Record<string, unknown>>;
@@ -80,6 +82,8 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 /** Go on after a check; `params` carries a choice made while checking (which rough shape to use). */
 export const continueJob = (id: string, params?: Params) => call<Job>(`/api/jobs/${id}/continue`, json("POST", { params }));
+/** Exchange the job's results with the version from before its last rerun. */
+export const swapPrevious = (id: string) => call<Job>(`/api/jobs/${id}/previous`, { method: "POST" });
 export const renameJob = (id: string, name: string) => call<Job>(`/api/jobs/${id}`, json("PATCH", { name }));
 /** Delete a finished job's bulky intermediate files. */
 export const slimJob = (id: string) => call<{ freed: number }>(`/api/jobs/${id}/slim`, { method: "POST" });

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { cancelJob, continueJob, deleteJob, fileUrl, formatBytes, formatSeconds, renameJob, rerunJob, slimJob, type Job, type Manifest, type Params } from "./api";
+  import Settings from "./Settings.svelte";
+  import { cancelJob, continueJob, deleteJob, fileUrl, formatBytes, formatSeconds, renameJob, rerunJob, slimJob, swapPrevious, type Job, type Manifest, type Params } from "./api";
 
   let {
     job,
@@ -10,7 +11,6 @@
     choice,
     choiceLabel,
     onselect,
-    onerror,
     onchange,
   }: {
     job: Job;
@@ -23,7 +23,6 @@
     choice?: Params;
     choiceLabel?: string;
     onselect: () => void;
-    onerror: (message: string) => void;
     /** Called after something that changes disk use. */
     onchange?: () => void;
   } = $props();
@@ -53,7 +52,7 @@
   let newName = $state("");
   // Bulky files a stage can rebuild: present while the full-detail or rough meshes are still on disk.
   const canSlim = $derived(
-    !active && job.status !== "review" && ["mesh", "coarse_mesh"].some((key) => job.stages.geometry?.outputs[key]?.startsWith("geometry/")),
+    !active && job.status !== "review" && (!!job.previous || ["mesh", "coarse_mesh"].some((key) => job.stages.geometry?.outputs[key]?.startsWith("geometry/"))),
   );
 
   async function rename() {
@@ -62,11 +61,14 @@
     if (name && name !== job.name) await attempt(() => renameJob(job.id, name));
   }
 
+  // Why the last click was refused, shown on the card itself.
+  let refused = $state("");
   async function attempt(action: () => Promise<unknown>) {
+    refused = "";
     try {
       await action();
     } catch (error) {
-      onerror(error instanceof Error ? error.message : String(error));
+      refused = error instanceof Error ? error.message : String(error);
     }
   }
 
@@ -82,6 +84,35 @@
       }
     }
     return attempt(() => rerunJob(job.id, from, params));
+  }
+
+  // Changing the settings of a finished job. Only what differs is sent, and the job runs again from the first stage
+  // that changed. Files stay out of it: the server keeps those.
+  let editing = $state(false);
+  let edited = $state<Params>({});
+  const editable = $derived(
+    stages
+      .filter((m) => m.name !== "export" && (m.name !== "concept" || job.params.concept?.enabled === true))
+      .map((m) => (m.name === "concept" ? { ...m, settings: m.settings.filter((s) => s.key !== "enabled") } : m)),
+  );
+  function chosen(m: Manifest, values: Params): Record<string, unknown> {
+    const own = values[m.name] ?? {};
+    return Object.fromEntries(
+      m.settings.filter((s) => s.type !== "path" && own[s.key] !== undefined && own[s.key] !== s.default).map((s) => [s.key, own[s.key]]),
+    );
+  }
+  const changes = $derived(editable.filter((m) => JSON.stringify(chosen(m, edited)) !== JSON.stringify(chosen(m, job.params))));
+
+  function edit() {
+    edited = Object.fromEntries(editable.map((m) => [m.name, chosen(m, job.params)]));
+    editing = true;
+  }
+  async function runChanged() {
+    const params = Object.fromEntries(changes.map((m) => [m.name, chosen(m, edited)]));
+    await attempt(async () => {
+      await rerunJob(job.id, changes[0].name, params);
+      editing = false;
+    });
   }
 
   const hasSeed = (name: string) => stages.find((m) => m.name === name)?.settings.some((s) => s.key === "seed") ?? false;
@@ -146,6 +177,31 @@
     </div>
   {/if}
 
+  {#if refused && !editing}<p class="error" role="alert">{refused}</p>{/if}
+  {#if !active && job.status !== "review" && job.status !== "pending"}
+    {#if editing}
+      <div class="edit">
+        <Settings stages={editable} bind:values={edited} ownShape={typeof job.params.geometry?.coarse_mesh === "string"} prefix={`${job.id}-`} />
+        {#if refused}<p class="error" role="alert">{refused}</p>{/if}
+        <div class="actions">
+          <button type="button" onclick={() => (editing = false)}>Close</button>
+          <button type="button" class="primary" disabled={!changes.length} onclick={runChanged}>
+            {changes.length ? `Run again from ${changes[0].title}` : "Nothing changed yet"}
+          </button>
+        </div>
+      </div>
+    {:else}
+      <div class="again">
+        <button type="button" class="link" title="Also adds steps that were off, such as the low-poly mesh, the skeleton, animation or parts" onclick={edit}>Change settings or add steps</button>
+      </div>
+    {/if}
+    {#if job.previous}
+      <div class="again">
+        <button type="button" class="link" title="Exchanges the results with the version from before the last rerun. Click again to come back." onclick={() => attempt(() => swapPrevious(job.id))}>Switch to the other version</button>
+      </div>
+    {/if}
+  {/if}
+
   {#if renaming}
     <form class="rename" onsubmit={(e) => { e.preventDefault(); rename(); }}>
       <!-- svelte-ignore a11y_autofocus -->
@@ -163,7 +219,7 @@
       <button
         type="button"
         class="link"
-        title="Deletes this job's full-detail and rough meshes. The finished model stays. Run Geometry again to rebuild them."
+        title="Deletes this job's full-detail and rough meshes, and its earlier version if there is one. The finished model stays. Run Geometry again to rebuild them."
         onclick={() => attempt(async () => { await slimJob(job.id); onchange?.(); })}>Free space</button
       >
     {/if}
@@ -301,6 +357,9 @@
     display: flex;
     gap: 0.75rem;
     font-size: 0.78rem;
+  }
+  .edit {
+    margin-top: 0.6rem;
   }
   .rename {
     display: flex;

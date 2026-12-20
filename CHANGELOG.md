@@ -2,6 +2,14 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-20: reruns no longer lose finished work
+
+- **The earlier version is kept.** Running a job again used to delete the later results at once, and cancelling did not bring them back. Now they are set aside, stay visible as "(before)", come back when you cancel before anything new was made, and can be switched with the new version at any time. One earlier version is kept per job; **Free space** deletes it.
+- **Change settings or add steps** on a finished job: add a skeleton, animation or Parts later, or change any setting. The job runs again from the first stage that changed.
+- **Export after a failed step.** When the skeleton or animation fails, the finished model can still be exported. Export no longer picks up a character left over from before a rerun.
+- **The queue survives a restart.** Jobs that were waiting are queued again instead of being marked as failed.
+- A refused action now says why on the job card itself.
+
 ## 2026-12-19: better characters, and results that say when they are poor
 
 - **Doubts are shown.** A stage's warnings now appear on the job card and in the terminal, and the job says "Done, please check" instead of "Done".

@@ -82,6 +82,53 @@ pub struct Job {
     pub params: Map<String, Value>,
     #[serde(default)]
     pub stages: BTreeMap<String, StageState>,
+    /// Set while the job waits in the queue, so that a restart can put it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<Waiting>,
+    /// What the job had made before its stages were last run again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous: Option<Previous>,
+}
+
+/// A job's place in the queue, and how to undo the request.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Waiting {
+    /// First stage to run; none means all of them.
+    from: Option<String>,
+    resume: bool,
+    /// Milliseconds since 1970: the order of the queue.
+    at: u64,
+    was: Status,
+    /// The settings from before the request, if it changed them.
+    params: Option<Map<String, Value>>,
+}
+
+/// The version of a job from before a rerun. The folders of its stages, from `from` on, lie in `<job>/previous`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Previous {
+    pub from: String,
+    pub status: Status,
+    pub params: Map<String, Value>,
+    pub stages: BTreeMap<String, StageState>,
+}
+
+/// Folder inside a job that holds the version from before the last rerun.
+const PREVIOUS: &str = "previous";
+/// Extras made from the finished model. They do not count when two versions are compared for how far they got.
+const EXTRAS: [&str; 2] = ["parts", EXPORT];
+/// Takes seconds and changes no model, so running it again keeps no earlier version.
+const EXPORT: &str = "export";
+
+/// One turn of a job in the queue.
+#[derive(Debug, Clone)]
+struct Turn {
+    id: String,
+    steps: Vec<Step>,
+    /// First stage that is run again: an index into the manifests.
+    start: usize,
+    /// A stage that was waiting for review and stays as it is.
+    kept: Option<String>,
+    resume: bool,
 }
 
 /// One stage run. `force` overrides a setting for this run only; `pause`
@@ -100,7 +147,7 @@ struct Cancel {
 
 struct Inner {
     jobs: BTreeMap<String, Job>,
-    queue: VecDeque<(String, Vec<Step>)>,
+    queue: VecDeque<Turn>,
     running: Option<(String, Arc<Cancel>)>,
 }
 
@@ -118,6 +165,10 @@ pub struct Hub {
 
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 fn random_hex(bytes: usize) -> std::io::Result<String> {
@@ -271,13 +322,16 @@ impl Hub {
                 continue;
             }
             // Nothing survives a restart of the server: whatever was running is gone.
-            if job.status.is_active() {
+            // A job that was only waiting keeps its place (see `requeue_waiting`).
+            if job.status == Status::Running || (job.status == Status::Queued && job.waiting.is_none()) {
                 job.status = Status::Failed;
-            }
-            for state in job.stages.values_mut() {
-                if state.status.is_active() {
-                    state.status = Status::Failed;
-                    state.error = Some("Interrupted: the server was stopped while this was running.".into());
+                for state in job.stages.values_mut() {
+                    if state.status == Status::Running {
+                        state.status = Status::Failed;
+                        state.error = Some("Interrupted: the server was stopped while this was running.".into());
+                    } else if state.status == Status::Queued {
+                        state.status = Status::Cancelled;
+                    }
                 }
             }
             jobs.insert(job.id.clone(), job);
@@ -329,19 +383,18 @@ impl Hub {
 
     /// Change a job, save it to `job.json` and tell every listener.
     fn update(&self, id: &str, change: impl FnOnce(&mut Job)) {
-        let snapshot = {
-            let mut inner = self.lock();
-            let Some(job) = inner.jobs.get_mut(id) else { return };
-            change(job);
-            job.clone()
-        };
-        let Ok(text) = serde_json::to_string_pretty(&snapshot) else { return };
+        // Saved while the lock is held, so an older state can never be written over a newer one.
+        let mut inner = self.lock();
+        let Some(job) = inner.jobs.get_mut(id) else { return };
+        change(job);
+        let snapshot = &*job;
+        let Ok(text) = serde_json::to_string_pretty(snapshot) else { return };
         let dir = self.root.join("jobs").join(id);
         let tmp = dir.join("job.json.tmp");
         if std::fs::write(&tmp, &text).is_ok() {
             let _ = std::fs::rename(&tmp, dir.join("job.json"));
         }
-        if let Ok(line) = serde_json::to_string(&snapshot) {
+        if let Ok(line) = serde_json::to_string(snapshot) {
             let _ = self.events.send(line);
         }
     }
@@ -423,6 +476,8 @@ impl Hub {
             review,
             params,
             stages: self.manifests.iter().map(|m| (m.name.clone(), StageState::new(Status::Pending))).collect(),
+            waiting: None,
+            previous: None,
         };
         self.lock().jobs.insert(id.to_string(), job.clone());
         self.update(id, |_| {});
@@ -456,10 +511,51 @@ impl Hub {
     /// Queue a job: all stages, or the stages from `from` onward. With `resume`,
     /// the job goes on from the pause it is waiting at instead of pausing there again.
     pub fn enqueue(&self, id: &str, from: Option<&str>, resume: bool) -> Result<(), String> {
-        self.enqueue_at(id, from, resume, false)
+        self.enqueue_at(id, from, resume, false, None)
     }
 
-    fn enqueue_at(&self, id: &str, from: Option<&str>, resume: bool, front: bool) -> Result<(), String> {
+    /// Run a job again from a stage on, with new settings for the stages in `changes`.
+    pub fn rerun(&self, id: &str, from: &str, changes: &Map<String, Value>) -> Result<(), String> {
+        let before = self.get(id).ok_or("no such job")?.params;
+        let queued = changes
+            .iter()
+            .try_for_each(|(stage, settings)| {
+                self.set_params(id, stage, settings.as_object().ok_or_else(|| format!("{stage}: settings must be an object"))?)
+            })
+            .and_then(|()| self.enqueue_at(id, Some(from), false, false, Some(before.clone())));
+        if queued.is_err() && self.get(id).is_some_and(|j| !j.status.is_active()) {
+            self.update(id, |j| j.params = before);
+        }
+        queued
+    }
+
+    /// Put the jobs that were waiting when the server stopped back in the queue, in their old order.
+    pub fn requeue_waiting(&self) {
+        let mut waiting: Vec<(String, Waiting)> =
+            self.lock().jobs.values().filter(|j| j.status == Status::Queued).filter_map(|j| Some((j.id.clone(), j.waiting.clone()?))).collect();
+        waiting.sort_by_key(|(_, w)| w.at);
+        for (id, w) in waiting {
+            if let Some(job) = self.lock().jobs.get_mut(&id) {
+                job.status = w.was;
+            }
+            if let Err(why) = self.enqueue_at(&id, w.from.as_deref(), w.resume, false, w.params) {
+                self.update(&id, |j| {
+                    j.status = Status::Failed;
+                    j.waiting = None;
+                    if let Some(s) = j.stages.values_mut().find(|s| s.status == Status::Queued) {
+                        s.status = Status::Failed;
+                        s.error = Some(why);
+                    }
+                    for s in j.stages.values_mut().filter(|s| s.status == Status::Queued) {
+                        s.status = Status::Cancelled;
+                    }
+                });
+            }
+        }
+    }
+
+    fn enqueue_at(&self, id: &str, from: Option<&str>, resume: bool, front: bool, before: Option<Map<String, Value>>) -> Result<(), String> {
+        let asked_to_resume = resume;
         let mut start = match from {
             None => 0,
             Some(name) => self.manifests.iter().position(|m| m.name == name).ok_or_else(|| format!("unknown stage {name:?}"))?,
@@ -480,9 +576,11 @@ impl Hub {
             start += 1;
             resume = false;
         }
-        let steps = {
-            let mut inner = self.lock();
-            let job = inner.jobs.get(id).ok_or("no such job")?;
+        {
+            // Checked and queued under one lock, so two requests at once cannot queue a job twice.
+            let mut guard = self.lock();
+            let inner = &mut *guard;
+            let job = inner.jobs.get_mut(id).ok_or("no such job")?;
             if job.status.is_active() {
                 return Err("the job is already queued or running".into());
             }
@@ -498,23 +596,23 @@ impl Hub {
                     _ => steps.push(step(None, false)),
                 }
             }
+            job.waiting = Some(Waiting { from: from.map(String::from), resume: asked_to_resume, at: now_ms(), was: job.status, params: before });
+            job.status = Status::Queued;
+            // Results there already stay as they are until the job's turn comes.
+            for step in &steps {
+                let state = job.stages.entry(step.stage.clone()).or_insert_with(|| StageState::new(Status::Pending));
+                if matches!(state.status, Status::Pending | Status::Cancelled) {
+                    *state = StageState::new(Status::Queued);
+                }
+            }
+            let turn = Turn { id: id.to_string(), steps, start, kept, resume: asked_to_resume };
             if front {
-                inner.queue.push_front((id.to_string(), steps.clone()));
+                inner.queue.push_front(turn);
             } else {
-                inner.queue.push_back((id.to_string(), steps.clone()));
+                inner.queue.push_back(turn);
             }
-            steps
-        };
-        self.update(id, |j| {
-            j.status = Status::Queued;
-            if let Some(s) = kept.as_ref().and_then(|name| j.stages.get_mut(name)) {
-                s.status = Status::Done;
-            }
-            for m in &self.manifests[start..] {
-                let queued = steps.iter().any(|s| s.stage == m.name);
-                j.stages.insert(m.name.clone(), StageState::new(if queued { Status::Queued } else { Status::Pending }));
-            }
-        });
+        }
+        self.update(id, |_| {});
         self.wake.notify_one();
         Ok(())
     }
@@ -531,7 +629,7 @@ impl Hub {
             .iter()
             .find(|m| job.stages.get(&m.name).is_some_and(|s| s.status == Status::Review))
             .ok_or("the job is not waiting for review")?;
-        self.enqueue_at(id, Some(&stage.name), true, front)
+        self.enqueue_at(id, Some(&stage.name), true, front, None)
     }
 
     /// Give a job a new name.
@@ -575,8 +673,16 @@ impl Hub {
                 gone.push((m.name.clone(), key.clone()));
             }
         }
-        if !gone.is_empty() {
+        if job.previous.is_some() {
+            let old = dir.join(PREVIOUS);
+            let bytes = folder_size(&old);
+            if std::fs::remove_dir_all(&old).is_ok() {
+                freed += bytes;
+            }
+        }
+        if !gone.is_empty() || job.previous.is_some() {
             self.update(id, |j| {
+                j.previous = None;
                 for (stage, key) in &gone {
                     if let Some(s) = j.stages.get_mut(stage) {
                         s.outputs.remove(key);
@@ -589,20 +695,9 @@ impl Hub {
 
     /// Bytes used by each job folder, and bytes free on the disk they are on.
     pub fn disk(&self) -> (BTreeMap<String, u64>, Option<u64>) {
-        fn size(path: &Path) -> u64 {
-            let Ok(entries) = std::fs::read_dir(path) else { return 0 };
-            entries
-                .flatten()
-                .map(|e| match e.metadata() {
-                    Ok(m) if m.is_dir() => size(&e.path()),
-                    Ok(m) if m.is_file() => m.len(),
-                    _ => 0,
-                })
-                .sum()
-        }
         let jobs_dir = self.root.join("jobs");
         let ids: Vec<String> = self.lock().jobs.keys().cloned().collect();
-        let used = ids.into_iter().map(|id| { let bytes = size(&jobs_dir.join(&id)); (id, bytes) }).collect();
+        let used = ids.into_iter().map(|id| { let bytes = folder_size(&jobs_dir.join(&id)); (id, bytes) }).collect();
         (used, crate::sysinfo::free_space(&jobs_dir))
     }
 
@@ -613,23 +708,129 @@ impl Hub {
                 return Err("no such job".into());
             }
             let before = inner.queue.len();
-            inner.queue.retain(|(job, _)| job != id);
+            inner.queue.retain(|turn| turn.id != id);
             if let Some((running, cancel)) = &inner.running
                 && running == id {
                     cancel.flag.store(true, Ordering::SeqCst);
                     cancel.notify.notify_one();
                     return Ok(());
                 }
-            inner.queue.len() != before
+            inner.queue.len() != before || inner.jobs.get(id).is_some_and(|j| j.status == Status::Queued)
         };
         if !was_queued {
             return Err("the job is not queued or running".into());
         }
         self.update(id, |j| {
             j.status = Status::Cancelled;
+            // Nothing was touched yet: a job that had results is as it was before it was asked to run again.
+            if let Some(w) = j.waiting.take() {
+                if w.was != Status::Pending {
+                    j.status = w.was;
+                }
+                if let Some(params) = w.params {
+                    j.params = params;
+                }
+            }
             for s in j.stages.values_mut().filter(|s| s.status == Status::Queued) {
                 s.status = Status::Cancelled;
             }
+        });
+        Ok(())
+    }
+
+    /// Clear the way for a rerun. The results from the first stage on move to the job's `previous` folder, unless the
+    /// version kept there got further than this one. Returns whether they were kept.
+    fn set_aside(&self, turn: &Turn) -> Result<bool, String> {
+        let job = self.get(&turn.id).ok_or("no such job")?;
+        let dir = self.root.join("jobs").join(&turn.id);
+        let names: Vec<&String> = self.manifests[turn.start..].iter().map(|m| &m.name).collect();
+        let made = names.iter().any(|n| job.stages.get(*n).is_some_and(|s| !s.outputs.is_empty()));
+        let only_export = names.first().is_none_or(|n| *n == EXPORT);
+        let further = job.previous.as_ref().is_some_and(|old| {
+            let unchanged = job.stages.iter().filter(|(n, _)| !old.stages.contains_key(*n));
+            progress_of(unchanged.chain(old.stages.iter())) > progress_of(job.stages.iter())
+        });
+        if turn.resume || only_export || !made || further {
+            // A stage trusts any result.json it finds, so none from an earlier run may stay.
+            for name in names {
+                let _ = std::fs::remove_file(dir.join(name).join("result.json"));
+            }
+            return Ok(false);
+        }
+        let old = dir.join(PREVIOUS);
+        let failed = |e: std::io::Error| format!("could not set the earlier results aside: {e}");
+        match std::fs::remove_dir_all(&old) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(failed(e)),
+            _ => std::fs::create_dir_all(&old).map_err(failed)?,
+        }
+        let mut moved: Vec<&String> = Vec::new();
+        for name in names {
+            match std::fs::rename(dir.join(name), old.join(name)) {
+                Ok(()) => moved.push(name),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    for name in moved {
+                        let _ = std::fs::rename(old.join(name), dir.join(name));
+                    }
+                    self.update(&turn.id, |j| j.previous = None);
+                    return Err(failed(e));
+                }
+            }
+        }
+        let names: Vec<String> = self.manifests[turn.start..].iter().map(|m| m.name.clone()).collect();
+        self.update(&turn.id, |j| {
+            let (status, params) = match &j.waiting {
+                Some(w) => (w.was, w.params.clone().unwrap_or_else(|| j.params.clone())),
+                None => (Status::Done, j.params.clone()),
+            };
+            let stages = names.iter().filter_map(|n| Some((n.clone(), j.stages.get(n)?.clone()))).collect();
+            j.previous = Some(Previous { from: names[0].clone(), status, params, stages });
+        });
+        Ok(true)
+    }
+
+    /// Exchange the job's results with the version from before its last rerun. Doing it twice changes nothing.
+    pub fn swap_previous(&self, id: &str) -> Result<(), String> {
+        if self.get(id).ok_or("no such job")?.status.is_active() {
+            return Err("the job is running; cancel it first".into());
+        }
+        self.exchange(id)
+    }
+
+    fn exchange(&self, id: &str) -> Result<(), String> {
+        let job = self.get(id).ok_or("no such job")?;
+        let previous = job.previous.ok_or("this job has no earlier version")?;
+        let start = self.manifests.iter().position(|m| m.name == previous.from).ok_or("the stage it began with no longer exists")?;
+        let names: Vec<&String> = self.manifests[start..].iter().map(|m| &m.name).collect();
+        let dir = self.root.join("jobs").join(id);
+        let (old, between) = (dir.join(PREVIOUS), dir.join("previous.tmp"));
+        let _ = std::fs::remove_dir_all(&between);
+        let go = || -> std::io::Result<()> {
+            let shift = |from: &Path, to: &Path| {
+                std::fs::create_dir_all(to)?;
+                names.iter().try_for_each(|n| match std::fs::rename(from.join(n), to.join(n)) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                    _ => Ok(()),
+                })
+            };
+            shift(&dir, &between)?;
+            shift(&old, &dir)?;
+            shift(&between, &old)?;
+            std::fs::remove_dir(&between)
+        };
+        go().map_err(|e| format!("could not bring the earlier results back: {e}"))?;
+        self.update(id, |j| {
+            let Some(old) = j.previous.take() else { return };
+            let mut now = BTreeMap::new();
+            for name in &names {
+                let back = old.stages.get(*name).cloned().unwrap_or_else(|| StageState::new(Status::Pending));
+                if let Some(state) = j.stages.insert((*name).clone(), back) {
+                    now.insert((*name).clone(), state);
+                }
+            }
+            let params = std::mem::replace(&mut j.params, old.params);
+            let status = std::mem::replace(&mut j.status, old.status);
+            j.previous = Some(Previous { from: old.from, status, params, stages: now });
         });
         Ok(())
     }
@@ -658,15 +859,15 @@ impl Hub {
                 let next = {
                     let mut inner = hub.lock();
                     let next = inner.queue.pop_front();
-                    if let Some((id, _)) = &next {
+                    if let Some(Turn { id, .. }) = &next {
                         let cancel = Arc::new(Cancel { flag: AtomicBool::new(false), notify: Notify::new() });
                         inner.running = Some((id.clone(), cancel));
                     }
                     next
                 };
                 match next {
-                    Some((id, steps)) => {
-                        hub.run_job(&id, &steps).await;
+                    Some(turn) => {
+                        hub.run_job(&turn).await;
                         hub.lock().running = None;
                     }
                     None => hub.wake.notified().await,
@@ -695,10 +896,35 @@ impl Hub {
         inner.running.is_none() && inner.queue.is_empty()
     }
 
-    async fn run_job(&self, id: &str, steps: &[Step]) {
+    async fn run_job(&self, turn: &Turn) {
         let Some(cancel) = self.lock().running.as_ref().map(|(_, c)| c.clone()) else { return };
-        self.update(id, |j| j.status = Status::Running);
+        let (id, steps) = (turn.id.as_str(), &turn.steps);
+        let aside = match self.set_aside(turn) {
+            Ok(aside) => aside,
+            Err(why) => {
+                self.update(id, |j| {
+                    j.status = Status::Failed;
+                    j.waiting = None;
+                    if let Some(s) = j.stages.get_mut(&self.manifests[turn.start].name) {
+                        s.error = Some(why);
+                    }
+                });
+                return;
+            }
+        };
+        self.update(id, |j| {
+            j.status = Status::Running;
+            j.waiting = None;
+            if let Some(s) = turn.kept.as_ref().and_then(|name| j.stages.get_mut(name)) {
+                s.status = Status::Done;
+            }
+            for m in &self.manifests[turn.start..] {
+                let queued = steps.iter().any(|s| s.stage == m.name);
+                j.stages.insert(m.name.clone(), StageState::new(if queued { Status::Queued } else { Status::Pending }));
+            }
+        });
         let mut outcome = Status::Done;
+        let mut made_something = false;
         for step in steps {
             if outcome == Status::Done && cancel.flag.load(Ordering::SeqCst) {
                 outcome = Status::Cancelled;
@@ -714,6 +940,20 @@ impl Hub {
                 Some(m) => self.run_stage(id, m, &cancel, step).await,
                 None => Status::Failed,
             };
+            made_something |= outcome == Status::Done && self.get(id).is_some_and(|j| j.stages.get(&step.stage).is_some_and(|s| !s.outputs.is_empty()));
+        }
+        // Cancelled before anything new was made: put everything back as it was.
+        if outcome == Status::Cancelled && aside && !made_something && self.exchange(id).is_ok() {
+            let _ = std::fs::remove_dir_all(self.root.join("jobs").join(id).join(PREVIOUS));
+            self.update(id, |j| j.previous = None);
+            return;
+        }
+        // An export that worked does not make up for an earlier stage that failed.
+        if outcome == Status::Done
+            && let Some(job) = self.get(id)
+            && self.manifests[..turn.start].iter().any(|m| job.stages.get(&m.name).is_some_and(|s| s.status == Status::Failed))
+        {
+            outcome = Status::Failed;
         }
         if outcome == Status::Done && steps.last().is_some_and(|s| s.pause) {
             outcome = Status::Review;
@@ -936,6 +1176,23 @@ async fn stop_unit(unit: &str, signal: &str) {
         .await;
 }
 
+fn folder_size(path: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(path) else { return 0 };
+    entries
+        .flatten()
+        .map(|e| match e.metadata() {
+            Ok(m) if m.is_dir() => folder_size(&e.path()),
+            Ok(m) if m.is_file() => m.len(),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// How many stages made something, leaving out the extras.
+fn progress_of<'a>(stages: impl Iterator<Item = (&'a String, &'a StageState)>) -> usize {
+    stages.filter(|(name, s)| !s.outputs.is_empty() && !EXTRAS.contains(&name.as_str())).count()
+}
+
 /// The sentences in a stage's result.json that are meant for the user: `warnings` (a list), `warning`, and
 /// the `reason` a stage that was switched on gives for doing nothing.
 fn warnings_of(result: &Value) -> Vec<String> {
@@ -947,6 +1204,160 @@ fn warnings_of(result: &Value) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A hub in a folder of its own with three stages that run in an instant: `one` and `two`, which copies what
+    /// `one` made, and `export`. A file called `slow-<stage>` or `broken-<stage>` makes that stage wait or fail.
+    fn hub(name: &str) -> Arc<Hub> {
+        let root = std::env::temp_dir().join(format!("anazurie-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for (order, stage) in ["one", "two", "export"].iter().enumerate() {
+            let dir = root.join("stages").join(stage);
+            std::fs::create_dir_all(&dir).unwrap();
+            let manifest = format!("name = {stage:?}\norder = {order}\ncommand = [\"run.sh\"]\n[[settings]]\nkey = \"seed\"\ntype = \"int\"\ndefault = 1\n");
+            std::fs::write(dir.join("stage.toml"), manifest).unwrap();
+            let script = format!(
+                "#!/bin/sh\ncd \"$2\"\n[ -e ../../broken-{stage} ] && exit 1\nwhile [ -e ../../slow-{stage} ]; do sleep 0.02; done\n\
+                 tr -d ' \\n' < {stage}/params.json > {stage}/made.txt\n[ {stage} = two ] && cat one/made.txt >> two/made.txt\n\
+                 [ {stage} = export ] && [ -e two/result.json ] && cat two/made.txt >> export/made.txt\n\
+                 echo '{{\"outputs\":{{\"mesh\":\"{stage}/made.txt\"}},\"metrics\":{{}}}}' > {stage}/result.json\n"
+            );
+            let run = dir.join("run.sh");
+            std::fs::write(&run, script).unwrap();
+            std::fs::set_permissions(&run, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        }
+        std::fs::write(root.join("stages/models.toml"), "model = []").unwrap();
+        Hub::open(root).unwrap()
+    }
+
+    fn job(hub: &Hub) -> String {
+        let (id, _) = hub.new_job_dir().unwrap();
+        hub.register(&id, "test", Map::new(), &[], None, false);
+        id
+    }
+
+    async fn until(hub: &Hub, id: &str, what: impl Fn(&Job) -> bool) -> Job {
+        for _ in 0..500 {
+            let job = hub.get(id).unwrap();
+            if what(&job) && (job.status.is_active() || hub.is_idle()) {
+                return job;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("waited too long: {:?}", hub.get(id));
+    }
+
+    fn made(hub: &Hub, id: &str, stage: &str) -> String {
+        std::fs::read_to_string(hub.root.join("jobs").join(id).join(stage).join("made.txt")).unwrap_or_default()
+    }
+
+    fn seed(stage: &str, seed: u64) -> Map<String, Value> {
+        serde_json::json!({ stage: { "seed": seed } }).as_object().unwrap().clone()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_rerun_keeps_the_version_before_it() {
+        let hub = hub("keeps");
+        hub.spawn_worker();
+        let id = job(&hub);
+        hub.enqueue(&id, None, false).unwrap();
+        until(&hub, &id, |j| j.status == Status::Done).await;
+        assert!(hub.get(&id).unwrap().previous.is_none());
+
+        hub.rerun(&id, "one", &seed("one", 7)).unwrap();
+        let job = until(&hub, &id, |j| j.status == Status::Done).await;
+        assert_eq!(made(&hub, &id, "two"), "{}{\"seed\":7}");
+        assert_eq!(made(&hub, &id, "previous/two"), "{}{}");
+        assert!(job.previous.is_some());
+
+        // Back and forth, files and settings together.
+        hub.swap_previous(&id).unwrap();
+        assert_eq!(made(&hub, &id, "two"), "{}{}");
+        assert!(hub.get(&id).unwrap().params.get("one").is_none());
+        hub.swap_previous(&id).unwrap();
+        assert_eq!(made(&hub, &id, "two"), "{}{\"seed\":7}");
+
+        // An export changes no model and leaves the kept version alone.
+        hub.enqueue(&id, Some("export"), false).unwrap();
+        until(&hub, &id, |j| j.status == Status::Done).await;
+        assert_eq!(made(&hub, &id, "previous/two"), "{}{}");
+        assert!(hub.slim(&id).unwrap() > 0);
+        assert!(hub.get(&id).unwrap().previous.is_none() && !hub.root.join("jobs").join(&id).join(PREVIOUS).exists());
+        std::fs::remove_dir_all(&hub.root).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cancelling_brings_results_back() {
+        let hub = hub("cancel");
+        hub.spawn_worker();
+        let id = job(&hub);
+        hub.enqueue(&id, None, false).unwrap();
+        until(&hub, &id, |j| j.status == Status::Done).await;
+
+        // While it runs, before anything new was made.
+        std::fs::write(hub.root.join("slow-one"), "").unwrap();
+        hub.rerun(&id, "one", &seed("one", 7)).unwrap();
+        until(&hub, &id, |j| j.stages["one"].status == Status::Running).await;
+        // A second request is refused and changes no settings; another job waits and is cancelled in the queue.
+        assert!(hub.rerun(&id, "one", &seed("one", 8)).is_err());
+        assert_eq!(hub.get(&id).unwrap().params["one"]["seed"], 7);
+        hub.cancel(&id).unwrap();
+        let back = until(&hub, &id, |j| j.status == Status::Done).await;
+        assert!(back.previous.is_none() && back.params.get("one").is_none());
+        assert_eq!(made(&hub, &id, "export"), "{}{}{}");
+        assert!(back.stages.values().all(|s| s.status == Status::Done && !s.outputs.is_empty()));
+
+        // After a new first stage: the new one stays, the old version is kept, and no export can use it by mistake.
+        std::fs::remove_file(hub.root.join("slow-one")).unwrap();
+        std::fs::write(hub.root.join("slow-two"), "").unwrap();
+        hub.rerun(&id, "one", &seed("one", 9)).unwrap();
+        until(&hub, &id, |j| j.stages["two"].status == Status::Running).await;
+        hub.cancel(&id).unwrap();
+        until(&hub, &id, |j| j.status == Status::Cancelled).await;
+        assert_eq!(made(&hub, &id, "one"), "{\"seed\":9}");
+        hub.enqueue(&id, Some("export"), false).unwrap();
+        until(&hub, &id, |j| j.stages["export"].status == Status::Done).await;
+        assert_eq!(made(&hub, &id, "export"), "{}");
+        assert_eq!(made(&hub, &id, "previous/two"), "{}{}");
+        // Trying again from there does not replace the complete version with the half one.
+        std::fs::remove_file(hub.root.join("slow-two")).unwrap();
+        hub.enqueue(&id, Some("two"), false).unwrap();
+        until(&hub, &id, |j| j.status == Status::Done).await;
+        assert_eq!(made(&hub, &id, "previous/two"), "{}{}");
+        std::fs::remove_dir_all(&hub.root).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn waiting_jobs_survive_a_restart() {
+        let first = hub("restart");
+        let (a, b) = (job(&first), job(&first));
+        first.enqueue(&a, None, false).unwrap();
+        first.enqueue(&b, None, false).unwrap();
+        assert!(first.enqueue(&a, None, false).is_err());
+        let root = first.root.clone();
+        drop(first);
+        let hub = Hub::open(root).unwrap();
+        hub.requeue_waiting();
+        assert_eq!(hub.queue_len(), 2);
+        hub.cancel(&b).unwrap();
+        assert_eq!(hub.get(&b).unwrap().status, Status::Cancelled);
+        hub.spawn_worker();
+        until(&hub, &a, |j| j.status == Status::Done).await;
+        std::fs::remove_dir_all(&hub.root).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_stage_is_not_hidden_by_a_later_export() {
+        let hub = hub("failed");
+        hub.spawn_worker();
+        let id = job(&hub);
+        std::fs::write(hub.root.join("broken-two"), "").unwrap();
+        hub.enqueue(&id, None, false).unwrap();
+        until(&hub, &id, |j| j.status == Status::Failed).await;
+        hub.enqueue(&id, Some("export"), false).unwrap();
+        let job = until(&hub, &id, |j| j.stages["export"].status == Status::Done).await;
+        assert_eq!(job.status, Status::Failed);
+        std::fs::remove_dir_all(&hub.root).unwrap();
+    }
 
     #[test]
     fn warnings_reach_the_job() {

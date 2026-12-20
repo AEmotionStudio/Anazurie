@@ -3,7 +3,8 @@
 
   // `values` holds only what the user changed; everything else uses the stage's default.
   // `ownShape`: the user supplied a rough mesh, so no rough-shape model runs.
-  let { stages, values = $bindable(), ownShape = false }: { stages: Manifest[]; values: Params; ownShape?: boolean } = $props();
+  // `prefix` keeps the ids apart when the page shows this form more than once.
+  let { stages, values = $bindable(), ownShape = false, prefix = "" }: { stages: Manifest[]; values: Params; ownShape?: boolean; prefix?: string } = $props();
 
   const shown = (m: Manifest) => m.settings.filter((s) => s.type !== "path");
 
@@ -92,7 +93,7 @@
       {#if m.description}<p class="about">{m.description}</p>{/if}
       <div class="grid">
         {#each shown(m) as s (s.key)}
-          {@const id = `${m.name}-${s.key}`}
+          {@const id = `${prefix}${m.name}-${s.key}`}
           <label for={id}>{s.label ?? s.key}</label>
           {#if s.type === "bool"}
             <input {id} type="checkbox" checked={current(m.name, s) === true} onchange={(e) => set(m.name, s, e.currentTarget.checked)} />

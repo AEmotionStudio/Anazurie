@@ -86,7 +86,7 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 
 **Results**
 
-- **Split into parts** (Parts settings) takes the finished model apart with PartLLM: a head, arms and a base, for example, each a separate object in one GLB, with its texture and closed where it was cut. Ask for a **Number of parts** (10 by default), or 0 to let the model decide, which can give anything from 2 to 20. It takes one to two minutes and about 7.5 GB of graphics memory. **Parts** above the viewer gives each part its own colour; point at its name to see it alone. Parts are numbered from the largest, and the name beside the number is a guess that is often wrong. If the job has a game model, that is split along the same borders as **Game parts**, where very small parts can disappear. A rigged or animated model is not split. Switch Parts on before you start the job: the page cannot add it to a job that was made without it.
+- **Split into parts** (Parts settings) takes the finished model apart with PartLLM: a head, arms and a base, for example, each a separate object in one GLB, with its texture and closed where it was cut. Ask for a **Number of parts** (10 by default), or 0 to let the model decide, which can give anything from 2 to 20. It takes one to two minutes and about 7.5 GB of graphics memory. **Parts** above the viewer gives each part its own colour; point at its name to see it alone. Parts are numbered from the largest, and the name beside the number is a guess that is often wrong. If the job has a game model, that is split along the same borders as **Game parts**, where very small parts can disappear. A rigged or animated model is not split. To add it to a job that was made without it, use **Change settings or add steps** on the job.
 - **Other formats** (under the viewer, on a finished job) writes the model for use elsewhere. **Model** picks which one: the most finished the job has (animated, else rigged, else the game model, else the detailed model), the game model, or the detailed model. **Height** is how tall it is in FBX, GLB and the engine packages, where it stands on the floor.
   - **OBJ**: OBJ, MTL and separate texture files in a zip, at the pipeline's own size.
   - **FBX**: binary FBX with the colour and normal pictures embedded and, when the model has them, its skeleton, skin weights and animation clips. Anazurie writes it itself; Blender is not needed. FBX has no place for metallic and roughness, so use GLB or an engine package when those matter.
@@ -95,9 +95,11 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
   - **STL**, **3MF**: the shape only, for 3D printing, from the full-detail mesh, 100 mm on the longest side, standing upright.
   - **STL parts** (only when the job was split): a zip with one STL for each part, all in one size, for printing in pieces.
 - **Soft / Side / Front light**, **Picture** and **Turntable** sit above the viewer. Picture downloads the current view as a PNG with a transparent background; Turntable records one full turn as a WebM video.
-- **Free space** (top of the job list, or per job) deletes the full-detail and rough meshes of finished jobs, which are most of a job's size. The finished model stays. Re-baking or exporting print files in full detail afterwards needs Geometry run again.
+- **Free space** (top of the job list, or per job) deletes the full-detail and rough meshes of finished jobs, which are most of a job's size, and the version from before the last rerun. The current model stays. Re-baking or exporting print files in full detail afterwards needs Geometry run again.
 - **Rename** on a job card changes its name.
-- **Run again from here** and **…with a new seed** on each stage row redo that stage and the ones after it, keeping earlier results.
+- **Run again from here** and **…with a new seed** on each stage row redo that stage and the ones after it. The stages before it are kept as they are.
+- **Change settings or add steps** on a finished job opens its settings. Change what you like, or switch on a step such as the skeleton or Parts; the job runs again from the first stage you changed.
+- **The version from before a rerun is kept.** While the rerun is busy you can still look at it, marked "(before)". If you cancel before anything new was made, it comes back by itself. Afterwards **Switch to the other version** changes between the two. Only one earlier version is kept, so the next rerun replaces it.
 
 ## Command line
 
@@ -213,10 +215,10 @@ The concept, enhance, turnaround, texture and rig stages, Hi3D, TRELLIS.2 and Pi
 ## When something goes wrong
 
 - **"another program is using the graphics card"** — a stage checks for enough free graphics memory before it starts, about 9.5 GB for the larger ones. Close the other program (a second ComfyUI, a game, a local LLM) and use **Run again from here**. If another program takes the card while a stage is running, that stage fails with an out-of-memory message; the fix is the same.
-- **Dents or dark specks on thin parts of a low-poly model** (a sword blade, for example) — 20,000 triangles is too few for that part. Raise **Triangles** under Mesh preparation and use **Run again from here**.
+- **Dents or dark specks on thin parts of a low-poly model** (a sword blade, for example) — 20,000 triangles is too few for that part. Raise **Triangles** under Mesh preparation with **Change settings or add steps**.
 - **Loose fragments or a wrong shape** — run Geometry again with a new seed, or turn on the rough-shape check and retry until the shape is right.
-- **Ragged edges or a seam that came from the cut-out** — look at the cut-out picture. If its edges are rough, choose the other **Cut-out model** and run again from Cut-out.
-- **A pale fringe on hair, ears or fur** — choose BEN3 as the cut-out model and run again from Cut-out.
+- **Ragged edges or a seam that came from the cut-out** — look at the cut-out picture. If its edges are rough, choose the other **Cut-out model** with **Change settings or add steps**.
+- **A pale fringe on hair, ears or fur** — choose BEN3 as the **Cut-out model** with **Change settings or add steps**.
 - **Dark or streaky texture** — run Texture again with a new seed. It takes about 80 seconds and keeps the mesh.
 - **A stage was stopped for using too much memory** — the limit is 20 GB of RAM plus 4 GB of swap per stage. Raise it with `STUDIO_MEM_MAX=24G scripts/studio.sh` if the machine has room.
 - **"Anazurie is already running here"** — only one copy runs jobs at a time. Use the page that is already open, or stop the other one (Ctrl-C in its terminal) first.

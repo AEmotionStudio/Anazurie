@@ -1,0 +1,439 @@
+{
+ "characters": {
+  "knight": {
+   "revision": "d1d80fb",
+   "date": "2026-12-20",
+   "figures": {
+    "finished": 1,
+    "person_right": 1,
+    "rig_usable": 1,
+    "rig_penalty": 0.1877,
+    "hands_inside": 0.006,
+    "below_floor": 0.0018,
+    "torn_edges": 0.0047,
+    "loop_gap": 0.0,
+    "foot_slide": 0.0077,
+    "low_distance": 0.00299,
+    "open_edges": 0,
+    "colour_difference": 0.025,
+    "outline_difference": 0.0319,
+    "warnings": 0,
+    "seconds": 883
+   },
+   "failed": [],
+   "said": [],
+   "models": {
+    "concept": "qwen-image",
+    "animate": "hy-motion"
+   }
+  },
+  "dancer": {
+   "revision": "d1d80fb",
+   "date": "2026-12-20",
+   "figures": {
+    "finished": 1,
+    "person_right": 1,
+    "rig_usable": 1,
+    "rig_penalty": 0.3303,
+    "hands_inside": 0.0,
+    "below_floor": 0.0002,
+    "torn_edges": 0.0214,
+    "loop_gap": 0.0,
+    "foot_slide": 0.0143,
+    "low_distance": 0.00158,
+    "open_edges": 0,
+    "colour_difference": 0.0109,
+    "outline_difference": 0.0208,
+    "warnings": 0,
+    "seconds": 752
+   },
+   "failed": [],
+   "said": [],
+   "models": {
+    "concept": "qwen-image",
+    "animate": "hy-motion"
+   }
+  },
+  "wizard": {
+   "revision": "d1d80fb",
+   "date": "2026-12-20",
+   "figures": {
+    "finished": 1,
+    "person_right": 1,
+    "rig_usable": 1,
+    "rig_penalty": 0.3368,
+    "hands_inside": 0.004,
+    "below_floor": 0.002,
+    "torn_edges": 0.0124,
+    "loop_gap": 0.0,
+    "foot_slide": 0.0094,
+    "low_distance": 0.00303,
+    "open_edges": 0,
+    "colour_difference": 0.0172,
+    "outline_difference": 0.0217,
+    "warnings": 0,
+    "seconds": 747
+   },
+   "failed": [],
+   "said": [],
+   "models": {
+    "concept": "qwen-image",
+    "animate": "hy-motion"
+   }
+  },
+  "businessman": {
+   "revision": "d1d80fb",
+   "date": "2026-12-20",
+   "figures": {
+    "finished": 1,
+    "person_right": 1,
+    "rig_usable": 1,
+    "rig_penalty": 0.2161,
+    "hands_inside": 0.0,
+    "below_floor": 0.0008,
+    "torn_edges": 0.0056,
+    "loop_gap": 0.0,
+    "foot_slide": 0.0082,
+    "low_distance": 0.00263,
+    "open_edges": 0,
+    "colour_difference": 0.0091,
+    "outline_difference": 0.0394,
+    "warnings": 0,
+    "seconds": 759
+   },
+   "failed": [],
+   "said": [],
+   "models": {
+    "concept": "qwen-image",
+    "animate": "hy-motion"
+   }
+  },
+  "child": {
+   "revision": "d1d80fb",
+   "date": "2026-12-20",
+   "figures": {
+    "finished": 1,
+    "person_right": 1,
+    "rig_usable": 1,
+    "rig_penalty": 0.2727,
+    "hands_inside": 0.0,
+    "below_floor": 0.0022,
+    "torn_edges": 0.0037,
+    "loop_gap": 0.0,
+    "foot_slide": 0.0079,
+    "low_distance": 0.00164,
+    "open_edges": 0,
+    "colour_difference": 0.0142,
+    "outline_difference": 0.026,
+    "warnings": 0,
+    "seconds": 707
+   },
+   "failed": [],
+   "said": [],
+   "models": {
+    "concept": "qwen-image",
+    "animate": "hy-motion"
+   }
+  },
+  "beaver": {
+   "revision": "acbb324 with changes",
+   "date": "2026-12-20",
+   "figures": {
+    "finished": 1,
+    "person_right": 1,
+    "rig_usable": 1,
+    "rig_penalty": 0.3371,
+    "hands_inside": 0.032,
+    "below_floor": 0.0019,
+    "torn_edges": 0.0118,
+    "loop_gap": 0.0,
+    "foot_slide": 0.0012,
+    "low_distance": 0.00197,
+    "open_edges": 0,
+    "colour_difference": 0.0168,
+    "outline_difference": 0.0106,
+    "warnings": 0,
+    "seconds": 868
+   },
+   "failed": [],
+   "said": [],
+   "models": {
+    "concept": "qwen-image",
+    "animate": "hy-motion"
+   }
+  },
+  "troll": {
+   "revision": "d1d80fb",
+   "date": "2026-12-20",
+   "figures": {
+    "finished": 1,
+    "person_right": 1,
+    "rig_usable": 1,
+    "rig_penalty": 0.2614,
+    "hands_inside": 0.001,
+    "below_floor": 0.0014,
+    "torn_edges": 0.014,
+    "loop_gap": 0.0,
+    "foot_slide": 0.0016,
+    "low_distance": 0.00167,
+    "open_edges": 0,
+    "colour_difference": 0.0099,
+    "outline_difference": 0.0166,
+    "warnings": 0,
+    "seconds": 830
+   },
+   "failed": [],
+   "said": [],
+   "models": {
+    "concept": "qwen-image",
+    "animate": "hy-motion"
+   }
+  },
+  "robot": {
+   "revision": "d1d80fb",
+   "date": "2026-12-20",
+   "figures": {
+    "finished": 1,
+    "person_right": 1,
+    "rig_usable": 1,
+    "rig_penalty": 0.4425,
+    "hands_inside": 0.0,
+    "below_floor": 0.0,
+    "torn_edges": 0.0239,
+    "loop_gap": 0.0,
+    "foot_slide": 0.0008,
+    "low_distance": 0.00242,
+    "open_edges": 0,
+    "colour_difference": 0.0291,
+    "outline_difference": 0.0301,
+    "warnings": 0,
+    "seconds": 728
+   },
+   "failed": [],
+   "said": [],
+   "models": {
+    "concept": "qwen-image",
+    "animate": "hy-motion"
+   }
+  },
+  "skeleton": {
+   "revision": "d1d80fb",
+   "date": "2026-12-20",
+   "figures": {
+    "finished": 1,
+    "person_right": 1,
+    "rig_usable": 1,
+    "rig_penalty": 0.3048,
+    "hands_inside": 0.013,
+    "below_floor": 0.0078,
+    "torn_edges": 0.0038,
+    "loop_gap": 0.0,
+    "foot_slide": 0.0079,
+    "low_distance": 0.00212,
+    "open_edges": 0,
+    "colour_difference": 0.0251,
+    "outline_difference": 0.0611,
+    "warnings": 0,
+    "seconds": 719
+   },
+   "failed": [],
+   "said": [],
+   "models": {
+    "concept": "qwen-image",
+    "animate": "hy-motion"
+   }
+  },
+  "crossed": {
+   "revision": "acbb324 with changes",
+   "date": "2026-12-20",
+   "figures": {
+    "finished": 1,
+    "person_right": 1,
+    "rig_usable": 1,
+    "rig_penalty": 0.2347,
+    "hands_inside": 0.005,
+    "below_floor": 0.0015,
+    "torn_edges": 0.0075,
+    "loop_gap": 0.0,
+    "foot_slide": 0.0068,
+    "low_distance": 0.00095,
+    "open_edges": 0,
+    "colour_difference": 0.0054,
+    "outline_difference": 0.0171,
+    "warnings": 0,
+    "seconds": 670
+   },
+   "failed": [],
+   "said": [],
+   "models": {
+    "concept": "qwen-image",
+    "pose": "qwen-image",
+    "animate": "hy-motion"
+   }
+  },
+  "sitting": {
+   "revision": "d1d80fb",
+   "date": "2026-12-20",
+   "figures": {
+    "finished": 1,
+    "person_right": 1,
+    "rig_usable": 1,
+    "rig_penalty": 0.3254,
+    "hands_inside": 0.01,
+    "below_floor": 0.0041,
+    "torn_edges": 0.0024,
+    "loop_gap": 0.0,
+    "foot_slide": 0.0,
+    "low_distance": 0.00278,
+    "open_edges": 0,
+    "colour_difference": 0.0134,
+    "outline_difference": 0.0214,
+    "warnings": 0,
+    "seconds": 792
+   },
+   "failed": [],
+   "said": [],
+   "models": {
+    "concept": "qwen-image",
+    "pose": "qwen-image",
+    "animate": "hy-motion"
+   }
+  },
+  "swordsman": {
+   "revision": "d1d80fb",
+   "date": "2026-12-20",
+   "figures": {
+    "finished": 1,
+    "person_right": 1,
+    "rig_usable": 1,
+    "rig_penalty": 0.2438,
+    "hands_inside": 0.0,
+    "below_floor": 0.0019,
+    "torn_edges": 0.0036,
+    "loop_gap": 0.0,
+    "foot_slide": 0.0034,
+    "low_distance": 0.00287,
+    "open_edges": 0,
+    "colour_difference": 0.0155,
+    "outline_difference": 0.0341,
+    "warnings": 0,
+    "seconds": 818
+   },
+   "failed": [],
+   "said": [],
+   "models": {
+    "concept": "qwen-image",
+    "pose": "qwen-image",
+    "animate": "hy-motion"
+   }
+  },
+  "dog": {
+   "revision": "acbb324 with changes",
+   "date": "2026-12-20",
+   "figures": {
+    "finished": 1,
+    "person_right": 1,
+    "rig_usable": 1,
+    "rig_penalty": 0.9212,
+    "hands_inside": null,
+    "below_floor": null,
+    "torn_edges": 0.0008,
+    "loop_gap": 0.0,
+    "foot_slide": null,
+    "low_distance": 0.0014,
+    "open_edges": 0,
+    "colour_difference": 0.0157,
+    "outline_difference": 0.0122,
+    "warnings": 0,
+    "seconds": 607
+   },
+   "failed": [],
+   "said": [],
+   "models": {
+    "concept": "qwen-image",
+    "animate": "unimate"
+   }
+  },
+  "horse": {
+   "revision": "fc62df8",
+   "date": "2026-12-20",
+   "figures": {
+    "finished": 1,
+    "person_right": 1,
+    "rig_usable": 1,
+    "rig_penalty": 0.7996,
+    "hands_inside": null,
+    "below_floor": null,
+    "torn_edges": 0.0085,
+    "loop_gap": 0.0,
+    "foot_slide": null,
+    "low_distance": 0.00128,
+    "open_edges": 0,
+    "colour_difference": 0.014,
+    "outline_difference": 0.0221,
+    "warnings": 0,
+    "seconds": 604
+   },
+   "failed": [],
+   "said": [],
+   "models": {
+    "concept": "qwen-image",
+    "animate": "unimate"
+   }
+  },
+  "dragon": {
+   "revision": "fc62df8",
+   "date": "2026-12-20",
+   "figures": {
+    "finished": 1,
+    "person_right": 0,
+    "rig_usable": 1,
+    "rig_penalty": 0.3749,
+    "hands_inside": 0.028,
+    "below_floor": 0.3055,
+    "torn_edges": 0.0249,
+    "loop_gap": 0.0,
+    "foot_slide": 0.0032,
+    "low_distance": 0.00119,
+    "open_edges": 0,
+    "colour_difference": 0.021,
+    "outline_difference": 0.0392,
+    "warnings": 0,
+    "seconds": 690
+   },
+   "failed": [],
+   "said": [],
+   "models": {
+    "concept": "qwen-image",
+    "animate": "hy-motion"
+   }
+  },
+  "snake": {
+   "revision": "fc62df8",
+   "date": "2026-12-20",
+   "figures": {
+    "finished": 1,
+    "person_right": 1,
+    "rig_usable": 1,
+    "rig_penalty": null,
+    "hands_inside": null,
+    "below_floor": null,
+    "torn_edges": 0.0124,
+    "loop_gap": 0.0,
+    "foot_slide": null,
+    "low_distance": 0.00361,
+    "open_edges": 0,
+    "colour_difference": 0.0121,
+    "outline_difference": 0.0168,
+    "warnings": 0,
+    "seconds": 570
+   },
+   "failed": [],
+   "said": [],
+   "models": {
+    "concept": "qwen-image",
+    "animate": "unimate"
+   }
+  }
+ }
+}

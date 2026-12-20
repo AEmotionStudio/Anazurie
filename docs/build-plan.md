@@ -1053,3 +1053,13 @@ The wish was ComfyUI-MeshSegmenter, which runs PartField. PartLLM (SIGGRAPH Asia
 **Not checked.** Neutral pose on photographs of real people or with a busy background. The new step in the browser. Clips were judged by figures and still frames. Kimodo after these changes.
 
 **Known faults.** The frog's sword arm still sinks in while it runs (14 %; the job warns). Thin parts such as glasses still chip. Fitting takes 20 to 45 seconds for three clips, where it took one.
+
+## Benchmark (2026-12-20)
+
+**Built.** `scripts/benchmark.py` and `benchmark/characters.toml`: 16 characters drawn from words with fixed seeds; three are drawn in an awkward pose so that Neutral pose has work to do. `benchmark/baseline.json` holds the first figures (Qwen-Image 2.1, Direct3D-V3 1.1, HY-Motion, UniMate).
+
+**First run.** All 16 finished without a warning, in 10 to 15 minutes each. Repeating rig and animation for two of them gave the same figures exactly, so a difference in those steps comes from a change. The steps before them were not repeated.
+
+**What it found.** 15 of 16 were rightly taken for a person or an animal. The dragon was drawn upright, taken for a person, and sinks 31 % of its height into the floor. The businessman's face and scalp, and parts of the dragon, get far too little texture. The snake keeps a lump of its coil. The robot's glass dome turns solid white. None of these gave a warning.
+
+**Not checked.** Clips were judged by still frames. The set holds no photographs.

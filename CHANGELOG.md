@@ -2,6 +2,10 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-20: glass
+
+- **Glass no longer turns solid white.** A dome, visor or bottle in the picture gets a blue-grey tint before painting. It stays a solid surface that cannot be seen through, and the job says so.
+
 ## 2026-12-20: the Unity package, checked in Unity
 
 - **Unity no longer has to guess which bone is which.** It got a foot, the hands, the head or fingers wrong on 5 of 13 characters. The package now tells it, and all 13 are right.

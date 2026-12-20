@@ -1139,3 +1139,11 @@ Unity 6000.6.9f1 with URP, run without its window by a script that did the steps
 **Checked.** No errors about the file. Size, feet on the floor, facing +Z, material with colour and normal map, Extract Materials, metallic and occlusion pictures, Humanoid valid, Enforce T-Pose (12 of 13; the figure with 72 bones has to be posed by hand), clips play and repeat without a jump, the swordsman's clips on the skeleton.
 
 **Not checked.** An animation from Mixamo or the Asset Store. The windows themselves: names of tabs and buttons come from Unity's documentation, those of the material also from URP's source. HDRP and the built-in pipeline. Older versions of Unity.
+
+## Glass (2026-12-20)
+
+The cut-out leaves glass half transparent over an area. Laid on white for the painting model, it became white, and the model painted it solid white. `stages/cutout/glass.py` looks for half-transparent pixels more than 0.5 % of the picture away from an outline, goes on from there to pale pixels that are not quite solid, and gives them a tint. On the 16 benchmark characters it found the robot's dome and nothing else; the other 15 pictures stay the same to the pixel. The robot was painted again (without the detail step): tinted dome from the front, the side and the back.
+
+**Not solved.** The glass cannot be seen through. The geometry has an empty shell there, with the things inside painted on it, so a transparent material would show an empty robot from the side. That needs the things inside as a model of their own, and a second material in every step after the texture.
+
+**Not checked.** Other kinds of glass: spectacles (too thin for the 0.5 %), visors, bottles, a picture whose background is already transparent. TRELLIS.2 as the painting model lays the cut-out on black and does not use the tint.

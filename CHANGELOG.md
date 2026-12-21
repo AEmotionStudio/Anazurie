@@ -6,6 +6,10 @@ What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No ve
 
 - **Place bones and Paint weights on a snake.** The Rig step now marks a limbless body's skeleton, so both buttons appear. A moved joint takes the skin of the two stretches beside it with it, measured again along the middle line, which bends with the joints; the rest of the body keeps its weights. No SkinTokens run is needed, so Apply takes seconds.
 
+## 2026-12-20: see-through glass
+
+- **Round glass can be seen through.** A dome, bubble or jar is left out of the cut-out, so that what is inside it is built as a shape of its own; Low-poly textures puts the glass back as a clear, tinted shell. It moves with the bone under it in every clip, and goes into the GLB, FBX and engine packages as a second material. The benchmark's robot now shows its eye mechanism inside a clear dome from every side. Flat glass, such as a visor, is still tinted and solid; **Glass: tint** in the Cut-out settings keeps that for all glass.
+
 ## 2026-12-20: bending while placing bones
 
 - **Try a clip** in Place bones: the model plays it with the joints where you put them, the skin near the moved joints shared out roughly by distance, so you see where an elbow or knee will bend before pressing Apply. Rest pose goes back to placing.

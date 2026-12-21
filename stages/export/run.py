@@ -161,12 +161,29 @@ def sizing(character: Character, height_m: float) -> tuple[float, np.ndarray]:
 def fbx_file(character: Character, target: Path, pictures: dict) -> dict:
     """Write the character, which must already be in centimetres. ``pictures``: FBX slot -> (file name, bytes or None)."""
     bones = None
+    positions, faces, normals, tangents, uv, weights = (character.positions, character.faces, character.normals, character.tangents,
+                                                         character.uv, character.weights)
+    glass = character.glass
+    if glass:
+        # The glass joins the mesh as its second material; its faces come after the model's.
+        count = len(glass["positions"])
+        positions = np.concatenate([positions, glass["positions"]])
+        faces = np.concatenate([faces, glass["faces"] + len(character.positions)])
+        normals = np.concatenate([normals, glass["normals"]]) if normals is not None else None
+        tangents = np.concatenate([tangents, np.tile([1.0, 0.0, 0.0, 1.0], (count, 1))]) if tangents is not None else None
+        uv = np.concatenate([uv, glass["uv"]]) if uv is not None else None
+        held = np.zeros((count, weights.shape[1]))
+        if glass["bone"] is not None and weights.shape[1]:
+            held[:, glass["bone"]] = 1.0
+        weights = np.concatenate([weights, held])
     if character.bones:
         bones = {"names": character.bones, "parents": character.parents, "local": character.local, "bind": character.bind,
-                 "weights": character.weights}
-    write_fbx(target, positions=character.positions, faces=character.faces, normals=character.normals, tangents=character.tangents,
-              uv=character.uv, name=character.name, colour=character.colour, pictures=pictures, bones=bones, clips=character.clips)
-    return {"faces": int(len(character.faces)), "bones": len(character.bones), "clips": [clip["name"] for clip in character.clips]}
+                 "weights": weights}
+    write_fbx(target, positions=positions, faces=faces, normals=normals, tangents=tangents, uv=uv, name=character.name,
+              colour=character.colour, pictures=pictures, bones=bones, clips=character.clips,
+              glass={"colour": glass["colour"], "first_face": len(character.faces)} if glass else None)
+    return {"faces": int(len(character.faces)), "bones": len(character.bones), "clips": [clip["name"] for clip in character.clips],
+            "glass": bool(glass)}
 
 
 def export_fbx(model: Path, target: Path, height_m: float) -> dict:
@@ -299,6 +316,10 @@ def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, hei
                              "tools can match them. The bones do not point the way the mannequin's do, so its animations need retargeting, not copying.")
             if loops:
                 steps.append(f"Turn on Loop where you use the clips that repeat: {', '.join(loops)}.")
+        if character.glass:
+            steps.append("The glass is a second material, called glass. FBX cannot say that it is see-through, so set that by hand: "
+                         + ("in Unity, its Surface Type to Transparent and its Base Map alpha to about 0.35." if engine == "unity" else
+                            "in Unreal, its Blend Mode to Translucent and its Opacity to about 0.35."))
         info.update(fbx_file(character, work, pictures))
         files["character.fbx"] = work.read_bytes()
         if engine == "unity":

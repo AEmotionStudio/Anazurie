@@ -37,3 +37,19 @@ def on_ground(rgba: np.ndarray) -> tuple[np.ndarray, float]:
     glass = find_glass(white, alpha)
     mixed = white * (1.0 - glass[:, :, None] * (1.0 - TINT / 255.0))
     return mixed.round().clip(0, 255).astype(np.uint8), float((glass > 0.5).sum() / max(1, (alpha > 0.1).sum()))
+
+
+def taken_out(rgba: np.ndarray) -> tuple[np.ndarray, np.ndarray, float]:
+    """The cut-out without its glass, so that the model is built of what is inside it; the glass by itself, its
+    colour as it was and its alpha how much each pixel is glass; and the glass's share of the object."""
+    alpha = rgba[:, :, 3].astype(np.float32) / 255.0
+    white = rgba[:, :, :3] * alpha[:, :, None] + 255.0 * (1.0 - alpha[:, :, None])
+    glass = find_glass(white, alpha)
+    # The things seen through it stay; the pale glass between them goes, a little beyond its edge.
+    sure = ndimage.binary_dilation(glass > 0.3, iterations=2) & (glass > 0.0) | (glass > 0.3)
+    left = rgba.copy()
+    left[sure, 3] = 0
+    alone = np.zeros_like(rgba)
+    alone[:, :, :3] = rgba[:, :, :3]
+    alone[:, :, 3] = (glass * 255).round().astype(np.uint8)
+    return left, alone, float(sure.sum() / max(1, (alpha > 0.1).sum()))

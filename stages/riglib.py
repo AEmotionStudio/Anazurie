@@ -79,7 +79,10 @@ class Rig:
             return world[i]
 
         skinned = [i for i, node in enumerate(nodes) if "skin" in node and "mesh" in node]
-        primitives = [p for i in skinned for p in self.doc["meshes"][nodes[i]["mesh"]]["primitives"]]
+        # A clear shell of glass (glasslib.py) rides on one bone beside the skin and is not part of it.
+        materials = self.doc.get("materials", [])
+        primitives = [p for i in skinned for p in self.doc["meshes"][nodes[i]["mesh"]]["primitives"]
+                      if "material" not in p or materials[p["material"]].get("name") != "glass"]
         if len(skinned) != 1 or len(primitives) != 1:
             raise SystemExit("rig: expected the rigged model to have one skinned mesh")
         self.prim = primitives[0]

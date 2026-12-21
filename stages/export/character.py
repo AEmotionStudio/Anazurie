@@ -66,9 +66,24 @@ class Character:
         self.bind = np.zeros((0, 4, 4))
         self.weights = np.zeros((len(self.positions), 0))
         self.clips: list[dict] = []
+        # A clear shell of glass (glasslib.py), the mesh's other primitive: its own places and faces, its colour
+        # with how much it holds back, and the one bone it rides on.
+        self.glass: dict | None = None
+        materials = doc.get("materials", [])
+        for other in doc["meshes"][nodes[holder]["mesh"]]["primitives"][1:]:
+            if "material" in other and materials[other["material"]].get("name") == "glass":
+                a = other["attributes"]
+                self.glass = {"positions": accessor(doc, blob, a["POSITION"]).astype(np.float64),
+                              "normals": accessor(doc, blob, a["NORMAL"]).astype(np.float64),
+                              "uv": accessor(doc, blob, a["TEXCOORD_0"]).astype(np.float64),
+                              "faces": accessor(doc, blob, other["indices"]).reshape(-1, 3).astype(np.int64),
+                              "colour": tuple(materials[other["material"]]["pbrMetallicRoughness"]["baseColorFactor"]),
+                              "bone": int(accessor(doc, blob, a["JOINTS_0"])[0, 0]) if "JOINTS_0" in a else None}
         if "skin" not in nodes[holder]:
             placed = world(holder)
             self.positions = self.positions @ placed[:3, :3].T + placed[:3, 3]
+            if self.glass:
+                self.glass["positions"] = self.glass["positions"] @ placed[:3, :3].T + placed[:3, 3]
             return
 
         skin = doc["skins"][nodes[holder]["skin"]]
@@ -120,6 +135,8 @@ class Character:
         """Every length times ``factor``, after moving the model by ``shift``."""
         shift = np.asarray(shift, np.float64)
         self.positions = (self.positions + shift) * factor
+        if self.glass:
+            self.glass["positions"] = (self.glass["positions"] + shift) * factor
         if not self.bones:
             return
         self.bind[:, :3, 3] = (self.bind[:, :3, 3] + shift) * factor
@@ -202,11 +219,11 @@ def resized_glb(source: Path, target: Path, factor: float, shift: np.ndarray, bo
         start = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
         return np.frombuffer(blob, np.float32, acc["count"] * width, start).reshape(acc["count"], width)
 
-    prim = doc["meshes"][nodes[holder]["mesh"]]["primitives"][0]
-    points = floats(prim["attributes"]["POSITION"], 3)
-    points[:] = (points.astype(np.float64) + shift) * factor
-    acc = doc["accessors"][prim["attributes"]["POSITION"]]
-    acc["min"], acc["max"] = [float(x) for x in points.min(axis=0)], [float(x) for x in points.max(axis=0)]
+    for prim in doc["meshes"][nodes[holder]["mesh"]]["primitives"]:  # the model, and a clear shell of glass if it has one
+        points = floats(prim["attributes"]["POSITION"], 3)
+        points[:] = (points.astype(np.float64) + shift) * factor
+        acc = doc["accessors"][prim["attributes"]["POSITION"]]
+        acc["min"], acc["max"] = [float(x) for x in points.min(axis=0)], [float(x) for x in points.max(axis=0)]
 
     if "skin" in nodes[holder]:
         skin = doc["skins"][nodes[holder]["skin"]]

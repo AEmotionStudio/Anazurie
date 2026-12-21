@@ -31,6 +31,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from bakelib import Appender, rasterise, smooth_normals, tangents, texel_weights, unit, write_glb  # noqa: E402
 from glblib import accessor, image_bytes, read_glb  # noqa: E402
+import glasslib  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
 SOURCE_GRID = 4096  # the textured model is sampled on a grid this size at most
@@ -67,6 +68,20 @@ def single_primitive(doc: dict, name: str) -> dict:
     if len(primitives) != 1 or "TEXCOORD_0" not in primitives[0]["attributes"] or "indices" not in primitives[0]:
         raise SystemExit(f"lowbake: expected {name} to have one mesh with one UV set")
     return primitives[0]
+
+
+def clear_shell(stage: Stage, positions: np.ndarray) -> glasslib.Shell | None:
+    """The glass the cut-out left out, as a clear shell over the model; None when there was none."""
+    from PIL import Image
+
+    folder = stage.job_dir / "cutout"
+    if not (folder / "glass.png").is_file() or not (folder / "cutout.png").is_file():
+        return None
+    with Image.open(folder / "glass.png") as a, Image.open(folder / "cutout.png") as b:
+        glass_rgba, alpha = np.asarray(a.convert("RGBA")), np.asarray(b.convert("RGBA"))[:, :, 3].astype(np.float32) / 255.0
+    shell = glasslib.shell(glass_rgba, alpha, positions)
+    stage.log("glass: a clear shell over the model" if shell else "glass: not round enough for a shell; left out")
+    return shell
 
 
 def to_linear(values: np.ndarray) -> np.ndarray:
@@ -569,6 +584,9 @@ def main() -> None:
         look["occlusionTexture"] = {"index": 1}
     doc["materials"] = [look]
     doc["meshes"] = [{"name": "model", "primitives": [{"attributes": attributes, "indices": len(doc["accessors"]) - 1, "material": 0, "mode": 4}]}]
+    glass = clear_shell(stage, low.positions)
+    if glass:
+        glasslib.add(doc, out, glass)
     model_path = stage.out_dir / "game_model.glb"
     write_glb(model_path, doc, out.blob())
     timings["write"] = time.monotonic() - t

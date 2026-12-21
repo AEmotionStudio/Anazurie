@@ -183,7 +183,7 @@ def named(name: str, kind: str) -> str:
 def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: np.ndarray | None = None,
               tangents: np.ndarray | None = None, uv: np.ndarray | None = None, name: str = "model",
               colour: tuple = (1.0, 1.0, 1.0), pictures: dict | None = None, bones: dict | None = None,
-              clips: list | None = None, fps: int = 30) -> dict:
+              clips: list | None = None, fps: int = 30, glass: dict | None = None) -> dict:
     """Write one mesh.
 
     ``uv`` counts V from the top, as glTF does; ``tangents`` are xyz + handedness, as glTF's.
@@ -191,6 +191,7 @@ def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: 
     the picture lies beside the FBX under that name.
     ``bones``: {"names", "parents", "local" [B,4,4], "bind" [B,4,4] world at bind, "weights" [V,B]}.
     ``clips``: [{"name", "frames", "tracks": {bone: {"translation": [T,3], "rotation": [T,4] x y z w}}}].
+    ``glass``: {"colour": (r, g, b, a), "first_face": n}: the faces from n on are clear glass, a second material.
     """
     ids = Ids()
     objects, links = Node("Objects"), Node("Connections")
@@ -236,7 +237,11 @@ def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: 
     if uv is not None:
         up = np.asarray(uv, np.float64) * [1.0, -1.0] + [0.0, 1.0]  # FBX counts V from the bottom
         element("LayerElementUV", "UVMap", "ByPolygonVertex", "IndexToDirect", UV=up.reshape(-1), UVIndex=faces.reshape(-1))
-    element("LayerElementMaterial", "", "AllSame", "IndexToDirect", Materials=np.zeros(1, np.int32))
+    if glass:
+        which = (np.arange(len(faces)) >= glass["first_face"]).astype(np.int32)
+        element("LayerElementMaterial", "", "ByPolygon", "IndexToDirect", Materials=which)
+    else:
+        element("LayerElementMaterial", "", "AllSame", "IndexToDirect", Materials=np.zeros(1, np.int32))
     geometry.children.append(layer)
 
     def model(node_id: Long, label: str, kind: str, local: np.ndarray) -> None:
@@ -275,6 +280,25 @@ def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: 
         ("ReflectionFactor", "number", 0.0),
     ))
     link(material_id, model_id)
+    if glass:
+        clear_id = ids()
+        clear = objects.add("Material", clear_id, named("glass", "Material"), "")
+        clear.add("Version", 102)
+        clear.add("ShadingModel", "phong")
+        clear.add("MultiLayer", 0)
+        tint, opacity = [float(c) for c in glass["colour"][:3]], float(glass["colour"][3])
+        clear.children.append(properties(
+            ("DiffuseColor", "colour", *tint),
+            ("DiffuseFactor", "number", 1.0),
+            ("TransparentColor", "colour", 1.0, 1.0, 1.0),
+            ("TransparencyFactor", "number", 1.0 - opacity),
+            ("Opacity", "number", opacity),
+            ("SpecularColor", "colour", 1.0, 1.0, 1.0),
+            ("SpecularFactor", "number", 0.5),
+            ("Shininess", "number", 90.0),
+            ("ShininessExponent", "number", 90.0),
+        ))
+        link(clear_id, model_id)
     for slot, (file_name, data) in pictures.items():
         label = Path(file_name).stem
         texture_id, video_id = ids(), ids()

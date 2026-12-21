@@ -92,3 +92,26 @@ def test_a_skeleton_without_a_node_above_it_can_be_resized(figure, tmp_path):
     resized_glb(figure, tmp_path / "big.glb", 2.0, np.zeros(3), about={"commercialUse": "yes"})
     assert read_glb(tmp_path / "big.glb")[0]["asset"]["extras"]["commercialUse"] == "yes"
     assert np.allclose(np.ptp(Character(tmp_path / "big.glb").positions, axis=0), 2 * np.ptp(Character(figure).positions, axis=0), atol=1e-4)
+
+
+def test_glass_goes_into_every_package_as_a_second_material(stage_of, figure, tmp_path):
+    import glasslib
+    from riglib import Rig
+
+    rig = Rig(figure)
+    top, middle = rig.positions.max(axis=0), rig.positions.mean(axis=0)
+    turn = np.linspace(0, 2 * np.pi, 8, endpoint=False)
+    ring = np.stack([np.sin(turn), np.zeros(8), np.cos(turn)], axis=1) * 0.1
+    points = np.concatenate([[[middle[0], top[1] + 0.2, middle[2]]], ring + [middle[0], top[1], middle[2]]])
+    faces = np.array([(0, 1 + (k + 1) % 8, 1 + k) for k in range(8)])
+    glasslib.put_back(figure, glasslib.Shell(points, points * 0 + [0, 1, 0], points[:, :2] * 0, faces, (0.8, 0.9, 1.0, 0.35)))
+    text, _ = note(stage_of, figure, "unity", True)
+    assert "Surface Type to Transparent" in text
+    with zipfile.ZipFile(stage_of("export", {}, {}).out_dir / "unity.zip") as archive:
+        fbx = archive.read("character.fbx")
+    assert b"glass\x00\x01Material" in fbx and b"Opacity" in fbx
+    character = run.Character(figure)
+    assert character.glass is not None and character.glass["bone"] is not None
+    run.export_fbx(figure, tmp_path / "out.fbx", 1.7)
+    assert b"glass\x00\x01Material" in (tmp_path / "out.fbx").read_bytes()
+    assert "Transparent" not in note(stage_of, figure, "godot", True)[0]  # Godot reads it from the GLB

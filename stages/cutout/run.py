@@ -34,7 +34,8 @@ os.environ.setdefault("HF_HUB_CACHE", str(ROOT / "models" / "hf" / "hub"))
 os.environ.setdefault("HF_HUB_OFFLINE", "1")  # nothing is downloaded during a job
 
 sys.path.insert(0, str(STAGE_DIR.parent))
-from glass import on_ground  # noqa: E402
+import glasslib  # noqa: E402
+from glass import on_ground, taken_out  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
 
@@ -125,15 +126,31 @@ def main() -> None:
     elif sides := cut_off(alpha):
         warning = (f"The object touches the {' and '.join(sides)} edge of the picture, so a part of it may be missing, such as the feet. "
                    "The model ends where the picture ends; a picture that shows it whole works better.")
+    glass_file = stage.out_dir / "glass.png"
+    glass_file.unlink(missing_ok=True)
     white, glass = on_ground(rgba)
-    if glass and not warning:
+    left, alone, share = taken_out(rgba) if glass and stage.params["glass"] == "clear" else (None, None, 0.0)
+    if alone is not None and not glasslib.round_enough(alone, int((alpha > 0.1).sum())):
+        stage.log("the glass is not round, so it cannot be made into a shell; it is tinted instead")
+        alone = None
+    if alone is not None:
+        # The model is built of what is inside the glass; the glass comes back as a clear shell of its own.
+        rgba, glass = left, share
+        Image.fromarray(alone, "RGBA").save(glass_file)
+        cutout = Image.fromarray(rgba)
+        alpha = rgba[:, :, 3].astype(np.float32) / 255.0
+        white = (rgba[:, :, :3] * alpha[:, :, None] + 255.0 * (1.0 - alpha[:, :, None])).round().astype(np.uint8)
+        if not warning:
+            warning = "Part of the object is glass. It is left out of the cut-out, so that what is inside it is built; it comes back as a clear shell."
+    elif glass and not warning:
         warning = "Part of the object is glass. The model is solid, so the glass gets a tint and cannot be seen through."
     if warning:
         stage.log(warning)
     cutout.save(stage.out_dir / "cutout.png")
     Image.fromarray(white, "RGB").save(stage.out_dir / "flat.png")
     stage.finish(
-        {"cutout": stage.relative(stage.out_dir / "cutout.png"), "flat": stage.relative(stage.out_dir / "flat.png")},
+        {"cutout": stage.relative(stage.out_dir / "cutout.png"), "flat": stage.relative(stage.out_dir / "flat.png"),
+         **({"glass": stage.relative(glass_file)} if glass_file.is_file() else {})},
         {"coverage": round(coverage, 4), "own_transparency": own, "model": model, "warning": warning, "glass_share": round(glass, 4), "size": list(cutout.size)},
     )
 

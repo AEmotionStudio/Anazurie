@@ -14,6 +14,11 @@ file = "cutout.png"
 description = "The object with a transparent background"
 
 [[outputs]]
+key = "glass"
+file = "glass.png"
+description = "The glass by itself, when there is any"
+
+[[outputs]]
 key = "flat"
 file = "flat.png"
 description = "The object on white, as the texture stage sees it"
@@ -35,6 +40,17 @@ help = """
 auto: the first of these that you have set up.
 ben3: BEN3. Leaves no pale fringe around hair and fur, and copes better with a busy background. May trim the thinnest strands.
 birefnet: BiRefNet. Slightly more exact on clean, hard edges, such as a robot or a weapon on a plain background."""
+
+[[settings]]
+key = "glass"
+type = "string"
+default = "clear"
+choices = ["clear", "tint"]
+label = "Glass"
+help = """
+What to do with glass, such as a dome over a robot's head, which the cut-out leaves half transparent.
+clear: leave it out of the cut-out, so that the model is built of what is inside it, and put it back as a clear shell after the Low-poly textures step.
+tint: keep it in and give it a tint. The model is solid there, so the glass cannot be seen through."""
 
 [[settings]]
 key = "image"

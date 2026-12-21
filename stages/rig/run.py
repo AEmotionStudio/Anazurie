@@ -42,10 +42,11 @@ from riglib import (  # noqa: E402
 )
 from stagelib import Stage  # noqa: E402
 
+import glasslib  # noqa: E402
 import limbless  # noqa: E402
 import placed  # noqa: E402
 import weapon  # noqa: E402
-from facing import facing, read_shape, turn_model  # noqa: E402
+from facing import facing, read_shape, turn_model, turned  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
 ROOT = STAGE_DIR.parent.parent
@@ -396,6 +397,10 @@ def main() -> None:
 
     out = stage.out_dir / "rigged.glb"
     wanted = placed.read(params["joints"])
+    # A clear shell of glass is taken off while the skeleton is made, and put back on a bone at the end.
+    glass = glasslib.taken_off(source, stage.out_dir / "body.glb")
+    if glass:
+        source = stage.out_dir / "body.glb"
     if params["body"] in ("auto", "limbless"):
         stage.progress("rig", 0.02, "Looking for limbs")
         body = limbless.rigged(source, out, params["bone_names"], sure=params["body"] == "limbless")
@@ -415,6 +420,8 @@ def main() -> None:
                 doubts.append(UNPAINTED)
             elif painted:
                 made["vertices_painted"] = placed.paint(out, painted)
+            if glass:
+                made["glass_on"] = glasslib.put_back(out, glass)
             lap("limbless")
             finish(stage, made, timings, lap, doubts=doubts)
             return
@@ -429,6 +436,8 @@ def main() -> None:
     if towards:
         turn_model(source, stage.out_dir / "turned.glb", towards)
         source = stage.out_dir / "turned.glb"
+        if glass:
+            glass.positions, glass.normals = turned(glass.positions, towards), turned(glass.normals, towards)
         stage.log(f"the model faces {towards:.0f} degrees to the side and was turned to the front: {seen}")
         if seen:
             doubts = [TURNED.format(degrees=abs(round(towards)))]
@@ -470,6 +479,8 @@ def main() -> None:
         stage.progress("weapon", 0.8, "Putting the weapon in the hand")
         made |= weapon.attach(out, held, params["bone_names"], params["weapon_hand"], weapon.read_grip(params["weapon_grip"]))
         lap("weapon")
+    if glass:
+        made["glass_on"] = glasslib.put_back(out, glass)
     finish(stage, {"weights": params["weights"], "faced": round(towards, 1), **made, **tidied}, timings, lap, usable, doubts, pictures=pictures)
 
 

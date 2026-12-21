@@ -1576,4 +1576,25 @@ The whole run still takes about 9–10 s a character.
 - **[yakhyo/face-parsing](https://github.com/yakhyo/face-parsing)** (MIT; ONNX, SegFormer-B0 16 MB to B2 111 MB): masks for eyes, brows, the upper and lower lips and the mouth between them. These would give the lip line and the eye opening directly. Not yet tested on stylised faces; to measure on our renders.
 - **Animals:** no maintained open model gives eye and lip outlines on cartoon animals. The likely route is SAM 3 masks prompted with "eye" and "mouth" (SAM licence, gated, about 6.9 GB), then our own outline fitting. SuperAnimal-Quadruped (non-commercial) gives only eye and mouth-corner points on real-looking mammals.
 
+## Other face finders, measured (2026-12-21)
+
+The test set was 15 front renders from the benchmark: 7 people, 4 with no face to find (knight, robot, skeleton, swordsman) and 4 animals. The troll's render showed the top of its head, so it was left out; the bouncer and the man in the suit still have the broken eyes of their old plain LATO.2 models.
+
+| | MediaPipe (package) | MediaPipe 478 in ONNX (yakhyo) | Face parsing SegFormer-B2 (yakhyo) | MDFLD v3 / v2 |
+|---|---|---|---|---|
+| Licence | Apache-2.0 | Apache-2.0 | MIT (trained on CelebAMask-HQ) | research use only; v3 also DINOv3 licence |
+| Needs | `mediapipe` | onnxruntime, numpy, OpenCV; 5.3 MB | onnxruntime; 111 MB (B0: 16 MB) | torch, SAM 3.1 (3.5 GB), graphics card; model 400 / 69 MB |
+| Time per picture | 0.25 s, processor | 0.03 s, processor | 0.6 s, processor (B0: 0.15 s) | about 4 s, graphics card |
+| People found | 6 of 6 | 6 of 6, same points (mean gap 0.01–0.24 % of the eye distance) | eyes on 5 of 6 (missed one of the wizard's) | 6 of 6 |
+| Rejects non-faces | yes | yes, with its presence score (1.0 on faces, 0.06 or less otherwise) | no score; finds nothing on the knight, robot or swordsman | no: invents a face on the knight, swordsman and skeleton |
+| Animals | none | none | dog: eyes, nose, lips, open mouth; horse: one eye; dragon: eyes | dog and horse: eyes and mouth placed plausibly; beaver, dragon: none |
+| Cartoon girl's eyes | outline well inside the painted eye | whole painted eye | whole painted eye | eyelid curves trace the whole painted eye almost exactly |
+| Realistic eyes (goblin, dancer) | clean | clean | close, a little small | SAM's curves turn jagged, following texture and seams |
+| Lip line | inner lip lines | inner lip lines | upper and lower lip masks meet on it | 8 inner lip points |
+
+**Decisions:**
+- **Use yakhyo's ONNX port instead of the `mediapipe` package.** It gives the same points, about 8 times faster, and needs only onnxruntime.
+- **Add face parsing (SegFormer-B2) as the eye and lip helper.** Its eye masks give the true opening of painted eyes without the white-of-the-eye rule, and its lip masks confirm the cut line. It is the only light tool here that sees eyes and mouths on some animals.
+- **MDFLD stays optional, not a default.** It has the best eyelids on cartoon eyes but jagged ones on realistic eyes. It also needs torch and SAM 3.1, can't reject a non-face, and is licensed for research use only, which is the user's call.
+
 **Next:** the stage. Shapes go into the GLB as morph targets and into FBX as blend shapes, with a blink and some mouth movement in the idle clip, checked in Blender, three.js and Unity. People only at first.

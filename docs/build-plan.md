@@ -1453,3 +1453,22 @@ A whole animate run on a copy of the beaver job: the swing step took 1.8 s.
 
 Tests: `stages/tests/test_springs.py` (a block figure with a three-bone tail): the tail is picked and nothing else; a still pose adds no tracks; a swaying loop swings and closes; a dropping body keeps the tail above the floor; hands, feet, toes and limbless bodies are left alone.
 
+
+## Finding the face on our characters (2026-12-21)
+
+First step towards a face that moves (plan in `docs/model-catalogue.md`, "Face shapes"): does MediaPipe's Face Landmarker (Apache-2.0, 3.7 MB model, on the processor) find the face on a front render of our game models? 17 characters: the 16 of the benchmark and the beaver job. Each was rendered from the front with its texture (Blender, flat light, 1024 px) three ways: the whole model, the skin the Head bone moves, and the front-most quarter of the model (for an animal facing the viewer, its head). Confidence thresholds 0.3. The 478 points were drawn as eye, lip and face outlines and checked by eye.
+
+| Character | Found on | Placed right |
+|---|---|---|
+| Bouncer, dancer, wizard, man in a suit | head close-up | yes |
+| Cartoon girl | all three views, in the same place | yes |
+| Goblin | all three views | yes |
+| Troll | whole model only (the Head close-up holds only the top of the head) | yes; the mouth between the tusks |
+| Beaver (benchmark) | whole model | roughly: eyes under the sunglasses, mouth above the teeth |
+| Beaver (own job) | front quarter | **no**: eyes on the nose, mouth on a cheek |
+| Dog, horse, dragon, snake | none | |
+| Knight (closed helmet), robot, skeleton, samurai (face mask) | none | no face to move |
+
+**So:** people and humanoid faces, realistic or cartoon, are found and placed well (7 of 7 that have a face). Animals are not: none of the four, and one of two beavers wrongly. As OmniFaceRig found, animals need another way to find the eyes, nose and mouth: a segmentation model on the render, or the eyes and mouth found in the texture. A blendshape fit for people can be built on MediaPipe alone.
+
+**Seen on the way:** on the game models of the bouncer, the dancer and the man in the suit, the texture around the eyes is broken: patches smeared or shifted (the man's whole eye band). Found faces still fell in the right place, but a blink would squash those patches. Their detailed models were not checked.

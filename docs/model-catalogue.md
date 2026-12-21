@@ -361,6 +361,20 @@ TokenRig's training set includes ModelsResource and VRoid, so the comparison is 
 
 **Fingers and face — open gap.** SkinTokens' VRoid/Mixamo layouts can emit fingers but the video got one chain per hand. [QtMeshEditor](https://github.com/fernandotonon/QtMeshEditor) has a headless `facerig` that fits an ARKit-52 template (MIT, quality unverified); [CaptureForge](https://github.com/H0wZy/captureforge) places a 26-bone face rig from MediaPipe landmarks (GPL-3.0). No open tool separates teeth and eyes automatically; solve that at generation time with the separate-part technique.
 
+**Face shapes (blendshapes) on a finished character** (looked at 2026-12-21). Our characters' mouths are closed surfaces and their eyes are painted on, so a face rig has to cut the lips, add a mouth inside and close painted eyes by squashing them.
+
+| Tool | Code / weights | Class | Notes |
+|---|---|---|---|
+| [OmniFaceRig](https://arxiv.org/abs/2606.08043) (Meta, 2026-06) | none; only the [Omni-Bench dataset](https://github.com/facebookresearch/omnifacerig) (1,345 rigged characters), FAIR Noncommercial Research License | NC data, no code (S) | **Best results and the recipe to follow.** Whole character mesh with no mouth inside → up to 155 FACS shapes, teeth, gums and tongue built from four kinds (human, dog-like, monster, flat). Fits one of three templates (human, long muzzle, short muzzle) after face points from a landmark detector or segmentation (Sapiens, SAM 3); a vision-language model checks whether a face can be rigged. Turns away beaks, fish faces, insects. 20–30 s on an A100. Beats RigAnyFace and NFR in its own tables (mean error 0.85 against 1.01 and 2.77) |
+| [RigAnyFace](https://arxiv.org/abs/2511.18601) (NeurIPS 2025) | none | — (S) | Neutral head → 48 FACS shapes, no landmarks, animals and stylised heads; 3 s on a T4. Fails on smooth shell-like meshes and faces of many loose pieces |
+| [NFR](https://github.com/dafei-qin/NFR_pytorch) (SIGGRAPH 2023) | MIT code; weights on Google Drive, licence not stated; trained on ICT-FaceKit and Multiface | Unclear (S) | Mouth and eye holes must be cut by hand, mesh aligned in Blender; interactive viewer only; PyTorch 1.12. Beaten by both above |
+| [QtMeshEditor `facerig`](https://github.com/fernandotonon/QtMeshEditor/blob/master/docs/FACE_RIG.md) | MIT; template from ICT-FaceKit | Open, template unclear (S) | MediaPipe FaceMesh landmarks on a front render, non-rigid ICP (Amberg 2007), deformation transfer (Sumner and Popović 2004) of 51 ARKit shapes. People only, no mouth inside. Shapes were 4–9× too weak until a September 2026 fix. Part of a Qt/Ogre editor: rewrite the method rather than depend on it |
+| [ICT-FaceKit](https://github.com/ICT-VGL/ICT-FaceKit) | template head with expression shapes | Check (S) | The usual template. ICT's [own page](https://vgl.ict.usc.edu/Data/ICTFaceModel) asks for contact for commercial use of its high-resolution model; the repository's licence file is still to be read |
+| [AU-Blendshape](https://openaccess.thecvf.com/content/ICCV2025/papers/Li_AU-Blendshape_for_Fine-grained_Stylized_3D_Facial_Expression_Manipulation_ICCV_2025_paper.pdf) (ICCV 2025) | said to be released; not checked | (S) | Expressions by facial action units on stylised heads |
+| [Audio2Face-3D](https://developer.nvidia.com/blog/nvidia-open-sources-audio2face-animation-model) | MIT SDK and training code / NVIDIA Open Model License | Open+ (S) | Speech → ARKit shape weights. For lip sync once a character has shapes; does not make them |
+
+**Plan:** our own version of OmniFaceRig's recipe in steps: find the face on a front render, fit a template and transfer a small core of shapes (blinks, jaw open, smile, a few mouth shapes for speech), cut the lips and add a simple mouth inside, export to GLB, FBX and the engines.
+
 ---
 
 ## 13. Animation

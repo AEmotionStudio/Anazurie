@@ -1,0 +1,460 @@
+"""NeDO for the clothes stage's cloth: the dress simulated against the legs through each clip, then put back on the
+cloth bones, so that every export carries it as ordinary bone tracks.
+
+The animate stage runs this in NeDO's own environment (scripts/setup-nedo.sh), after the springs:
+
+    vendor/venv/bin/python drape.py <in.npz> <out.npz> <work dir>
+
+For each clip:
+
+- **The garment** is the cloth surface the clothes stage found, welded across UV seams, its triangles turned to agree
+  with their neighbours and remeshed evenly at 2 cm (at a height of 1.7 m). As modelled, with edges from millimetres to
+  centimetres and thin triangles, NeDO tore it apart within a tenth of a second.
+- **The body** is closed tubes round the thighs and shins, as wide as the stage's leg capsules but inside the cloth at
+  rest, and a floor. The model's own mesh is open where the cloth joins it, and NeDO, made for closed bodies, blew up
+  against it. The cloth's top edge is attached to the body where the mesh joins it, above the knees.
+- **The timeline:** the body stands still, then moves into the clip's first pose, then plays the clip, three times when
+  it loops. The cloth starts at rest: in the clip's first pose the old weights stretch a long dress between the legs.
+- **The loop:** the last time round is kept, and the cloth's drift between its start and its end is spread over it, so
+  the loop closes.
+- **Back on the bones:** in each frame each cloth bone gets the rigid turn and place that bring the skinned cloth
+  closest to NeDO's (sweeps of weighted Procrustes, as in Dem Bones; the weights stay as the clothes stage made them),
+  starting from where the springs put it. What else the cloth bones hold (under a long dress, what is left of the legs,
+  and the hem's ankle copies) is held where the model's own bones would carry it; fitted to the cloth alone, it went
+  wherever the cloth bones took it and left the shoes floating outside the hem.
+
+Writes for clip i `cloth_world_i` [frames, cloth bones, 4, 4] (bone matrices in the model's space), or nothing for a clip
+that failed, and `metrics` (JSON) for all.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+STAGE_DIR = Path(__file__).resolve().parent
+NEDO = STAGE_DIR / "vendor" / "nedo"
+CHECKPOINT = NEDO / "checkpoints" / "2026-12-08.pt"
+
+HEIGHT_M = 1.7  # the model is simulated at this height
+EDGE_M = 0.02  # the garment's edges after remeshing
+STILL, RAMP = 10, 20  # frames standing still, then moving into the clip's first pose
+LOOPS = 3  # times round a looping clip; the last is kept
+SUBSTEPS = 10  # solver steps per frame
+SWEEPS = 4  # rounds of fitting the bones
+TUBE_INSET = 0.85  # a leg tube reaches no further than this share of the cloth's nearest approach at rest
+ATTACH = 0.75  # of the edge length: remeshed vertices this near an attached one are attached too
+TORN = 3.0  # an edge stretched further than this (99th percentile) means the simulation failed
+ATTACH_STIFFNESS = 1000.0
+
+
+# -- the garment and the body ------------------------------------------------------------------------------------------
+
+
+def welded(points: np.ndarray) -> np.ndarray:
+    _, place = np.unique(points.astype(np.float32), axis=0, return_inverse=True)
+    return place.reshape(-1)
+
+
+def garment_of(pos: np.ndarray, faces: np.ndarray, garment: np.ndarray):
+    """The garment's own mesh: its triangles (all three corners garment), welded across UV seams. Returns the
+    original vertex of each garment vertex, the garment vertex of each original one (or -1), and the triangles."""
+    keep = garment[faces].all(axis=1)
+    used = np.unique(faces[keep])
+    place = welded(pos[used])
+    g_of = np.full(len(pos), -1)
+    g_of[used] = place
+    first = np.zeros(place.max() + 1, int)
+    first[place] = used
+    tri = g_of[faces[keep]]
+    tri = tri[(tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])]
+    return first, g_of, tri
+
+
+def joined(pos: np.ndarray, faces: np.ndarray, garment: np.ndarray, first: np.ndarray, above: float) -> dict[int, tuple]:
+    """Where the garment's mesh joins the rest of the model above the height `above`: for each such garment vertex,
+    a triangle of the rest of the model with a corner at the same place, and which corner."""
+    keep = garment[faces].all(axis=1)
+    places = welded(pos)
+    corner: dict[int, tuple[int, int]] = {}
+    for t in np.nonzero(~keep)[0]:
+        for slot, v in enumerate(faces[t]):
+            corner.setdefault(int(places[v]), (int(t), slot))
+    return {g: corner[int(places[v])] for g, v in enumerate(first) if pos[v, 1] > above and int(places[v]) in corner}
+
+
+def tube(a: np.ndarray, b: np.ndarray, r: float, around: int = 16, rows: int = 8):
+    """A closed tube from a to b, facing out."""
+    axis = (b - a) / np.linalg.norm(b - a)
+    side = np.cross(axis, [1.0, 0, 0]) if abs(axis[0]) < 0.9 else np.cross(axis, [0, 0, 1.0])
+    side /= np.linalg.norm(side)
+    other = np.cross(axis, side)
+    t = np.arange(around) * 2 * np.pi / around
+    ring = np.cos(t)[:, None] * side + np.sin(t)[:, None] * other
+    v = np.concatenate([a + u * (b - a) + r * ring for u in np.linspace(0, 1, rows)] + [a[None], b[None]])
+    f = []
+    for i in range(rows - 1):
+        for j in range(around):
+            p, q = i * around + j, i * around + (j + 1) % around
+            f += [(p, q, p + around), (q, q + around, p + around)]
+    lo, hi = rows * around, rows * around + 1
+    for j in range(around):
+        f += [(lo, (j + 1) % around, j), (hi, (rows - 1) * around + j, (rows - 1) * around + (j + 1) % around)]
+    return v, np.array(f)
+
+
+def leg_tubes(heads: np.ndarray, names: list[str], colliders: list[tuple[int, int, float]], cloth_rest: np.ndarray):
+    """Tubes for the thighs and shins: [(bone, vertices, triangles)], no wider than the capsules nor than the cloth's
+    nearest approach at rest. A thigh's tube starts a fifth of the way down, clear of the hips."""
+    out = []
+    for a, b, r in colliders:
+        if "UpLeg" not in names[a] and not names[a].endswith("Leg"):
+            continue
+        pa, pb = heads[a], heads[b]
+        rel = cloth_rest - pa
+        u = rel @ (pb - pa) / max(float((pb - pa) @ (pb - pa)), 1e-12)
+        gap = np.linalg.norm(rel - np.clip(u, 0, 1)[:, None] * (pb - pa), axis=1)
+        along = (u > 0.2) & (u < 1.0)
+        if along.any():
+            r = min(r, TUBE_INSET * float(gap[along].min()))
+        start = pa + (0.2 if "UpLeg" in names[a] else 0.0) * (pb - pa)
+        v, f = tube(start, pb, r)
+        out.append((a, v, f))
+    return out
+
+
+def floor_sheet(centre: np.ndarray, side: float, count: int = 31):
+    """A still square sheet at height 0, facing up."""
+    gx, gz = np.meshgrid(np.linspace(-side / 2, side / 2, count), np.linspace(-side / 2, side / 2, count), indexing="ij")
+    v = np.stack([gx.ravel() + centre[0], np.zeros(gx.size), gz.ravel() + centre[2]], 1)
+    a = np.arange(count * count).reshape(count, count)[:-1, :-1].ravel()
+    return v, np.concatenate([np.stack([a, a + 1, a + count + 1], 1), np.stack([a, a + count + 1, a + count], 1)])
+
+
+def closest_on_triangles(points: np.ndarray, verts: np.ndarray, faces: np.ndarray):
+    """For each point, the nearest triangle among the 24 with the nearest middles, the place in it and how far. A point
+    over the mesh gets its exact nearest place; beyond its edge, a near one (the place's weights are clipped, not
+    projected), which is close enough to carry the garment's vertices."""
+    from scipy.spatial import cKDTree
+
+    _, cand = cKDTree(verts[faces].mean(axis=1)).query(points, k=min(24, len(faces)))
+    cand = cand.reshape(len(points), -1)
+    best_t, best_b, best_d = np.zeros(len(points), int), np.zeros((len(points), 3)), np.full(len(points), np.inf)
+    for c in range(cand.shape[1]):
+        t = cand[:, c]
+        a, b, cc = verts[faces[t, 0]], verts[faces[t, 1]], verts[faces[t, 2]]
+        ab, ac, ap = b - a, cc - a, points - a
+        d00, d01, d11 = (ab * ab).sum(1), (ab * ac).sum(1), (ac * ac).sum(1)
+        d20, d21 = (ap * ab).sum(1), (ap * ac).sum(1)
+        den = np.maximum(d00 * d11 - d01 * d01, 1e-18)
+        v, w = (d11 * d20 - d01 * d21) / den, (d00 * d21 - d01 * d20) / den
+        bary = np.clip(np.stack([1 - v - w, v, w], 1), 0, None)
+        bary /= np.maximum(bary.sum(1, keepdims=True), 1e-12)
+        d = np.linalg.norm(points - (bary[:, :1] * a + bary[:, 1:2] * b + bary[:, 2:] * cc), axis=1)
+        better = d < best_d
+        best_d[better], best_t[better], best_b[better] = d[better], t[better], bary[better]
+    return best_t, best_b, best_d
+
+
+def triangle_basis(tri: np.ndarray) -> np.ndarray:
+    """The frame NeDO places an attachment's offset in: the first edge, across, the normal (as columns)."""
+    first = tri[:, 1] - tri[:, 0]
+    first /= np.linalg.norm(first, axis=1, keepdims=True)
+    normal = np.cross(first, tri[:, 2] - tri[:, 0])
+    normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+    return np.stack([first, np.cross(normal, first), normal], axis=-1)
+
+
+def collapse_short(verts: np.ndarray, faces: np.ndarray, shortest: float) -> tuple[np.ndarray, np.ndarray]:
+    """Edges shorter than `shortest` collapsed, shortest first, where that keeps the surface a surface and turns no
+    triangle over. The remesh leaves some where the cloth folds tightly, and the learned solver blows up on them."""
+    verts, faces = verts.copy(), faces.copy()
+    for _ in range(8):
+        e = np.sort(np.r_[faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]], axis=1)
+        edges, count = np.unique(e, axis=0, return_counts=True)
+        length = np.linalg.norm(verts[edges[:, 0]] - verts[edges[:, 1]], axis=1)
+        short = np.argsort(length)[: int((length < shortest).sum())]
+        if not len(short):
+            break
+        rim = np.zeros(len(verts), bool)
+        rim[edges[count == 1].ravel()] = True
+        on_rim_edge = {tuple(x) for x in edges[count == 1]}
+        around: list[list[int]] = [[] for _ in verts]
+        for k, face in enumerate(faces):
+            for v in face:
+                around[v].append(k)
+        alive, touched = np.ones(len(faces), bool), np.zeros(len(verts), bool)
+        for a, b in edges[short]:
+            if touched[a] or touched[b] or (rim[a] and rim[b] and (a, b) not in on_rim_edge):
+                continue
+            ring = [k for k in set(around[a]) | set(around[b]) if alive[k]]
+            shared = [k for k in ring if a in faces[k] and b in faces[k]]
+            near_a = {v for k in ring if a in faces[k] for v in faces[k]} - {a, b}
+            near_b = {v for k in ring if b in faces[k] for v in faces[k]} - {a, b}
+            if len(near_a & near_b) != len(shared):
+                continue  # the link condition: collapsing would pinch the surface
+            to = verts[a] if rim[a] and not rim[b] else verts[b] if rim[b] and not rim[a] else (verts[a] + verts[b]) / 2
+            kept = [k for k in ring if k not in shared]
+            before = faces[kept]
+            after = np.where(before == b, a, before)
+            moved = verts.copy()
+            moved[a] = to
+            n0 = np.cross(verts[before[:, 1]] - verts[before[:, 0]], verts[before[:, 2]] - verts[before[:, 0]])
+            n1 = np.cross(moved[after[:, 1]] - moved[after[:, 0]], moved[after[:, 2]] - moved[after[:, 0]])
+            n0 /= np.linalg.norm(n0, axis=1, keepdims=True) + 1e-20
+            n1 /= np.linalg.norm(n1, axis=1, keepdims=True) + 1e-20
+            if len(kept) and (n0 * n1).sum(axis=1).min() < 0.2:
+                continue
+            verts[a] = to
+            faces[kept] = after
+            alive[shared] = False
+            touched[np.unique(faces[ring])] = True
+        faces = faces[alive]
+    used = np.unique(faces)
+    renumber = np.full(len(verts), -1)
+    renumber[used] = np.arange(len(used))
+    return verts[used], renumber[faces]
+
+
+def held_pieces(faces: np.ndarray, count: int, attached: np.ndarray) -> np.ndarray:
+    """Which vertices belong to a piece of the mesh with an attached vertex: a piece held by nothing would fall."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    e = np.r_[faces[:, [0, 1]], faces[:, [1, 2]]]
+    _, piece = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(count, count)), directed=False)
+    return np.isin(piece, np.unique(piece[attached]))
+
+
+def even(verts: np.ndarray, faces: np.ndarray, h: float):
+    """The garment remeshed evenly with edges about h long, staying within h/4 of its surface, then cleared of the
+    short edges that remain where it folds tightly."""
+    import pymeshlab
+    import trimesh
+
+    mesh = trimesh.Trimesh(verts, faces, process=False)
+    trimesh.repair.fix_winding(mesh)
+    meshes = pymeshlab.MeshSet()
+    meshes.add_mesh(pymeshlab.Mesh(np.asarray(verts, np.float64), np.asarray(mesh.faces, np.int32)))
+    meshes.meshing_isotropic_explicit_remeshing(iterations=10, targetlen=pymeshlab.PureValue(h), featuredeg=60,
+                                                checksurfdist=True, maxsurfdist=pymeshlab.PureValue(h / 4), reprojectflag=True)
+    out = meshes.current_mesh()
+    return collapse_short(out.vertex_matrix(), out.face_matrix().astype(np.int64), 0.35 * h)
+
+
+# -- the timeline and the result ---------------------------------------------------------------------------------------
+
+
+def timeline(frames: int, looped: bool) -> tuple[np.ndarray, int, int]:
+    """The clip frame for each simulated frame after the lead-in (-1 before it), the first simulated frame kept and how
+    many are kept. A loop's last frame is its first again."""
+    lead = STILL + RAMP
+    if looped:
+        period = frames - 1
+        order = np.r_[np.full(lead, -1), np.tile(np.arange(period), LOOPS), 0]
+        return order, lead + (LOOPS - 1) * period, frames
+    return np.r_[np.full(lead, -1), np.arange(frames)], lead, frames
+
+
+def close_loop(targets: np.ndarray) -> tuple[np.ndarray, tuple[float, float]]:
+    """Spreads the drift between a loop's last frame and its first over the loop, so that it ends where it starts.
+    Returns the closed frames and the drift, mean and largest."""
+    period = len(targets) - 1
+    drift = targets[0] - targets[-1]
+    share = np.arange(len(targets)) / max(period, 1)
+    size = np.linalg.norm(drift, axis=1)
+    return targets + share[:, None, None] * drift[None], (float(size.mean()), float(size.max()))
+
+
+def kabsch(p: np.ndarray, q: np.ndarray, s: np.ndarray) -> np.ndarray:
+    """The rigid motion that takes the points p to q, weighted by s."""
+    s = s / s.sum()
+    cp, cq = (p * s[:, None]).sum(0), (q * s[:, None]).sum(0)
+    u, _, vt = np.linalg.svd(((p - cp) * s[:, None]).T @ (q - cq))
+    d = np.sign(np.linalg.det(vt.T @ u.T))
+    r = vt.T @ np.diag([1.0, 1.0, d]) @ u.T
+    m = np.eye(4)
+    m[:3, :3], m[:3, 3] = r, cq - r @ cp
+    return m
+
+
+def fit_bones(pos: np.ndarray, weights: np.ndarray, moved: np.ndarray, cloth: list[int], idx: np.ndarray,
+              target: np.ndarray, sweeps: int = SWEEPS) -> np.ndarray:
+    """The cloth bones' motions (world @ inverse rest, [bones, 4, 4] with the rest as given in `moved`) that bring the
+    vertices `idx` skinned closest to `target`, one bone at a time."""
+    m = moved.copy()
+
+    def skin(ms, rows):
+        blend = np.einsum("vb,bij->vij", weights[rows], ms)
+        return np.einsum("vij,vj->vi", blend[:, :3, :3], pos[rows]) + blend[:, :3, 3]
+
+    for _ in range(sweeps):
+        for c in cloth:
+            own = idx[weights[idx, c] > 0.05]
+            if len(own) < 3:
+                continue
+            others = m.copy()
+            others[c] = 0.0
+            q = (target[own] - skin(others, own)) / weights[own, c][:, None]
+            m[c] = kabsch(pos[own], q, weights[own, c] ** 2)
+    return m
+
+
+# -- NeDO --------------------------------------------------------------------------------------------------------------
+
+
+def simulate(work: Path, garment: dict, bodies: np.ndarray, body_tris: np.ndarray, fps: int) -> tuple[dict, list[dict]]:
+    """One run of NeDO. Returns its rollout and its measurements."""
+    sys.path.insert(0, str(NEDO))
+    from infer import run_rollout
+
+    scene = work / "scene"
+    scene.mkdir(parents=True, exist_ok=True)
+    np.savez(scene / "garment.npz", **garment)
+    np.savez(scene / "body.npz", vertices=bodies.astype(np.float32), body_triangles=body_tris.astype(np.int64),
+             timestamps=np.arange(len(bodies)) / fps)
+    (scene / "plan.yaml").write_text(
+        f"base_config: {NEDO / 'config.yaml'}\nsequence: .\nphysics:\n  dt: {1.0 / (fps * SUBSTEPS)!r}\n"
+        f"attachment_stiffness: {ATTACH_STIFFNESS}\nsave_stride: {SUBSTEPS}\ncheck_stride: {3 * SUBSTEPS}\n")
+    out = work / "run"
+    run_rollout(scene / "plan.yaml", CHECKPOINT, out)
+    rows = [json.loads(line) for line in (out / "metrics.jsonl").read_text().splitlines() if line.strip()]
+    return dict(np.load(out / "rollout.npz")), rows
+
+
+def main() -> None:
+    source, dest, work = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+    data = np.load(source, allow_pickle=False)
+    pos, faces, weights, old_weights = data["positions"], data["faces"], data["weights"], data["old_weights"]
+    rest_world, garment_mask = data["rest_world"], data["garment"].astype(bool)
+    names = [str(n) for n in data["names"]]
+    cloth = [int(k) for k in data["cloth"]]
+    colliders = [(int(a), int(b), float(r)) for a, b, r in zip(data["tube_a"], data["tube_b"], data["tube_r"])]
+    fps, knees = int(data["fps"]), float(data["knees"])
+    floor = float(pos[:, 1].min())
+    scale = HEIGHT_M / float(np.ptp(pos[:, 1]))
+    heads = rest_world[:, :3, 3]
+
+    def to_m(p):
+        return (p - [0.0, floor, 0.0]) * scale
+
+    started = time.time()
+    first, g_of, g_tris = garment_of(pos, faces, garment_mask)
+    g_rest = pos[first]
+    tubes = leg_tubes(heads, names, colliders, g_rest)
+    new_v, new_f = even(to_m(g_rest), g_tris, EDGE_M)
+    embed_t, embed_b, off = closest_on_triangles(to_m(g_rest), new_v, new_f)
+    embed_t = new_f[embed_t]  # the corners of the remeshed triangle each garment vertex sits on
+    # the attachments, at rest: remeshed vertices near a garment vertex that the mesh joins to the rest of the model
+    joins = joined(pos, faces, garment_mask, first, knees)
+    tied = np.array(sorted(joins), int)
+    near_d, near_i = (np.full(len(new_v), np.inf), np.zeros(len(new_v), int))
+    if len(tied):
+        from scipy.spatial import cKDTree
+
+        near_d, near_i = cKDTree(to_m(g_rest[tied])).query(new_v)
+    # pieces nothing holds are left out; the garment vertices on them follow the old weights instead
+    held = held_pieces(new_f, len(new_v), near_d < ATTACH * EDGE_M)
+    renumber = np.cumsum(held) - 1
+    g_held = held[embed_t].all(axis=1)
+    embed_t = np.where(g_held[:, None], renumber[embed_t], 0)
+    loose = int((~held).sum())
+    new_v, new_f = new_v[held], renumber[new_f[held[new_f[:, 0]]]]
+    near_d, near_i = near_d[held], near_i[held]
+    pick = np.nonzero(near_d < ATTACH * EDGE_M)[0]
+    att_tri = np.array([faces[joins[tied[k]][0]] for k in near_i[pick]], np.int64).reshape(-1, 3)
+    att_bary = np.zeros((len(pick), 3))
+    att_bary[np.arange(len(pick)), [joins[tied[k]][1] for k in near_i[pick]]] = 1.0
+    body_rest = to_m(pos)
+    tri = body_rest[att_tri]
+    anchor = (tri * att_bary[..., None]).sum(1)
+    offset = np.einsum("nji,nj->ni", triangle_basis(tri), new_v[pick] - anchor) if len(pick) else np.zeros((0, 3))
+    garment = dict(rest=new_v.astype(np.float32), cloth_positions=new_v.astype(np.float32),
+                   cloth_velocities=np.zeros((len(new_v), 3), np.float32), triangles=new_f,
+                   component_id=np.zeros(len(new_v), np.int64), cloth_vertex_ids=pick.astype(np.int64),
+                   body_vertex_ids=att_tri, barycentric=att_bary.astype(np.float32), local_offset=offset.astype(np.float32))
+    tube_v = np.concatenate([v for _, v, _ in tubes]) if tubes else np.zeros((0, 3))
+    tube_owner = np.concatenate([np.full(len(v), a) for a, v, _ in tubes]) if tubes else np.zeros(0, int)
+    tube_f, count = [], len(pos)
+    for _, v, f in tubes:
+        tube_f.append(f + count)
+        count += len(v)
+    ground_v, ground_f = floor_sheet(body_rest.mean(axis=0), 3.0)
+    body_tris = np.concatenate(tube_f + [ground_f + count]) if tube_f else ground_f + count
+    fit_idx = np.nonzero(weights[:, cloth].sum(axis=1) > 0.05)[0]
+    on_garment = (g_of[fit_idx] >= 0) & g_held[np.maximum(g_of[fit_idx], 0)]
+    w = weights / np.maximum(weights.sum(axis=1, keepdims=True), 1e-12)
+    prepared = time.time() - started
+
+    results, report = {}, []
+    for i in range(int(data["clips"]) if len(pick) else 0):
+        clip_started = time.time()
+        world, looped = data[f"world_{i}"], bool(data[f"looped_{i}"])
+        frames = len(world)
+        moved = world @ np.linalg.inv(rest_world)[None]
+        order, keep_from, kept = timeline(frames, looped)
+
+        def body_at(f):
+            if f < 0:
+                return np.concatenate([body_rest, to_m(tube_v), ground_v])
+            blend = np.einsum("vb,bij->vij", w, moved[f])
+            mesh = np.einsum("vij,vj->vi", blend[:, :3, :3], pos) + blend[:, :3, 3]
+            tubes_now = np.einsum("vij,vj->vi", moved[f][tube_owner][:, :3, :3], tube_v) + moved[f][tube_owner][:, :3, 3]
+            return np.concatenate([to_m(mesh), to_m(tubes_now), ground_v])
+
+        clip_bodies = {f: body_at(f) for f in np.unique(order)}
+        still, start = clip_bodies[-1], clip_bodies[int(order[STILL + RAMP])]
+        bodies = [still] * STILL + [still + (start - still) * (k + 1) / RAMP for k in range(RAMP)]
+        bodies += [clip_bodies[int(f)] for f in order[STILL + RAMP:]]
+        try:
+            rollout, rows = simulate(work / f"clip_{i}", garment, np.stack(bodies), body_tris, fps)
+        except Exception as error:  # noqa: BLE001 - one clip failing leaves the others
+            report.append({"clip": i, "failed": f"{type(error).__name__}: {error}"})
+            continue
+        stretch = max(r["edge_p99"] for r in rows)
+        if stretch > TORN:
+            report.append({"clip": i, "failed": f"the cloth tore: edges stretched {stretch:.1f} times", "stretch_p99": round(stretch, 2)})
+            continue
+        steps = list(rollout["saved_steps"])
+        kept_frames = []
+        for t in range(kept):
+            now = rollout["positions"][steps.index((keep_from + t) * SUBSTEPS)].astype(np.float64)
+            kept_frames.append((now[embed_t] * embed_b[..., None]).sum(1) / scale + [0.0, floor, 0.0])
+        targets = np.stack(kept_frames)
+        drift = (0.0, 0.0)
+        if looped:
+            targets, drift = close_loop(targets)
+        fitted, errors = np.zeros((frames, len(cloth), 4, 4)), []
+        for t in range(frames):
+            full = np.zeros_like(pos)
+            held = np.einsum("vb,bij->vij", old_weights[fit_idx], moved[t])
+            full[fit_idx] = np.einsum("vij,vj->vi", held[:, :3, :3], pos[fit_idx]) + held[:, :3, 3]
+            full[fit_idx[on_garment]] = targets[t][g_of[fit_idx[on_garment]]]
+            m = fit_bones(pos, w, moved[t], cloth, fit_idx, full)
+            blend = np.einsum("vb,bij->vij", w[fit_idx], m)
+            skinned = np.einsum("vij,vj->vi", blend[:, :3, :3], pos[fit_idx]) + blend[:, :3, 3]
+            errors.append(np.linalg.norm(skinned - full[fit_idx], axis=1)[on_garment])
+            fitted[t] = m[cloth] @ rest_world[cloth]
+        if looped:
+            fitted[-1] = fitted[0]
+        results[f"cloth_world_{i}"] = fitted
+        e = np.concatenate(errors) * scale * 1000
+        report.append({"clip": i, "stretch_p99": round(stretch, 2), "loop_drift_mm": [round(d * scale * 1000, 1) for d in drift],
+                       "fit_mean_mm": round(float(e.mean()), 1), "fit_p95_mm": round(float(np.percentile(e, 95)), 1),
+                       "deepest_mm": round(max(r.get("body_max_depth_mm", 0.0) for r in rows), 1),
+                       "seconds": round(time.time() - clip_started, 1)})
+    if not len(pick):
+        report = [{"clip": i, "failed": "nothing holds the cloth up"} for i in range(int(data["clips"]))]
+    metrics = {"garment_vertices": int(len(new_v)), "garment_triangles": int(len(new_f)), "attached": int(len(pick)),
+               "loose_vertices": loose, "tubes": len(tubes),
+               "off_the_remesh_mm": round(float(off[g_held].max(initial=0.0)) * 1000, 1),
+               "prepared_seconds": round(prepared, 1), "clips": report}
+    np.savez(dest, metrics=json.dumps(metrics), **results)
+
+
+if __name__ == "__main__":
+    main()

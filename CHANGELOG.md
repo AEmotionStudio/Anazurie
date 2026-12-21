@@ -2,6 +2,10 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-21: NeDO for loose cloth
+
+- **Loose cloth can be simulated with NeDO** (Clothes settings, **Motion**: NeDO; springs stay the default). Animate runs NVIDIA's learned cloth solver on the cloth through each clip, against tubes round the legs and the floor, and fits the result back onto the Clothes step's bones, as turns and places, so every export plays it without physics. The dress hangs from the waist and takes the shape of each stepping leg. Tried on the dancer, the wizard and the pirate: it held on all three, and fits back to 14 to 42 mm on average. About 20 seconds more for two clips and under 1 GB of graphics memory; `scripts/setup-nedo.sh` sets it up. Where NeDO is not set up, the card is busy or a clip fails, that clip keeps the springs and gets a warning. Checked in Blender as GLB and FBX on the dancer.
+
 ## 2026-12-21: loose cloth on spring bones
 
 - **A new Clothes step** (off by default, between Rig and Hair) makes skirts, dresses and robes to the floor, coat tails and loincloths sway. It finds the cloth below the hips by slicing the legs, hangs up to eight chains of bones from the hips in it, binds the cloth to them and cuts a hem that is joined to the ankles free. Animate swings the new bones from where the legs would carry the cloth, keeps them out of the legs and holds how far they swing; Hair, Face and every export carry them. About 3 seconds, no graphics card. Tried on ten characters: cloth found on the dancer, the wizard, the pirate, the troll and the girl in the raincoat, and none on the five in trousers, armour or a body suit. Checked in Blender as GLB and FBX on the dancer.

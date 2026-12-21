@@ -1816,3 +1816,34 @@ A run of skirt slices from the top is the pelvis, not cloth, when, in its last t
 - **The open body.** NeDO needs a closed collider; ours is open where the dress joins it. Closed tubes for the arms and torso would also keep the hands out of the dress.
 - **Licences.** The checkpoint has no terms beyond the repository's Apache-2.0. A third-party copy calls it research-only, which is unconfirmed upstream. It was trained on HOOD, ContourCraft and VTO-Dataset garments with SMPL bodies.
 - Tried on one character only, the floor-length dress, which the springs handle least well.
+
+## NeDO as the Clothes stage's Motion (2026-12-21)
+
+The trial above became a setting. With **Motion** set to NeDO, the Clothes stage also writes `drape.npz`: which vertices are the garment's own surface (clothfind's cloth, without the shins a floor-length dress takes or the copies cut from the hem), the knees' height, and the weights as they were before the cloth bones. After the springs, Animate hands the model and the posed clips to `stages/clothes/drape.py`, which runs in NeDO's own environment (`scripts/setup-nedo.sh`: Python 3.12, torch 2.14.1+cu130, Warp 1.18.0, PyMeshLab 2025.7, NeDO at commit 7fdfb8c with its checksummed 2026-12-08 checkpoint). The cloth bones get its motion back as turn and place tracks. A clip that fails (edges stretched over 3 times at the 99th percentile, or an error) keeps the springs' swing, and the job gets a warning. So do all clips when NeDO is not set up or the card is busy. The scene is the trial's: the garment scaled to 1.7 m and held to the body where its mesh joins the rest above the knees, closed tubes for the thighs and shins, a floor, 10 still frames, 20 into the first pose, then three rounds of a loop (once for a clip that does not loop), 10 solver steps a frame.
+
+**What the stage needed beyond the trial:**
+
+- **The rest of the cloth holds on.** At first only the garment's vertices were fitted, and on the dancer's jog the shoes floated out ahead of the hem: the shins and the cut copies are on the cloth bones too, with nothing to hold them. Now every vertex on the cloth bones is fitted, the garment's to NeDO's cloth and the rest to where the old weights put them. Their fit error is not counted in the figures below.
+- **The remesh.** gpytoolbox's remesher (in the trial) keeps boundary vertices where they are. On the wizard's robe, whose hem is a thick shell with a flat, holed underside and whose boundary had edges up to 282 mm long, it left 135 slivers and edges down to 0.45 mm. NeDO blew up within the first still frames, with or without the leg tubes and with or without the robe's loose flap. Remeshed with PyMeshLab's isotropic remeshing instead (2 cm edges, kept within 5 mm of the surface), and with edges under 7 mm collapsed afterwards wherever that turns no triangle over and keeps the surface whole, the robe has 16 slivers and one edge under 5 mm, and NeDO held on it. The remesh is also closer to the model: its vertices sit at most 6 to 8 mm from it, against 16 to 44 mm before. PyMeshLab is GPL-3.0, as Anazurie is.
+- **Pieces held by nothing** (the wizard's 16-vertex scrap) are left out of the simulation; they follow the old weights.
+
+**Results** with the two library clips, on an RTX 4070. Stretch is the 99th percentile of the edges' length over their rest length. The fit is how far the fitted cloth lands from NeDO's, on average and at the 95th percentile. Drift is how far the last round ends from where it began, on average and at most; it is spread over the round.
+
+| Character | Clip | Stretch | Fit (mm) | Drift (mm) | Seconds |
+|---|---|---|---|---|---|
+| dancer | Walk_Relaxed | 1.36 | 21.8 / 51.4 | 35 / 146 | 13.7 |
+| dancer | Jog | 2.59 | 28.6 / 76.8 | 35 / 171 | 6.8 |
+| wizard | Walk_Relaxed | 1.30 | 27.8 / 63.7 | 21 / 137 | 11.5 |
+| wizard | Jog | 2.25 | 42.1 / 101.7 | 36 / 222 | 7.8 |
+| pirate | Walk_Relaxed | 1.70 | 14.0 / 31.1 | 49 / 224 | 10.7 |
+| pirate | Jog | 2.61 | 21.9 / 47.0 | 187 / 532 | 5.4 |
+
+Animate took 44 to 54 s, against about 31 to 33 s with the springs alone. NeDO itself took 18 to 22 s for the two clips, the start of its environment included. The cloth sank no more than 9 mm into the leg tubes. Nothing went below the floor beyond Animate's warning limit (the dancer's jog: 1.4 %). NeDO is not quite deterministic: the dancer's walk gave a stretch of 1.36 in one run and 1.41 in the next.
+
+**Seen in pictures** (Blender, six moments of each clip, side and front): the wizard's robe hangs and swings round the legs without passing through them. The dancer's shoes now stay at the hem. On the pirate, thin pieces of the bony shins and feet come away from the legs in both clips, with the springs as much as with NeDO, so this is the rig's doing (TODO).
+
+**The exports.** The dancer's GLB and FBX, read back in Blender, have rotation and location tracks on all 48 cloth bones in both clips. Each cloth bone is fitted on its own, so it moves apart from its parent: 0.3 m in the middle, at most 0.5 m, on a model 1.65 m tall. The skin is right, since only the bones' places in the world count for it; the chain just does not stay joined.
+
+**Tests:** `stages/tests/test_nedo.py` (11) covers what the stage hands over, welding and the joins, the short-edge collapse, unheld pieces, the attachment frame, the nearest place on a mesh, the timeline, closing a loop, the fit finding known motions, Kabsch, and the tracks putting the bones back where the fit put them. NeDO itself is not run in the tests.
+
+**Not solved:** the loops' drift (the pirate's jog is the worst, 19 cm on average); the arms, which are not colliders; the cloth bones' chains coming apart. Only these three characters and two clips were tried. A rerun of Animate on the same job was checked, after the fix for a name the clean-up of the old clip folders reused.

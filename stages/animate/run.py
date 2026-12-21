@@ -48,6 +48,7 @@ from riglib import BONES, Rig, draw, edges_of, humanoid, rotation, shortest_turn
 from stagelib import Stage  # noqa: E402
 
 import beasts  # noqa: E402
+import cloth as nedo_cloth  # noqa: E402
 import creature  # noqa: E402
 import library  # noqa: E402
 import own as own_clips  # noqa: E402
@@ -895,6 +896,38 @@ def run_kimodo(stage: Stage, wanted: list[tuple[str, str]], kept: Path) -> list[
     return [kept / f"clip{i:02d}.npz" for i in range(len(wanted))]
 
 
+def drape_cloth(stage: Stage, rig: Rig, clips: list[dict], weights: np.ndarray, doubts: list[str]) -> dict | None:
+    """When the clothes stage asked for NeDO: the cloth simulated through the clips, the result on the cloth bones, and
+    the shapes and the floor measured again. Where NeDO is missing or fails, the springs' swing stays, with a warning."""
+    made = outputs_of(stage, "clothes")
+    path = stage.job_path(made["drape"]) if made.get("drape") else None
+    if path is None or not path.is_file() or not clips:
+        return None
+    if not nedo_cloth.ready():
+        doubts.append("NeDO is not set up (scripts/setup-nedo.sh), so the cloth swings on springs.")
+        return {"failed": "not set up"}
+    try:
+        stage.require_free_gpu("cloth", 2000)
+    except SystemExit as busy:
+        doubts.append(f"The cloth swings on springs: {busy}")
+        return {"failed": "the graphics card is busy"}
+    stage.progress("cloth", 0.91, "Simulating the cloth with NeDO")
+    data = np.load(path)
+    draped = nedo_cloth.drape(rig, clips, dict(data), stage.out_dir / "_nedo", stage.log)
+    if "failed" in draped:
+        doubts.append(f"The cloth swings on springs: {draped['failed']}")
+        return draped
+    failed = [name for name, row in draped["clips"].items() if "failed" in row]
+    if failed:
+        doubts.append(f"NeDO failed on {', '.join(failed)}, so the cloth swings on springs there.")
+    for clip in clips:
+        if clip["name"] in draped["clips"] and clip["name"] not in failed:
+            clip["shapes"] = springs.shapes(rig, clip, weights)
+            clip["metrics"]["below_floor"], clip["metrics"]["below_floor_part"] = below_floor(
+                rig, weights, clip["shapes"], float(rig.positions[:, 1].min()))
+    return draped
+
+
 def main() -> None:
     stage = Stage(STAGE_DIR)
     params = stage.params
@@ -1091,6 +1124,11 @@ def main() -> None:
                     rig, weights, clip["shapes"], float(rig.positions[:, 1].min()))
         lap("swing")
 
+    # The clothes stage's NeDO motion: the cloth simulated through each clip and put back on its bones (cloth.py).
+    draped = drape_cloth(stage, rig, clips, weights, doubts)
+    if draped:
+        lap("cloth")
+
     stage.progress("write", 0.93, "Writing the animated model")
     out = stage.out_dir / "animated.glb"
     write_animated(out, source, fit, clips)
@@ -1107,7 +1145,9 @@ def main() -> None:
         "bones_swinging": [rig.names[k] for k in loose],
         "model": model,
         # For the licences that go with the result: the motion model only when it made some of the clips.
-        "used_models": [model] * (model != "library" and len(clips) > len(picked)) + ["mesh2motion"] * any("title" not in clip for clip in picked),
+        "used_models": [model] * (model != "library" and len(clips) > len(picked)) + ["mesh2motion"] * any("title" not in clip for clip in picked)
+        + ["nedo"] * any("failed" not in row for row in (draped or {}).get("clips", {}).values()),
+        **({"cloth": draped} if draped else {}),
         **({"skeleton": guide.kind if guide else "animal"} if not isinstance(fit, Fit) else {
             "bones_without_a_part": [BONES[convention][j] for j in range(22) if fit.link[j] < 0],
             "sides_swapped": fit.sides_swapped,

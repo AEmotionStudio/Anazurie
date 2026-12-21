@@ -14,6 +14,10 @@ The animate stage swings these bones like any other loose bone, with three thing
 
 Cloth all round the legs from the hips to the ankles (a long dress, a robe) hides legs that were never modelled whole:
 whatever is under it above the ankles goes with it, it is carried fully by the legs and swings less.
+
+With Motion set to NeDO, the stage also writes which vertices are the cloth's own surface (drape.npz). The animate
+stage then has NeDO simulate that surface through each clip, after the springs, and puts the result back on these
+same bones (drape.py); where NeDO is missing or fails, the springs' swing stays.
 """
 
 from __future__ import annotations
@@ -31,7 +35,7 @@ sys.path.insert(0, str(STAGE_DIR))
 sys.path.append(str(STAGE_DIR.parent / "face"))
 
 from riglib import welded  # noqa: E402
-from skinlib import Model, add_bones, chain_weights, write  # noqa: E402
+from skinlib import Model, add_bones, chain_weights, top_four, write  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
 import clothfind  # noqa: E402
@@ -216,6 +220,7 @@ def dress(model: Model, sectors: int) -> dict:
     cloth = cloth | (both & (pos0[:, 1] < knees))
     cut = cut_hem(model, cloth, knees)
     cloth = np.concatenate([cloth, np.ones(cut, bool)])
+    old_weights = model.weights.copy()  # for NeDO: where the model's own bones carried everything, before the cloth bones
     pos = model.pos
     legs = [leg_line(rig, s) for s in ("Left", "Right")]
 
@@ -252,6 +257,8 @@ def dress(model: Model, sectors: int) -> dict:
         "joints_per_chain": [len(c) for c in chains], "directions": [int(round(np.degrees(a))) for a in angles],
         "long_closed": found.long_closed, "cut_vertices": int(cut), "carry": carry, "max_angle": widest,
         "colliders": colliders, "rings": found.kinds, "_chains": chains, "_cloth": cloth,
+        # for NeDO: the cloth's own surface (not what goes with it under a long dress, nor the hem's cut copies)
+        "_surface": np.concatenate([found.cloth, np.zeros(cut, bool)]), "_knees": knees, "_old": old_weights,
     }
 
 
@@ -282,13 +289,23 @@ def main() -> None:
         return
     stage.progress("writing", 0.8)
     chains, cloth = metrics.pop("_chains"), metrics.pop("_cloth")
+    surface, knees, old = metrics.pop("_surface"), metrics.pop("_knees"), metrics.pop("_old")
     out = stage.out_dir / "clothed.glb"
     write(model, out)
     sheet(model, cloth, chains, stage.out_dir / "clothes.png")
+    outputs = {"mesh": stage.relative(out), "sheet": stage.relative(stage.out_dir / "clothes.png")}
+    metrics["motion"] = params["motion"]
+    metrics["used_models"] = []  # NeDO, when chosen, runs in the animate stage, which names it
+    drape = stage.out_dir / "drape.npz"
+    drape.unlink(missing_ok=True)
+    if params["motion"] == "nedo":
+        joints, weights = top_four(old)
+        np.savez(drape, garment=surface, knees=knees, old_joints=joints.astype(np.int32), old_weights=weights.astype(np.float32))
+        outputs["drape"] = stage.relative(drape)
     metrics["seconds"] = round(time.time() - started, 1)
     stage.log(f"{metrics['cloth_vertices']} cloth vertices, {metrics['chains']} chains, {metrics['bones']} bones"
               + (", to the ankles all round" if metrics["long_closed"] else ""))
-    stage.finish({"mesh": stage.relative(out), "sheet": stage.relative(stage.out_dir / "clothes.png")}, metrics)
+    stage.finish(outputs, metrics)
 
 
 if __name__ == "__main__":

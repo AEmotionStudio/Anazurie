@@ -1,0 +1,205 @@
+"""The NeDO motion for loose cloth, without NeDO: what the clothes stage hands over, the garment's mesh made ready for the
+solver (welded, its joins found, short edges collapsed, unheld pieces left out), the clip's timeline and loop, the fit of
+the cloth bones to the simulated cloth, and its tracks turned back into the same bones' places."""
+
+import sys
+
+import numpy as np
+from conftest import STAGES, load
+from test_clothes import FIGURE, dressed, skinlib, still_clip, write_figure
+
+sys.path[:0] = [str(STAGES / "clothes")]
+clothes = load("clothes")
+import drape  # noqa: E402
+
+load("animate")
+import cloth  # noqa: E402
+import springs  # noqa: E402
+from riglib import Rig  # noqa: E402
+
+
+def grid(n=6, step=0.02):
+    """A flat square of n x n vertices in the xz plane, two triangles to a square, all facing up."""
+    x, z = np.meshgrid(np.arange(n) * step, np.arange(n) * step)
+    v = np.stack([x.ravel(), np.zeros(n * n), z.ravel()], axis=1)
+    f = []
+    for i in range(n - 1):
+        for j in range(n - 1):
+            a = i * n + j
+            f += [(a, a + n, a + 1), (a + 1, a + n, a + n + 1)]
+    return v, np.array(f)
+
+
+def normals(v, f):
+    n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+    return n / np.linalg.norm(n, axis=1, keepdims=True)
+
+
+def turn(axis, degrees):
+    """A 4 x 4 turn about an axis through the origin."""
+    from scipy.spatial.transform import Rotation
+
+    m = np.eye(4)
+    m[:3, :3] = Rotation.from_rotvec(np.radians(degrees) * np.asarray(axis, float) / np.linalg.norm(axis)).as_matrix()
+    return m
+
+
+# -- what the clothes stage hands over ---------------------------------------------------------------------------------
+
+
+def test_the_clothes_stage_hands_over_the_surface_and_the_weights_before_the_cloth_bones(tmp_path):
+    model = skinlib.Model(dressed(tmp_path, hem=.04))
+    before = len(model.rig.names)
+    made = clothes.dress(model, 8)
+    surface, old = made["_surface"], made["_old"]
+    assert made["long_closed"]
+    # one row for every vertex, any copies cut from the hem included, which are no part of the cloth's surface
+    assert len(surface) == len(old) == len(model.pos)
+    assert not surface[len(surface) - made["cut_vertices"]:].any()
+    # the surface is the dress alone: the shins under it go with the cloth bones too, but NeDO gets no shins to simulate
+    assert (made["_cloth"] | ~surface).all() and surface.sum() < made["_cloth"].sum()
+    # the old weights hold everything with the model's own bones; the new ones moved the cloth onto the cloth bones
+    assert old.shape[1] == before and np.allclose(old.sum(axis=1), 1, atol=1e-5)
+    assert model.weights[surface][:, before:].sum(axis=1).max() > 0.99
+    assert .06 < made["_knees"] < .48
+
+
+# -- the garment's mesh ------------------------------------------------------------------------------------------------
+
+
+def test_the_garment_is_welded_across_seams_and_joined_where_it_meets_the_rest():
+    v, f = grid(4)
+    # the top row is the rest of the model; a copy of a middle vertex makes a seam in the garment
+    pos = np.r_[v, v[5:6]]  # vertex 16, a copy of 5 that one triangle uses
+    faces = f.copy()
+    first_use = np.nonzero((faces == 5).any(axis=1))[0][0]
+    faces[first_use][faces[first_use] == 5] = 16
+    garment = np.r_[v[:, 2] < 0.05, True]
+    first, g_of, tris = drape.garment_of(pos, faces, garment)
+    assert len(first) == garment.sum() - 1  # the copy is welded to its twin
+    assert g_of[5] == g_of[16] and (g_of[~garment] == -1).all()
+    assert garment[faces].all(axis=1).sum() == len(tris)
+    # the garment's top edge (z = 0.04) meets the rest's triangles, and nowhere else
+    joins = drape.joined(pos, faces, garment, first, above=-1.0)
+    met = sorted(int(round(pos[first[g], 0] / 0.02)) for g in joins)
+    assert met == [0, 1, 2, 3] and all(np.isclose(pos[first[g], 2], 0.04) for g in joins)
+    for g, (t, slot) in joins.items():
+        assert not garment[faces[t]].all() and np.allclose(pos[faces[t, slot]], pos[first[g]])
+
+
+def test_short_edges_are_collapsed_and_the_surface_stays_whole():
+    v, f = grid(6)
+    v[14, 0] = v[15, 0] - 0.002  # one edge of 2 mm in the middle
+    nv, nf = drape.collapse_short(v, f, 0.007)
+    e = np.unique(np.sort(np.r_[nf[:, [0, 1]], nf[:, [1, 2]], nf[:, [2, 0]]], axis=1), axis=0, return_counts=True)
+    length = np.linalg.norm(nv[e[0][:, 0]] - nv[e[0][:, 1]], axis=1)
+    assert length.min() > 0.007 and (e[1] <= 2).all()
+    assert len(nv) == len(v) - 1 and len(nf) == len(f) - 2
+    assert (normals(nv, nf)[:, 1] > 0.9).all()  # nothing turned over
+    # the edge round the square stays where it was
+    rim = (np.isclose(v[:, 0], 0) | np.isclose(v[:, 0], 0.1) | np.isclose(v[:, 2], 0) | np.isclose(v[:, 2], 0.1))
+    assert all(np.isclose(np.linalg.norm(nv - p, axis=1), 0).any() for p in v[rim])
+
+
+def test_a_piece_nothing_holds_is_left_out():
+    v, f = grid(3)
+    w, g = grid(3)
+    faces = np.r_[f, g + len(v)]
+    attached = np.zeros(2 * len(v), bool)
+    attached[0] = True
+    held = drape.held_pieces(faces, 2 * len(v), attached)
+    assert held[: len(v)].all() and not held[len(v):].any()
+
+
+def test_the_attachment_frame_is_a_right_handed_turn():
+    tri = np.array([[[0, 0, 0], [2, 0, 0], [1, 0, -3]], [[1, 1, 1], [1, 2, 1], [3, 1, 1]]], float)
+    b = drape.triangle_basis(tri)
+    assert np.allclose(b.transpose(0, 2, 1) @ b, np.eye(3)) and np.allclose(np.linalg.det(b), 1)
+    assert np.allclose(b[0][:, 0], [1, 0, 0]) and np.allclose(b[0][:, 2], [0, 1, 0])
+
+
+def test_the_nearest_place_on_the_triangles_is_found():
+    v, f = grid(4)
+    points = np.array([[0.031, 0.05, 0.012], [0.055, -0.02, 0.003]])
+    t, bary, d = drape.closest_on_triangles(points, v, f)
+    on = (bary[:, :, None] * v[f[t]]).sum(axis=1)
+    assert np.allclose(on, [[0.031, 0, 0.012], [0.055, 0, 0.003]]) and np.allclose(d, [0.05, 0.02])
+    # beyond the mesh's edge the place found is near, though not always the nearest
+    _, _, d = drape.closest_on_triangles(np.array([[-0.01, -0.02, 0.03]]), v, f)
+    assert np.hypot(0.01, 0.02) <= d[0] < 0.03
+
+
+# -- the timeline, the loop and the fit --------------------------------------------------------------------------------
+
+
+def test_a_looped_clip_runs_round_and_the_last_round_is_kept():
+    order, first, kept = drape.timeline(11, looped=True)
+    lead = drape.STILL + drape.RAMP
+    assert (order[:lead] == -1).all() and len(order) == lead + drape.LOOPS * 10 + 1
+    assert kept == 11 and order[first: first + kept].tolist() == [*range(10), 0]
+    order, first, kept = drape.timeline(11, looped=False)
+    assert len(order) == lead + 11 and order[first: first + kept].tolist() == list(range(11))
+
+
+def test_closing_a_loop_spreads_its_drift():
+    rng = np.random.default_rng(1)
+    targets = rng.normal(size=(9, 5, 3))
+    closed, (mean, largest) = drape.close_loop(targets)
+    assert np.allclose(closed[0], targets[0]) and np.allclose(closed[-1], closed[0])
+    size = np.linalg.norm(targets[0] - targets[-1], axis=1)
+    assert np.isclose(mean, size.mean()) and np.isclose(largest, size.max())
+
+
+def test_the_fit_finds_the_bones_motions_again():
+    # two cloth bones holding a strip between them, blended in the middle, and one body bone that moves too
+    x = np.linspace(0, 1, 21)
+    pos = np.stack([x, np.zeros_like(x), np.zeros_like(x)], axis=1)
+    pos = np.r_[pos, pos + [0, 0.1, 0]]
+    s = np.clip((pos[:, 0] - 0.4) / 0.2, 0, 1)
+    weights = np.zeros((len(pos), 3))
+    weights[:, 1], weights[:, 2] = 1 - s, s
+    weights[:3, 0], weights[:3, 1] = 0.5, 0.5
+    truth = np.stack([turn([0, 1, 0], 10), turn([0, 0, 1], 25), turn([1, 0, 0], -30)])
+    truth[1, :3, 3], truth[2, :3, 3] = [0.05, 0, 0], [0, 0.1, -0.05]
+    blend = np.einsum("vb,bij->vij", weights, truth)
+    target = np.einsum("vij,vj->vi", blend[:, :3, :3], pos) + blend[:, :3, 3]
+    start = np.stack([truth[0], np.eye(4), np.eye(4)])
+    m = drape.fit_bones(pos, weights, start, [1, 2], np.arange(len(pos)), target, sweeps=30)
+    assert np.allclose(m[0], truth[0])
+    blend = np.einsum("vb,bij->vij", weights, m)
+    assert np.abs(np.einsum("vij,vj->vi", blend[:, :3, :3], pos) + blend[:, :3, 3] - target).max() < 1e-3
+
+
+def test_kabsch_finds_a_rigid_motion():
+    rng = np.random.default_rng(2)
+    p = rng.normal(size=(30, 3))
+    m = turn([1, 2, 3], 40)
+    m[:3, 3] = [1, -2, 0.5]
+    q = p @ m[:3, :3].T + m[:3, 3]
+    assert np.allclose(drape.kabsch(p, q, np.ones(len(p))), m)
+
+
+# -- back on the bones -------------------------------------------------------------------------------------------------
+
+
+def test_the_tracks_put_the_cloth_bones_where_the_fit_put_them(tmp_path):
+    chain = [("Cloth1", "Hips", (0, .48, .12), (0, .36, .12)), ("Cloth2", "Cloth1", (0, .36, .12), (0, .22, .12))]
+    rig = Rig(write_figure(tmp_path / "skirted.glb", FIGURE + chain))
+    frames = 7
+    hips = np.stack([np.zeros(frames), np.full(frames, .5), np.linspace(0, .2, frames)], axis=1)
+    clip = still_clip(rig, hips)
+    world = springs._posed(rig, clip)
+    bones = [rig.names.index("Cloth1"), rig.names.index("Cloth2")]
+    # each cloth bone turned and moved its own way in each frame, apart from its parent
+    wanted = world[:, bones].copy()
+    for t in range(frames):
+        for n, k in enumerate(bones):
+            m = turn([1, n, 2 - t], 8 * t + 5 * n)
+            m[:3, 3] = [0.01 * t, -0.02 * n, 0.03]
+            wanted[t, n] = m @ wanted[t, n]
+    turns, places = cloth.as_tracks(rig, world, wanted, bones)
+    clip["tracks"].update(turns)
+    clip["place"].update(places)
+    assert np.allclose(springs._posed(rig, clip)[:, bones], wanted, atol=1e-9)
+    for q in turns.values():  # no flips from one frame to the next
+        assert ((q[1:] * q[:-1]).sum(axis=1) > 0).all()

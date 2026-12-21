@@ -480,3 +480,20 @@ files = [
   "stages/hair/.venv/bin/python",
 ]
 run = ["scripts/setup-hair.sh"]
+
+[[model]]
+id = "nedo"
+title = "NeDO, learned cloth solver"
+use = "Simulates loose cloth against the legs through each clip, for the clothes stage's NeDO motion; put back on the cloth bones. A few seconds a clip and under 1 GB of graphics memory"
+size_gb = 0.01
+licence = "Apache-2.0 (code, and the checkpoint shipped in the same repository)"
+url = "https://github.com/zhojyu/nedo"
+terms = "open"
+note = "The checkpoint has no terms of its own beyond the repository's Apache-2.0; a third-party copy calls it research-only, which its authors have not said. It was trained on HOOD, ContourCraft and VTO-Dataset garments with SMPL bodies. The garment is remeshed with PyMeshLab (GPL-3.0, as Anazurie)."
+sets = ["best"]
+files = [
+  "stages/clothes/vendor/nedo/infer.py",
+  "stages/clothes/vendor/nedo/checkpoints/2026-12-08.pt",
+  "stages/clothes/vendor/venv/bin/python",
+]
+run = ["scripts/setup-nedo.sh"]

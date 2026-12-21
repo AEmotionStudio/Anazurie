@@ -1373,3 +1373,18 @@ TRELLIS.2 sometimes puts a flat slab under a character's feet, as wide as the mo
 
 On the rat, one hull holds both outstretched arms and the chest, and one the hips and both legs; asking for more hulls only splits off claws and tail pieces. For characters, decompose each PartLLM part on its own (or use a capsule per bone, as engines usually do for rigged characters). Its "winding conflicts" (148 on the beaver) match our own count of places where the surface passes through itself. Not built into the export yet.
 
+
+## Props written as code by a local model: sand3d and Sculta (2026-12-20)
+
+Could a local language model, through Ollama, write sand3d or Sculta programs for game props? Two models that fit the 12 GB card: Qwen2.5-Coder 14B (Q4, 9 GB) and Gemma 4 12B (an abliterated copy already installed). Eight props: barrel, treasure chest, longsword, lantern, chair, stone well, street lamp, pine tree. Each tool's own guidance for language models was the system prompt: sand3d's `docs/api.md` and `docs/guidelines.md` (about 16k tokens), Sculta's `SKILL.md` and `sculta spec` (about 5k tokens). Temperature 0.2, one answer, and if it failed, one fix with the error shown. sand3d ran in a sandbox (bubblewrap, no network, read-only system); Sculta with `--strict --scene`, as its guide says.
+
+| Model, tool | Ran first time | Ran after one fix | Looks like the prop | Time per answer |
+|---|---|---|---|---|
+| Qwen2.5-Coder, sand3d | 3 of 8 | 4 of 8 | 1 (a chest as a box) | 2.5–5 min (28 % of the model on the CPU at 24k context) |
+| Qwen2.5-Coder, Sculta | 2 of 8 | 3 of 8 | 3 (barrel, chest as a box, lamp without its arm) | 30–60 s |
+| Gemma 4 12B, sand3d | 0 of 8 | 1 of 8 | 0 (two boxes) | 10–90 s, often running to the 4,096-token limit |
+| Gemma 4 12B, Sculta | 1 of 8 | 3 of 8 | 1 (a well as a stone drum) | 10–60 s |
+
+The errors are the language itself, not modelling: sand3d — material presets that don't exist (`wood`, `stone`), arguments that don't exist, a profile revolved across its axis (twice, after being told), the tree built in millimetres (1 cm tall); Sculta — invented syntax (`{ }` blocks, `:`, Python list comprehensions), missing arguments, a scene of parts flung apart. Nothing that ran was close to a usable game prop: no chair had a seat, no lantern had panes, the sword and the tree failed in all four runs.
+
+**Verdict:** a 12–14B local model cannot write either language yet; the props it makes are worse than what TRELLIS.2 makes from a picture in a minute. The pieces work (sandbox, Sculta's checks, rendering, about 1 s to build a program), so try again with a larger local model (a 30B mixture-of-experts coder with part of it in system memory), with Sculta's GBNF grammar forcing valid syntax (needs llama.cpp's server; Ollama takes only JSON schemas), and with more fix rounds. Not built.

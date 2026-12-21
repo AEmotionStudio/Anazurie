@@ -109,7 +109,7 @@ Not checked: TripoSF, CraftsMan3D, LATTICE.
 
 ### Shapes written as code (for a language model to write)
 
-Not models: libraries in which a program describes a shape, made so that a language model can write the program. Neither makes organic characters; both suit props, scenery and hard-surface parts. Anazurie has no language model to drive them yet.
+Not models: libraries in which a program describes a shape, made so that a language model can write the program. Neither makes organic characters; both suit props, scenery and hard-surface parts. Anazurie has no language model to drive them yet. **Tried 2026-12-20** with Qwen2.5-Coder 14B and Gemma 4 12B through Ollama on eight props: 1–4 of 8 programs ran per model and tool, and none of the props was usable (`docs/build-plan.md`). Worth another try with a bigger local model and Sculta's grammar.
 
 | Tool | What it does | Licence | Class | Notes |
 |---|---|---|---|---|

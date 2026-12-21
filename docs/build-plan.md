@@ -1499,3 +1499,20 @@ PartLLM's split takes about 65 s of the part-by-part time. Rendered in Blender, 
 **So:** LATO.2 part by part (built 2026-12-20) fixes realistic faces as well as the hands and horns seen before, on all five characters tried so far. Its cost: about two more minutes, PartLLM among the models and about 8 GB of graphics memory. With it as the default, a missing PartLLM should fall back to plain LATO.2 with a warning rather than stop.
 
 **Made the default (2026-12-21).** The retopo setting **Way of making it** is now `auto`: the server takes LATO.2 part by part when LATO.2 and PartLLM are both set up and accepted, otherwise plain LATO.2 (the order of the stage's `[[requires]]`). A job made with plain LATO.2 while PartLLM is missing gets a warning saying why its faces may come out rough. Started by hand, the stage makes the same choice itself.
+
+## Face shapes on a game model: first prototype (2026-12-21)
+
+ICT-FaceKit's Light model is MIT with its 53 expression shapes (read from the repository's LICENSE and README), so it is the template. A prototype in the scratch folder, about 9 s a character on the processor:
+
+1. The skin the Head bone moves is drawn from the front with its texture by a small orthographic renderer in numpy (the stage needs one; Blender is not used), keeping for each pixel the triangle and the place in it.
+2. MediaPipe's Face Landmarker finds 478 points; 68 of them, in the common 68-point layout, are taken back through their pixels to places on the mesh.
+3. The ICT head is scaled, turned and moved onto the 51 inner points (brows, nose, eyes, mouth; the jaw line is left out, unreliable on stylised faces), then a thin-plate warp lands those points exactly on ours. Mean gap after the first step: 8–9 % of the eye-to-eye width.
+4. Each vertex of our head takes the nearest place on the warped template's face area and that place's expression offsets, stretched by the warp's local stretch, and fading out where the template is not near our surface.
+5. A blink is scaled so that the middle of the upper lid meets the lower lid: by 2.2 on the cartoon girl's large eyes, 1.36 on the goblin's.
+
+| On the game model of | Blink | Smile | Brows up | Jaw open |
+|---|---|---|---|---|
+| Cartoon girl | closes most of the way; a sliver of the painted eye stays, the mesh having few vertices across the eye | good | slight | chin drops, lips stretch but stay shut |
+| Goblin | closes nearly fully | good | slight | as for the girl |
+
+**Next:** more vertices around the eyes and mouth; cut the lips and add a simple mouth inside, so the jaw opens; then the stage: shapes into the GLB as morph targets and into FBX as blend shapes, a blink and some mouth movement in the idle clip, checked in Blender, three.js and Unity. People only at first (animals need another way to find the face).

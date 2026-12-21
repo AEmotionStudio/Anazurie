@@ -51,6 +51,7 @@ import beasts  # noqa: E402
 import creature  # noqa: E402
 import library  # noqa: E402
 import own as own_clips  # noqa: E402
+import springs  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
 NODES = STAGE_DIR / "vendor" / "comfy_nodes"
@@ -1054,6 +1055,15 @@ def main() -> None:
         clips.append({"name": name, "frames": len(turn), "tracks": rotations, "place": place, "metrics": metrics, "shapes": shapes})
     lap("fit")
 
+    # Ears, tails, wings and the like that no clip moves swing after the body (springs.py).
+    loose = springs.loose_bones(rig, clips, bool(guide and guide.limbless) or bool(target and target.limbless)) if params["secondary"] else []
+    if loose:
+        stage.progress("swing", 0.9, "Letting the loose parts swing")
+        stage.log(f"bones that swing after the body: {[rig.names[k] for k in loose]}")
+        for clip in clips:
+            clip["metrics"]["swing"] = springs.swing(rig, clip, loose, clip["metrics"]["looped"], params["looseness"])
+        lap("swing")
+
     stage.progress("write", 0.93, "Writing the animated model")
     out = stage.out_dir / "animated.glb"
     write_animated(out, source, fit, clips)
@@ -1067,6 +1077,7 @@ def main() -> None:
     stage.finish({"mesh": stage.relative(out), "clips": stage.relative(picture)}, {
         "clips": {clip["name"]: clip["metrics"] for clip in clips},
         "bones_moved": sorted({rig.names[k] for clip in clips for k in clip["tracks"]}),
+        "bones_swinging": [rig.names[k] for k in loose],
         "model": model,
         # For the licences that go with the result: the motion model only when it made some of the clips.
         "used_models": [model] * (model != "library" and len(clips) > len(picked)) + ["mesh2motion"] * any("title" not in clip for clip in picked),

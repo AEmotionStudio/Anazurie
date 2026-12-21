@@ -1427,3 +1427,29 @@ Hullyeah took 0.3 s on 10k triangles in the earlier trial; a Godot export of the
 - Godot turning the `-convcolonly` nodes into bodies.
 - How far away Unity switches between levels; its default heights of 25 %, 12.5 % and 1 % were kept.
 - The Unity package of a model without a skeleton opened in Unity; only its `collision.fbx` was.
+
+## Secondary motion in the animate stage (2026-12-21)
+
+**Built.** `stages/animate/springs.py`, run after the clips are fitted and before they are written. Settings **Swing loose parts** (on by default) and **Looseness** (0–1, default 0.5).
+
+- **Which bones.** Those that no clip turns and that hold no bone a clip turns, that carry some skin and have a length: to the child carrying the most skin, or for an end bone, to the middle of its own skin (so the beaver's ears, which are end bones, count). Left out: bones hanging from the end of a moving line (fingers, toes) unless that end is the head; any bone named hand, foot, toe, finger or weapon or under one; and every bone of a body without limbs, whose whole length the clips move.
+- **How.** Each bone's far end is a weight pulled towards where the clip puts it (Verlet, 4 steps a frame, a spring of 5 swings a second at looseness 0 down to 1.2 at 1, damping 0.35 of critical). The bone keeps its length. Its end stays above the floor, but is never held higher than the clip itself holds it (the first version held every end 2 % of the size above the floor, which folded the dragon's low tail upward). The turns go into the clip as ordinary rotation tracks, so every export and engine plays them. A loop is run three times and the last kept; a still pose stays exactly still.
+- Clothes and hair on people have no bones of their own, so nothing swings on the benchmark's people; that is the next step (TODO section 8).
+
+**Measured** (looseness 0.5; "swung" is the largest distance between a bone's end and its pose in the clip, "seam" the jump where a loop meets its start, both as shares of the model's size).
+
+| Character | Bones that swing | Clip | Swung | Seam | Time |
+|---|---|---|---|---|---|
+| Beaver | ears (bone_7, bone_8 and their root bone_6), tail bone_55–58 | Idle / Walk / Run | 1.1 % / 3.6 % / 11.6 % | 0 | 0.3–0.5 s |
+| Dragon (benchmark) | tail bone_60–68, the wing and membrane chains bone_20–31, 38–39, 41–47, the neck bone_4–6 | Walk / Fly | 15.4 % / 18.8 % | 0.12 % / 0 | 1.3 s / 4.4 s |
+| Horse | none: its clips already move its tail and head | | | | |
+| Dog | none found | | | | |
+| Dancer, wizard, child | none: no loose bones | | | | |
+| Snake | none: no limbs | | | | |
+
+A whole animate run on a copy of the beaver job: the swing step took 1.8 s.
+
+**Checked in Blender**, rendered before and after: the beaver's tail trails and swings in Run and stays on the floor, with no torn skin. The dragon's tail trails in Fly, and its wing membrane turns as the body bobs instead of staying rigid. The dragon's skeleton was read oddly by the rigger (its "Head" bone leads into a wing, and its real neck is bone_4–6), so its neck swings too; it lags behind the body rather than staying stiff.
+
+Tests: `stages/tests/test_springs.py` (a block figure with a three-bone tail): the tail is picked and nothing else; a still pose adds no tracks; a swaying loop swings and closes; a dropping body keeps the tail above the floor; hands, feet, toes and limbless bodies are left alone.
+

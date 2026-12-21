@@ -51,7 +51,7 @@ FORMATS = ("obj", "fbx", "glb", *SHAPES, *ENGINES)
 FILES = {"obj": "model_obj.zip", "fbx": "model.fbx", "glb": "model.glb", "stl": "model.stl", "3mf": "model.3mf", "parts_stl": "parts_stl.zip",
          "godot": "character_godot.zip", "unity": "character_unity.zip", "unreal": "character_unreal.zip"}
 # The stages whose model can be exported, most finished first, and what each adds.
-SOURCES = (("face", "face"), ("animate", "animated"), ("hair", "rigged"), ("rig", "rigged"), ("lowbake", "game"), ("bake", "detailed"), ("texture", "detailed"))
+SOURCES = (("face", "face"), ("animate", "animated"), ("hair", "rigged"), ("clothes", "rigged"), ("rig", "rigged"), ("lowbake", "game"), ("bake", "detailed"), ("texture", "detailed"))
 
 
 def outputs_of(stage: Stage, name: str) -> dict:

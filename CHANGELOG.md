@@ -2,6 +2,11 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-21: loose cloth on spring bones
+
+- **A new Clothes step** (off by default, between Rig and Hair) makes skirts, dresses and robes to the floor, coat tails and loincloths sway. It finds the cloth below the hips by slicing the legs, hangs up to eight chains of bones from the hips in it, binds the cloth to them and cuts a hem that is joined to the ankles free. Animate swings the new bones from where the legs would carry the cloth, keeps them out of the legs and holds how far they swing; Hair, Face and every export carry them. About 3 seconds, no graphics card. Tried on ten characters: cloth found on the dancer, the wizard, the pirate, the troll and the girl in the raincoat, and none on the five in trousers, armour or a body suit. Checked in Blender as GLB and FBX on the dancer.
+- **No false floor warning for swung parts.** Animate measured how far a clip reaches below the floor before the loose parts swung, so a long dress's bones, hanging straight from the hips, sank 7 % into the floor in a jog and the clip got a warning. The floor and the Clips picture are now taken from the clip as written.
+
 ## 2026-12-21: hair cards on spring bones
 
 - **A new Hair step** (off by default) gives a rigged character hair cards on bones that swing when it moves. It finds the hair on the model by face parsing of pictures from all round the head, and HairDeck draws cards and chains of bones for that hair. The model's own hair is drawn in a little under the cards and bound to the same bones. Animate swings the new bones after the body; the face step and every export carry them. About 35 seconds and 1.2 GB of graphics memory; characters with no face MediaPipe recognises are passed over. Tried on four characters (girl with pigtails, dancer, wizard, man in a suit); checked in Blender as GLB and FBX.

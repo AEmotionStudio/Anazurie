@@ -9,6 +9,7 @@ from riglib import Rig
 
 sys.path[:0] = [str(STAGES / "hair"), str(STAGES / "face")]
 hair = load("hair")
+import skinlib  # noqa: E402
 load("animate")
 import cards  # noqa: E402
 import hairfind  # noqa: E402
@@ -19,7 +20,7 @@ from glblib import accessor, read_glb  # noqa: E402
 def test_chain_weights_grow_from_the_root_and_blend_across_joints():
     joints = np.array([[0, 1.0, 0], [0, 0.8, 0], [0, 0.6, 0], [0, 0.4, 0]])
     points = np.array([[0.01, 1.0, 0], [0.01, 0.9, 0], [0.01, 0.81, 0], [0.01, 0.5, 0], [0.01, 0.4, 0]])
-    w, strength = hair.chain_weights(points, joints, [5, 6, 7], ramp=0.05, count=9)
+    w, strength = skinlib.chain_weights(points, joints, [5, 6, 7], ramp=0.05, count=9)
     assert strength[0] == 0 and (strength[1:] == 1).all()
     assert np.allclose(w.sum(axis=1), strength)
     assert w[1, 5] == 1  # the middle of the first segment follows its bone alone
@@ -32,24 +33,24 @@ def test_the_nearest_chain_within_reach():
     a = np.array([[0, 1.0, 0], [0, 0.5, 0]])
     b = np.array([[1, 1.0, 0], [1, 0.5, 0]])
     points = np.array([[0.1, 0.7, 0], [0.8, 0.7, 0], [0.5, 0.7, 0], [3, 0.7, 0]])
-    assert hair.nearest_chain(points, [a, b], reach=0.45).tolist() == [0, 1, -1, -1]
-    assert hair.nearest_chain(points, [], reach=1).tolist() == [-1] * 4
+    assert skinlib.nearest_chain(points, [a, b], reach=0.45).tolist() == [0, 1, -1, -1]
+    assert skinlib.nearest_chain(points, [], reach=1).tolist() == [-1] * 4
 
 
 def test_bones_added_under_the_head_and_written_with_their_binding(tmp_path):
-    model = hair.Model(write_figure(tmp_path / "figure.glb"))
+    model = skinlib.Model(write_figure(tmp_path / "figure.glb"))
     head = model.rig.names.index("Head")
     before = len(model.rig.names)
     chains = [np.array([[0.05, 0.98, -0.03], [0.07, 0.9, -0.05], [0.08, 0.8, -0.05]]),
               np.array([[-0.05, 0.98, -0.03], [-0.07, 0.88, -0.05]])]
-    columns = hair.add_bones(model, head, chains)
+    columns = skinlib.add_bones(model, head, chains)
     assert columns == [[before, before + 1, before + 2], [before + 3, before + 4]]
     # the head's skin: the upper box; half of it bound to the first chain
     held = np.nonzero(model.held_by([head]) > 0.5)[0]
     near = held[:4]
-    w, strength = hair.chain_weights(model.pos[near], chains[0], columns[0][:-1], 0.001, model.weights.shape[1])
+    w, strength = skinlib.chain_weights(model.pos[near], chains[0], columns[0][:-1], 0.001, model.weights.shape[1])
     model.weights[near] = model.weights[near] * (1 - strength[:, None]) + w
-    hair.write(model, tmp_path / "haired.glb")
+    skinlib.write(model, tmp_path / "haired.glb")
 
     rig = Rig(tmp_path / "haired.glb")
     assert rig.names[before:] == ["hair_01_01", "hair_01_02", "hair_01_03", "hair_02_01", "hair_02_02"]

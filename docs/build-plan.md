@@ -1727,3 +1727,92 @@ So the stage takes the point-cloud route. It also leaves out SAM 3 and DINOv3, w
 - Loose clothes (the dancer's dress, the wizard's robe) still have no bones of their own.
 - HairDeck's files are not in our model mirror yet; setup fetches them from their own pages at fixed versions, with checksums.
 
+
+## Loose cloth on spring bones (2026-12-21)
+
+A person's skirt, dress, robe or coat tails is skinned to the legs, so it moves only as the legs move: a long dress stretches between the ankles and never sways. Hair got bones of its own the same day; this does the same for cloth below the hips, in a new optional stage between Rig and Hair (`stages/clothes`). It runs in about 3 seconds with no models and no graphics card.
+
+**Finding the cloth** (`stages/clothes/clothfind.py`). The legs from the hips' joints to the ankles' are cut into 40 horizontal slices. In each slice the mesh falls into rings (its connected pieces there, vertices welded across UV seams), and each ring is one of:
+
+- **a skirt**: at least two of its crossing points lie on the middle line between the legs (within 0.15 of the hips' width), facing outwards. A crotch crosses the middle line too, but faces down; testing for any crossing at all marked the crotch band on every character as a skirt.
+- **a flap**: it covers less than half of 12 directions round either leg (coat tails, a loincloth).
+- **a leg**: anything else.
+
+A run of skirt slices from the top is the pelvis, not cloth, when, in its last three slices, the body goes in from its outline at the front or back of the middle line by more than 0.12 of the hips' width (trousers, a body suit, the samurai's armour skirt), or when the legs hold less than half of it (the beaver's round body). Comparing the slices' areas above and below the run, tried first, also dropped the troll's loincloth. Then vertices between slices take their neighbours' kind, the hem below the ankles is grown from the cloth above where it is further from the shins and feet than their own skin, and pieces of fewer than 40 vertices, shorter than 15 % of the leg, or starting more than 30 % of the leg below the hips are dropped (specks on knees and feet).
+
+| | Cloth found | Rings: skirt / flap / leg |
+|---|---|---|
+| Dancer (dress to the floor) | 1,476 vertices, to the ankles all round | 39 / 0 / 2 |
+| Wizard (robe to the floor) | 1,865, to the ankles all round | 44 / 19 / 36 |
+| Pirate (open coat) | 755 | 30 / 19 / 74 |
+| Troll (loincloth) | 1,077 | 52 / 34 / 66 |
+| Girl (raincoat) | 239 | 16 / 0 / 82 |
+| Samurai, man in a suit, knight, beaver, bouncer | none: pelvis runs of 13, 9, 6, 14 and 6 slices | |
+
+**Bones and binding** (`stages/clothes/run.py`, with the binding code shared with the hair stage in `stages/skinlib.py`):
+
+- One chain hangs from the hips in each of 8 directions where at least 15 cloth vertices span 15 % of the leg, at 0.9 of the cloth's distance from the middle between the legs, with one bone per 20 % of the leg (2 to 5). They are named `cloth_CC_JJ`. With 12 directions, the jog tore the cloth between neighbouring chains.
+- Each cloth vertex is bound to the two chains either side of it, blended by angle, the binding growing from the hips over 10 % of the leg; the rest of its weight stays with the bones that held it.
+- Where cloth meets the legs below the knees, the cloth's triangles get their own copies of the shared vertices (40 on the dancer, 48 on the wizard), so the hem comes away from the ankles instead of stretching a sheet to them. Below the knees, whatever both legs hold more than 15 % of is the cloth's underside and goes with the cloth.
+- **Cloth to the ankles all round** (a run of skirt slices to the bottom): everything under it above the feet goes with it. The wizard's boot shafts are fused to his robe; with them left on the legs, the cut opened holes and the shafts floated.
+
+**What the springs are told**, in the nodes' glTF extras, read by `stages/animate/springs.py`:
+
+- `colliders` on each chain's first bone: the thighs, shins and feet as capsules, no wider than 0.9 times the cloth's nearest approach (its 10th percentile), than 1.1 times the leg's own skin where it holds at least 20 vertices of its own, or than half the hips' width. Under a long dress the legs hold almost no skin of their own, so the last bound is what stops a foot's capsule from taking the size of the whole hem. Leaving such legs without capsules instead dropped the thighs and shins of the dancer and the wizard and, unevenly, of the pirate and the troll. The swung ends are pushed out of the capsules after every other rule.
+- `max_angle` on each chain's first bone: 45° from where the bone would be carried, 15° for cloth to the ankles all round. Without it, the dancer's dress tented forward in the jog.
+- `carried` on each bone: where the old weights would carry its end, as the old weights of the 12 cloth vertices nearest it (80 % of them, the rest the hips; all of them for cloth to the ankles). The swing starts from there, so the cloth follows the legs as before and the springs add the sway. Following the outermost leg instead crumpled the dress.
+
+**Three bugs found on the way, fixed:**
+
+- In the trial version of the springs, the walk up a chain to its first bone stopped one bone early, so bones below the second never got the capsules or the angle limit.
+- The swung turn was measured from the carried goal but applied to the pose the hips would give, so once the cloth settled it hung where the hips held it, not where the legs carried it: the dress stayed a straight column and the dancer's back shoe showed behind it at full stride, and the capsules did not hold. A test where a thigh lifts and its cloth must follow failed before the fix.
+- Animate measured the floor before the loose parts swung, so the dancer's jog got a warning that she sank 7 % into the floor (her hem bones hanging straight from the hips). The floor and the Clips picture now come from the clip as written.
+
+**Measured**, with the library's Walk_Relaxed and Jog (the swing is how far the ends of the cloth bones moved from where they would be carried, as a share of the model's size; no loop has a seam over 0.06 %):
+
+| | Chains × joints | Swing: walk / jog | Below the floor |
+|---|---|---|---|
+| Dancer | 8 × 6 | 3.6 % / 4.6 % | none |
+| Wizard | 8 × 6 | 2.9 % / 3.2 % | none |
+| Pirate | 7 × 4 | 7.9 % / 10.1 % | none |
+| Troll | 8 × 3–4 | 7.1 % / 9.1 % | 0.06 % (a toe, as before) |
+| Girl | 8 × 3 | 6.4 % / 8.0 % | 0.08 % (a toe, as before) |
+
+**Checked:**
+
+- Rendered in Blender from the side and the front through both clips: the dress and the robe follow the legs and sway, with no feet showing through or floating behind; the coat tails, the loincloth and the raincoat swing.
+- The dancer exported as GLB and FBX and read back in Blender 5.3: 48 cloth bones, 1,421 vertices on them, and 40 swinging tracks in each clip (the 8 tips hold no skin).
+- 11 new tests: skirts, trousers, a round body and a dress to the floor told apart on block figures; chains, names, binding and extras; the hem cut; and in the springs the angle limit down the whole chain, the capsules and the carried goal. 132 stage tests and 41 server tests pass.
+
+**Left:**
+
+- In the jog, the long dress spreads between the legs like a sail, as the old weights stretched it, with an occasional fold at the hem.
+- The wizard's sleeves and beard hang from the arms and the chin, which no chain reaches yet.
+- VRM spring bones for engines that swing cloth themselves.
+
+## NeDO tried on the dancer's dress (2026-12-21)
+
+[NeDO](https://github.com/zhojyu/nedo) is a learned cloth solver (catalogue, Cloth). It was run outside the repository on the dancer's floor-length dress, with the same two library clips as the springs, to see whether it could replace or improve them. Setup: Python 3.14, torch 2.14.1+cu126 and Warp 1.18.0 in a venv of its own, and the 2026-12-08 checkpoint that ships in the repository. NeDO's cloth-on-sphere example ran cleanly there, with edges within 1.06 times their rest length.
+
+**The scene.** The garment is the dress clothfind finds (1,057 vertices, welded across UV seams), scaled to 1.7 m. The body is the rest of the model, skinned for each frame with the old weights, plus closed tubes round the thighs and shins: under the dress the legs were never modelled whole. The tubes use the stage's capsule sizes, kept inside the dress at rest. A still floor is added too. The dress's top edge is held to the body where the mesh joins it, through NeDO's attachments. The body stands still for 0.33 s, moves into the clip's first pose over 0.67 s, then plays three loops.
+
+**What it took to run:**
+
+- **Starting from the clip's first pose** with the old weights failed: the dress is already stretched up to 12 times between the legs there. Starting at rest fixed it.
+- **The dress as made:** its edges run from 2.7 mm to 76 mm (median 51 mm), 5 % of its triangles have an angle under 10°, and 7 triangles face the wrong way. The edges stretched tenfold in the first 0.1 s, with the body standing still. After turning the 7 triangles and remeshing evenly at 2 cm (gpytoolbox, MIT: 3,384 vertices), the edges stayed within 1.1 to 1.4 times their rest length in the walk and mostly within 2.4 times in the jog. The model's own vertices are carried on the new mesh by where each sat on it at rest (off by at most 16 mm).
+- **The open body mesh as a collider** blew up at once, 210 mm deep, whether the dress was remeshed or not. NeDO expects a closed body like SMPL's. With only the closed leg tubes and the floor, it ran. The arms can therefore pass through the dress.
+- Without the floor, the hem sank up to 58 mm below it in a tenth of the walk's frames. With it, none sank more than 5 mm.
+
+**Results.** Each clip took about 7 s with three loops on an RTX 4070, faster than real time.
+
+- **The walk:** the dress hangs from the waist, takes the shape of each stepping leg and falls in natural folds. The springs' version bunches at the back in some frames.
+- **The jog:** the dress stays slimmer and hangs from the waist instead of ballooning. It still stretches thin between the legs at full stride.
+
+**Back onto the bones.** For each frame, each of the Clothes stage's 48 cloth bones was given the rigid turn and place that bring the skinned dress closest to NeDO's: four sweeps of weighted Procrustes, as in Dem Bones, with the stage's weights unchanged. Fitted vertices land 21 mm from NeDO's on average in the walk (95 %: 51 mm), and 26 mm in the jog (95 %: 69 mm). The springs' version differs from NeDO's by 114 and 149 mm. In pictures, the fitted dress is hard to tell from NeDO's, with the folds slightly smoothed. So NeDO's motion can go out as ordinary bone tracks in every export, with translation tracks on the cloth bones.
+
+**Not solved:**
+
+- **Loops do not close.** In the third loop the dress's end is still 27 to 29 mm on average from its start (95 %: 69 mm), against a near-zero seam for the springs. A looping clip would need its seam blended over a fraction of a second.
+- **The open body.** NeDO needs a closed collider; ours is open where the dress joins it. Closed tubes for the arms and torso would also keep the hands out of the dress.
+- **Licences.** The checkpoint has no terms beyond the repository's Apache-2.0. A third-party copy calls it research-only, which is unconfirmed upstream. It was trained on HOOD, ContourCraft and VTO-Dataset garments with SMPL bodies.
+- Tried on one character only, the floor-length dress, which the springs handle least well.

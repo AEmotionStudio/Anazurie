@@ -15,7 +15,7 @@ import re
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from riglib import Rig, shortest_turn, unit
+from riglib import Rig, shortest_turn, skinned, unit
 
 FPS = 30
 STEPS = 4  # simulation steps to a frame
@@ -104,6 +104,17 @@ def _posed(rig: Rig, clip: dict) -> np.ndarray:
     return out
 
 
+def shapes(rig: Rig, clip: dict, weights: np.ndarray) -> list[np.ndarray]:
+    """The skinned vertices in each frame of the clip, as written, swung bones included."""
+    world = _posed(rig, clip)
+    out = []
+    for posed in world:
+        moved = posed @ np.linalg.inv(rig.rest_world)
+        turn, at = moved[:, :3, :3], posed[:, :3, 3]
+        out.append(skinned(rig, weights, turn, at))
+    return out
+
+
 def swing(rig: Rig, clip: dict, bones: list[int], looped: bool, looseness: float = 0.5) -> dict:
     """Swing the loose bones through one clip, adding their turns to its tracks. Returns what was measured: how far the
     ends of the bones swung from their poses, and for a loop how far apart its end and its start are, both as shares of
@@ -136,6 +147,41 @@ def swing(rig: Rig, clip: dict, bones: list[int], looped: bool, looseness: float
         b = (a + 1) % period if looped else min(a + 1, frames - 1)
         return world[a, k] * (1.0 - share) + world[b, k] * share
 
+    # What the clothes stage writes for cloth bones, in the glTF extras of their nodes:
+    # - on a chain's first bone, "colliders": capsules the chain keeps out of (the legs), [bone, bone at its far end,
+    #   radius], and "max_angle": how far, in degrees, its bones may swing from where they would be carried;
+    # - on each bone, "carried": the bones that would carry its end, and how much ([bone, weight]).
+    # Bones without them (hair, tails) swing freely, from their parent's pose.
+    def extras(k: int) -> dict:
+        return rig.doc["nodes"][rig.joint_nodes[k]].get("extras", {})
+
+    capsules: dict[int, list[tuple[int, int, float]]] = {}
+    carried: dict[int, list[tuple[int, np.ndarray, float]]] = {}
+    widest: dict[int, float] = {}
+    for k in bones:
+        root = k
+        while rig.parents[root] in loose:
+            root = rig.parents[root]
+        named = extras(root).get("colliders", [])
+        capsules[k] = [(rig.names.index(a), rig.names.index(b), float(r)) for a, b, r in named if a in rig.names and b in rig.names]
+        widest[k] = np.radians(float(extras(root).get("max_angle", 180.0)))
+        own = [(rig.names.index(b), float(w)) for b, w in extras(k).get("carried", []) if b in rig.names and w > 0]
+        weight = sum(w for _, w in own)
+        carried[k] = [(b, np.linalg.inv(rig.rest_world[b]) @ np.append(end[k], 1.0), w / weight) for b, w in own]
+
+    def kept_out(k: int, head: np.ndarray, point: np.ndarray, at: float) -> np.ndarray:
+        for _ in range(2):
+            for a, b, r in capsules[k]:
+                pa, pb = animated(a, at)[:3, 3], animated(b, at)[:3, 3]
+                ab = pb - pa
+                u = float(np.clip((point - pa) @ ab / max(ab @ ab, 1e-12), 0.0, 1.0))
+                near = pa + u * ab
+                off = point - near
+                if np.linalg.norm(off) < r:
+                    point = near + unit(off if np.linalg.norm(off) > 1e-9 else point - head) * r
+            point = head + unit(point - head) * length[k]
+        return point
+
     tip, before = {}, {}
     placed: dict[int, np.ndarray] = {}
     turns = {k: np.zeros((frames, 3, 3)) for k in bones}
@@ -150,12 +196,25 @@ def swing(rig: Rig, clip: dict, bones: list[int], looped: bool, looseness: float
             above = placed[p] if p in placed else animated(p, at)
             target = above @ rest_local[k]
             head = target[:3, 3]
-            goal = head + target[:3, :3] @ reach[k]
+            goal = posed = head + target[:3, :3] @ reach[k]
+            if carried.get(k):
+                # cloth: it goes where the bones that held it before would carry it (a skirt, as the legs carry it),
+                # and swings from there
+                led = sum(w * (animated(b, at) @ held)[:3] for b, held, w in carried[k])
+                goal = head + unit(led - head) * length[k]
             if first:
                 tip[k], before[k] = goal.copy(), goal.copy()
             now = tip[k]
             ahead = now + (now - before[k]) * (1.0 - drag) + (goal - now) * pull
             ahead = head + unit(ahead - head) * length[k]
+            if widest[k] < np.pi:
+                want, got = unit(goal - head), unit(ahead - head)
+                angle = float(np.arccos(np.clip(want @ got, -1.0, 1.0)))
+                if angle > widest[k]:
+                    side = unit(got - want * (want @ got)) if angle < np.pi - 1e-6 else unit(np.cross(want, [1.0, 0.0, 0.0]))
+                    ahead = head + (want * np.cos(widest[k]) + side * np.sin(widest[k])) * length[k]
+            if capsules[k]:
+                ahead = kept_out(k, head, ahead, at)  # last: the legs win over the limit
             low = min(floor + lowest[k], max(float(goal[1]), floor))  # no higher than the clip holds it, never under the floor
             if ahead[1] < low and head[1] > low - length[k]:
                 ahead[1] = low
@@ -165,7 +224,7 @@ def swing(rig: Rig, clip: dict, bones: list[int], looped: bool, looseness: float
                 ahead = head + unit(flat) * np.sqrt(max(length[k] ** 2 - rise ** 2, 0.0)) + [0.0, rise, 0.0]
             before[k], tip[k] = now, ahead
             turned = target.copy()
-            turned[:3, :3] = shortest_turn(goal - head, ahead - head) @ target[:3, :3]
+            turned[:3, :3] = shortest_turn(posed - head, ahead - head) @ target[:3, :3]
             placed[k] = turned
             swung = max(swung, float(np.linalg.norm(ahead - goal)))
 

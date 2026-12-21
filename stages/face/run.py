@@ -50,8 +50,9 @@ def result_of(stage: Stage, name: str) -> dict:
 
 
 def source_model(stage: Stage) -> tuple[Path | None, str]:
-    """The animated model if there is one, else the rigged one (with hair cards when the hair stage made them)."""
-    for name, kind in (("animate", "animated"), ("hair", "rigged"), ("rig", "rigged")):
+    """The animated model if there is one, else the rigged one (with hair cards and cloth bones when the hair and clothes
+    stages made them)."""
+    for name, kind in (("animate", "animated"), ("hair", "rigged"), ("clothes", "rigged"), ("rig", "rigged")):
         found = result_of(stage, name).get("outputs", {}).get("mesh")
         if found and stage.job_path(found).is_file():
             return stage.job_path(found), kind

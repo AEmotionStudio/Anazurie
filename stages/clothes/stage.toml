@@ -1,0 +1,36 @@
+name = "clothes"
+title = "Clothes"
+description = "Optional. Finds loose cloth below a rigged character's hips (skirts, dresses and robes to the floor, coat tails, loincloths) and hangs chains of spring bones in it, so that it sways when the character moves. The legs keep the cloth out of them; trousers and body suits are left alone."
+order = 9
+command = [".venv/bin/python", "run.py"]
+
+[[inputs]]
+key = "mesh"
+from = "rig"
+output = "mesh"
+
+[[outputs]]
+key = "mesh"
+file = "clothed.glb"
+description = "The rigged model with chains of bones in its loose cloth; the animate stage swings them"
+
+[[outputs]]
+key = "sheet"
+file = "clothes.png"
+description = "The model from the front, the side and the back, the cloth found tinted red and its chains drawn on"
+
+[[settings]]
+key = "enabled"
+type = "bool"
+default = false
+label = "Loose cloth"
+help = "Needs a rigged model with a two-legged skeleton, so switch on the low-poly mesh and the rig as well. Skipped by itself when no loose cloth is found below the hips."
+
+[[settings]]
+key = "chains"
+type = "int"
+default = 8
+min = 4
+max = 12
+label = "Directions"
+help = "How many ways round the hips the chains of bones may hang. Each direction the cloth hangs in gets one chain. More than 8 lets the cloth tear between chains in fast moves."

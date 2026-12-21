@@ -1,7 +1,7 @@
 name = "face"
 title = "Face"
 description = "Optional. Gives a rigged character's face 53 expression shapes (ARKit's names: blinks, a jaw that opens, smiles, frowns and more), with the lips cut apart and a mouth inside, and adds blinks and some mouth movement to its clips. For faces MediaPipe recognises: people, and cartoon and creature faces close to them."
-order = 11
+order = 12
 command = [".venv/bin/python", "run.py"]
 
 [[inputs]]

@@ -67,3 +67,22 @@ def test_fingers_toes_and_bodies_without_limbs_do_not_swing(tmp_path):
         del made["tracks"][rig.names.index(name)]
     assert [rig.names[k] for k in springs.loose_bones(rig, [made])] == ["Tail1", "Tail2", "Tail3"]
     assert springs.loose_bones(rig, [made], limbless=True) == []
+
+
+def test_the_shapes_as_written_follow_the_swung_tail(tmp_path):
+    rig = rig_with_tail(tmp_path)
+    weights = rig.weights / rig.weights.sum(axis=1, keepdims=True)
+    still = clip(rig, [(0.0, .5, 0.0)] * 3)
+    assert np.allclose(springs.shapes(rig, still, weights)[0], rig.positions, atol=1e-5)
+    side = 0.08 * np.sin(2 * np.pi * np.arange(FRAMES) / (FRAMES - 1))
+    made = clip(rig, np.stack([side, np.full(FRAMES, .5), np.zeros(FRAMES)], axis=1))
+    springs.swing(rig, made, springs.loose_bones(rig, [made]), looped=True)
+    tail = rig.weights[:, rig.names.index("Tail3")] > 0.5
+    shapes = springs.shapes(rig, made, weights)
+    # the tail's tip in the shapes is where the swung bone has it
+    tip = rig.names.index("Tail3")
+    posed = springs._posed(rig, made)
+    moved = posed[:, tip] @ np.linalg.inv(rig.rest_world[tip])
+    for f in (0, FRAMES // 3, FRAMES - 1):
+        expected = (moved[f] @ np.c_[rig.positions[tail], np.ones(tail.sum())].T).T[:, :3]
+        assert np.allclose(shapes[f][tail], expected, atol=1e-5)

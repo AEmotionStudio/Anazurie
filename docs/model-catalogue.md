@@ -437,6 +437,16 @@ Not researched: KeeMap, SAME, R2ET, MeshRet, Motion2Motion.
 - **Creatures:** UniMate / AnyTop (NC weights) are the only learned options; otherwise CC0 clips per archetype plus procedural motion.
 - **Secondary motion:** our own spring-bone simulation baked into the clips, or VRM spring bones (MIT) at runtime; Wiggle Bones (Blender, GPL-3.0) as reference.
 
+### Cloth (added 2026-12-21)
+
+Our clothes are fused with the body and nothing is modelled under them, so a cloth solver needs the garment cut out, a body to collide with and pins at the waist or shoulders first. Engines play bones, so a simulated garment has to be fitted back onto bones before it goes into the clips. The springs on added bones (in Anazurie since 2026-12-21 for hair) come first; a solver is the better-looking second layer.
+
+| Tool | What it does | Code / weights | Class | Notes |
+|---|---|---|---|---|
+| [NeDO](https://github.com/zhojyu/nedo) (NVIDIA and Dalian University of Technology, [paper](https://zhoujingyu.com/nedo.pdf), released 2026-12-06) | A learned iterative cloth solver, about 110K parameters: garments (triangle sheets joined by stitches, or tetrahedra for soft bodies) against a moving triangle-mesh body, with Divide-and-Truncate collisions from Newton, so no passing through the body, other layers or itself | Apache-2.0 code (V); the README gives the checkpoint no terms of its own; trained on HOOD, ContourCraft and VTO-Dataset garments with SMPL bodies | Open (code, V); weights unclear | **Tried on the dancer's dress (2026-12-21, build plan): stable and more natural than the springs once the dress is remeshed evenly; can be baked onto the Clothes stage's bones.** Any triangle mesh body; SMPL only for training. Pins and attachments to the body in its code (not described in the README). Writes per-frame vertex positions (`rollout.npz`). Faster than real time for a two-layer outfit on an RTX 4090 (authors); 5 iterations fail on breakdancing, 20 hold (a third-party benchmark). Training is self-supervised (the loss is the incremental potential), 48–98 min and 9–10 GB on an RTX 4090 (the README gives both), so we could train our own checkpoint on our own clips and garments. Python ≥ 3.12, torch 2.14.1, Warp 1.18. Two checkpoints of 462 KB in the repository itself, under its Apache-2.0 licence with no terms of their own: 2026-12-05 (the README's) and 2026-12-08. A third-party CPU copy ([darkaIO/nedo-full-cpu](https://huggingface.co/darkaIO/nedo-full-cpu)) calls the weights research-only; unconfirmed upstream. |
+| [Dem Bones](https://github.com/electronicarts/dem-bones) (EA SEED) | Fits bone motion and skin weights to a sequence of meshes (smooth skinning decomposition) | BSD-3-Clause (S) | Open (S) | The usual way to turn a cloth simulation into bones an engine plays. The method is small enough to write ourselves in numpy against the skirt bones we add. |
+| [Newton](https://github.com/newton-physics/newton) (NVIDIA, Disney, Google DeepMind) | GPU physics on Warp, with a classical cloth solver (VBD) | Apache-2.0 (S) | Open (S) | The engine NeDO's collision code comes from and is being added to as `SolverNeDO`; a classical baseline to measure NeDO against. |
+
 ### Clip libraries
 
 | Library | Licence | Class |
@@ -506,6 +516,7 @@ No controlled quality-loss measurements were found for any of these.
 - Whether VecShape's weights derive from Hunyuan3D 2.1 weights.
 - Hunyuan3D-Part's licence name and territory clause.
 - Licences of the parts TripoSplat and Idol download (DINOv3, FLUX.2 VAE / FLUX.2-dev, BiRefNet); whether their inference code needs a CUDA splat rasteriser.
+- NeDO's checkpoint terms (none stated in its README; trained on HOOD, ContourCraft, VTO-Dataset and SMPL bodies); Dem Bones' and Newton's licences read second-hand.
 - HairDeck's SAM 3 and DINOv3 terms; MoCapAnything V2's DINOv2 terms and whether RMBG-1.4 can be swapped out cleanly; MeshFlow's upstream code licence (the wrapper copies FAIR NC). Memory figures for MoCapAnything V2 and MeshFlow.
 - Whether rig-model training data (VRoid Hub, ModelsResource, Mixamo) encumbers their weights.
 - Llama 3 terms for Kimodo's text encoder; ARDY's licence (read via search only).
@@ -632,6 +643,11 @@ No controlled quality-loss measurements were found for any of these.
 - https://github.com/H0wZy/captureforge
 
 **Animation**
+- https://github.com/zhojyu/nedo
+- https://zhoujingyu.com/nedo/
+- https://magica.com/news/nedo-learned-cloth-solver-collision-checks
+- https://github.com/electronicarts/dem-bones
+- https://github.com/newton-physics/newton
 - https://github.com/Tencent-Hunyuan/HY-Motion-1.0
 - https://huggingface.co/tencent/HY-Motion-1.0/blob/main/LICENSE.txt
 - https://github.com/Tencent-Hunyuan/HY-Motion-1.0/issues/49

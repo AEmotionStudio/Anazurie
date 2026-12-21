@@ -658,21 +658,31 @@ def slide(at: np.ndarray, fit: Fit, grounded: list[np.ndarray]) -> float:
     return round(float(speeds.mean()), 4) if len(speeds) else 0.0
 
 
+def below_floor(rig: Rig, weights: np.ndarray, shapes: list[np.ndarray], ground: float) -> tuple[float, str | None]:
+    """How far the model reaches below the floor in any frame, as a share of its height, and the bone holding the
+    lowest vertex then."""
+    height = float(np.ptp(rig.positions[:, 1]))
+    lowest, lowest_bone = 0.0, None
+    for shape in shapes:
+        if shape[:, 1].min() - ground < lowest:
+            lowest = float(shape[:, 1].min() - ground)
+            lowest_bone = rig.names[int(np.argmax(weights[int(np.argmin(shape[:, 1]))]))]
+    return round(-lowest / height, 4), lowest_bone
+
+
 def measure(fit: Fit, weights: np.ndarray, result: dict, loop: bool) -> tuple[dict, list[np.ndarray]]:
     rig = fit.rig
     turn, at = result["fixed"]
     height = float(np.ptp(rig.positions[:, 1]))
     edges = edges_of(rig.faces)
     lengths = np.maximum(np.linalg.norm(rig.positions[edges[:, 0]] - rig.positions[edges[:, 1]], axis=1), 1e-12)
-    torn, lowest, lowest_bone, shapes = 0.0, 0.0, None, []
+    torn, shapes = 0.0, []
     for t in range(len(turn)):
         shape = skinned(rig, weights, turn[t], at[t])
         shapes.append(shape)
         if t % 2 == 0:
             torn = max(torn, float(lengths[torn_edges(rig.positions, shape, edges, lengths)].sum() / lengths.sum()))
-        if shape[:, 1].min() - fit.ground < lowest:
-            lowest = float(shape[:, 1].min() - fit.ground)
-            lowest_bone = rig.names[int(np.argmax(weights[int(np.argmin(shape[:, 1]))]))]
+    lowest, lowest_bone = below_floor(rig, weights, shapes, fit.ground)
     reach = [np.linalg.norm(at[:, leg["bones"][2]] - at[:, leg["bones"][0]], axis=1) / (leg["thigh"] + leg["shin"]) for leg in fit.legs]
     out = {
         "frames": len(turn),
@@ -681,7 +691,7 @@ def measure(fit: Fit, weights: np.ndarray, result: dict, loop: bool) -> tuple[di
         "foot_slide_before": slide(result["plain"][1], fit, result["grounded"]),
         "foot_slide": slide(at, fit, result["grounded"]),
         "torn_edges_worst_frame": round(torn, 4),
-        "below_floor": round(-lowest / height, 4),
+        "below_floor": lowest,
         "below_floor_part": lowest_bone,
         "legs_fully_stretched_share": round(float(np.mean(np.array(reach) > 0.997)), 3),
     }
@@ -893,10 +903,11 @@ def main() -> None:
         return
     rig_out, rig_metrics = outputs_of(stage, "rig"), metrics_of(stage, "rig")
     source = stage.job_path(rig_out["mesh"]) if rig_out.get("mesh") else None
-    # the hair stage's model, when it gave the rigged one hair cards and their bones
-    hair_out = outputs_of(stage, "hair")
-    if hair_out.get("mesh") and stage.job_path(hair_out["mesh"]).is_file():
-        source = stage.job_path(hair_out["mesh"])
+    # the clothes and hair stages' models, when they gave the rigged one cloth or hair cards and their bones
+    for name in ("clothes", "hair"):
+        made = outputs_of(stage, name)
+        if made.get("mesh") and stage.job_path(made["mesh"]).is_file():
+            source = stage.job_path(made["mesh"])
     if not source or not source.is_file():
         stage.finish({}, {"skipped": True, "reason": "no rigged model to animate"})
         return
@@ -1073,6 +1084,11 @@ def main() -> None:
         stage.log(f"bones that swing after the body: {[rig.names[k] for k in loose]}")
         for clip in clips:
             clip["metrics"]["swing"] = springs.swing(rig, clip, loose, clip["metrics"]["looped"], params["looseness"])
+            # the picture and the floor as the clip is written: a skirt's bones hang straight from the hips until swung
+            if any(k in clip["tracks"] for k in loose):
+                clip["shapes"] = springs.shapes(rig, clip, weights)
+                clip["metrics"]["below_floor"], clip["metrics"]["below_floor_part"] = below_floor(
+                    rig, weights, clip["shapes"], float(rig.positions[:, 1].min()))
         lap("swing")
 
     stage.progress("write", 0.93, "Writing the animated model")

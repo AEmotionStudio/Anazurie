@@ -1,12 +1,17 @@
 name = "hair"
 title = "Hair"
 description = "Optional. Gives a rigged character hair cards on spring bones that swing when it moves. HairDeck draws the cards from the hair it finds on the model, and chains of bones to swing them; the model's own hair is drawn in under the cards and moves with them. For heads with a face MediaPipe recognises."
-order = 9
+order = 10
 command = [".venv/bin/python", "run.py"]
 
 [[inputs]]
 key = "mesh"
 from = "rig"
+output = "mesh"
+
+[[inputs]]
+key = "clothes"
+from = "clothes"
 output = "mesh"
 
 [[outputs]]

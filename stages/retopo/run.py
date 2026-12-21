@@ -1,4 +1,5 @@
-"""Retopology stage: make a low-poly game mesh from the prepared mesh, with LATO.2 or by taking triangles away.
+"""Retopology stage: make a low-poly game mesh from the prepared mesh, with LATO.2, with AutoRemesher's quads, or by
+taking triangles away.
 
 This file runs in the bridge stage's environment (`.prepare` is a link to it); LATO.2 has its own, `.venv`.
 
@@ -7,6 +8,9 @@ started here as its own process. The runner removes hidden inner walls, runs
 LATO.2 in its normalised frame, rebuilds the faces as one surface and moves the
 result back onto the input, so the low-poly mesh sits exactly where the
 prepared mesh does.
+
+AutoRemesher 1.2 (MIT, vendor/autoremesher, unpacked from its AppImage) is a program with a command line: an OBJ goes
+in, quads come out. Its own window library needs a display (X or XWayland), even with no window shown.
 
 What this file adds: the stage contract, removal of loose parts, and measurements
 of the result (open and non-manifold edges, folds, parts, distance to the
@@ -17,6 +21,7 @@ silently.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -40,6 +45,8 @@ PROGRESS_PREFIX = "[lato2 progress]"
 SAMPLES = 100_000  # surface points measured from, per mesh
 REFERENCE_SAMPLES = 1_000_000  # surface points measured to; their spacing (about 0.001) is the floor of the result
 
+
+AUTOREMESHER = STAGE_DIR / "vendor" / "autoremesher" / "AppRun"
 
 GRID = 243  # steps from one end of the model to the other on which LATO.2 places its vertices
 SNAP_STEPS = 1.5
@@ -207,6 +214,110 @@ def surface_distance(low: trimesh.Trimesh, high: trimesh.Trimesh) -> dict:
     return {"low_to_prepared": summary(to_high), "prepared_to_low": summary(to_low)}
 
 
+def read_polygons(path: Path) -> tuple[np.ndarray, list[list[int]]]:
+    """The vertices and faces of an OBJ file, faces kept as polygons (trimesh would cut them into triangles)."""
+    vertices, faces = [], []
+    with path.open() as f:
+        for line in f:
+            if line.startswith("v "):
+                vertices.append([float(x) for x in line.split()[1:4]])
+            elif line.startswith("f "):
+                # "f 1 2 3 4", "f 1/1 2/2 ...", or negative numbers counted from the end
+                ids = [int(item.split("/")[0]) for item in line.split()[1:]]
+                faces.append([i - 1 if i > 0 else len(vertices) + i for i in ids])
+    return np.asarray(vertices, dtype=np.float64).reshape(-1, 3), faces
+
+
+def clean_polygons(faces: list[list[int]]) -> tuple[list[list[int]], int]:
+    """Drop polygons that repeat another one, and those with fewer than three corners.
+
+    AutoRemesher remeshes each island on its own and joins them afterwards; where islands meet, a few quads come out
+    twice. Cut into triangles from different corners, the two copies no longer look the same, so they have to go
+    before that. Returns the polygons kept and how many were dropped.
+    """
+    seen, kept = set(), []
+    for face in faces:
+        face = [v for i, v in enumerate(face) if v != face[i - 1]]  # a corner given twice in a row
+        key = tuple(sorted(face))
+        if len(set(face)) < 3 or key in seen:
+            continue
+        seen.add(key)
+        kept.append(face)
+    return kept, len(faces) - len(kept)
+
+
+def triangulate(vertices: np.ndarray, faces: list[list[int]]) -> np.ndarray:
+    """Cut polygons into triangles. A quad is cut along its shorter diagonal, which keeps it flatter; longer polygons
+    are fanned from their first corner."""
+    triangles = []
+    for face in faces:
+        if len(face) == 4:
+            a, b, c, d = face
+            if np.linalg.norm(vertices[a] - vertices[c]) <= np.linalg.norm(vertices[b] - vertices[d]):
+                triangles += [(a, b, c), (a, c, d)]
+            else:
+                triangles += [(a, b, d), (b, c, d)]
+        else:
+            triangles += [(face[0], face[i], face[i + 1]) for i in range(1, len(face) - 1)]
+    return np.asarray(triangles, dtype=np.int64).reshape(-1, 3)
+
+
+def write_polygons(path: Path, vertices: np.ndarray, faces: list[list[int]]) -> None:
+    with path.open("w") as f:
+        f.write("# Anazurie low-poly mesh, quads as AutoRemesher made them\n")
+        f.writelines(f"v {x:.6f} {y:.6f} {z:.6f}\n" for x, y, z in vertices)
+        f.writelines("f " + " ".join(str(v + 1) for v in face) + "\n" for face in faces)
+
+
+def autoremesher_command(source: Path, out: Path, report: Path, quads: int) -> tuple[list[str], dict]:
+    """The command line, and the environment it needs. Its window library has only the X plug-in; with no display
+    at all it can run inside xvfb-run, when that is installed."""
+    command = [str(AUTOREMESHER), "-i", str(source), "-o", str(out), "--report", str(report),
+               # Its default adaptivity (1): smaller quads where the surface bends. Even quads (0) lost both hands,
+               # the collar and the shirt's edges on a test character; with 1 it keeps much more (the stage's
+               # check, worst 1 % of the detailed surface: 0.024 against 0.108 of the model's size).
+               "--target-quads", str(quads), "--adaptivity", "1"]
+    env = os.environ.copy()
+    env["QT_QPA_PLATFORM"] = "xcb"
+    if not env.get("DISPLAY"):
+        xvfb = shutil.which("xvfb-run")
+        if not xvfb:
+            raise SystemExit("retopo: AutoRemesher needs a display (X or XWayland), or xvfb-run when there is none. "
+                             "Install xvfb, or choose another way of making the low-poly mesh.")
+        command = [xvfb, "-a", *command]
+    return command, env
+
+
+def run_autoremesher(stage: Stage, prepared: trimesh.Trimesh, work: Path, quads_out: Path) -> tuple[trimesh.Trimesh, dict]:
+    """Remesh into quads. Returns the mesh cut into triangles, for the GLB, and what AutoRemesher reported; the quads
+    themselves are written to quads_out."""
+    whole = trimesh.Trimesh(vertices=np.asarray(prepared.vertices), faces=np.asarray(prepared.faces), process=False)
+    whole.merge_vertices()
+    source, out, report = work / "autoremesher_in.obj", work / "autoremesher_out.obj", work / "autoremesher_report.txt"
+    whole.export(source)
+    # A closed quad mesh has about as many quads as vertices. With adaptivity on, AutoRemesher made about half the
+    # quads asked for on our characters (4,880 of 9,400), so twice the number is asked for.
+    quads = 2 * int(stage.params["vertex_count"])
+    command, env = autoremesher_command(source, out, report, quads)
+    stage.progress("autoremesher", 0.1, f"Remeshing into about {quads // 2:,} quads")
+    done = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    for line in done.stdout.splitlines():
+        stage.log(line)
+    if done.returncode != 0 or not out.is_file():
+        raise SystemExit(f"retopo: AutoRemesher failed with exit code {done.returncode}; see the log above")
+    vertices, polygons = read_polygons(out)
+    polygons, dropped = clean_polygons(polygons)
+    if not polygons:
+        raise SystemExit("retopo: AutoRemesher returned no faces")
+    sides = np.bincount([len(face) for face in polygons])
+    write_polygons(quads_out, vertices, polygons)
+    for temporary in (source, out, report):
+        temporary.unlink(missing_ok=True)
+    mesh = trimesh.Trimesh(vertices=vertices, faces=triangulate(vertices, polygons), process=False)
+    return mesh, {"quads": int(sides[4]) if len(sides) > 4 else 0, "other_polygons": int(len(polygons) - (sides[4] if len(sides) > 4 else 0)),
+                  "repeated_polygons_dropped": dropped}
+
+
 def run_lato(stage: Stage, source: Path, raw_out: Path, view_out: Path, models: Path) -> list[str]:
     p = stage.params
     command = [
@@ -261,9 +372,12 @@ def main() -> None:
         return
 
     lato = p["method"] == "lato2"
+    quads = p["method"] == "autoremesher"
     models = models_dir()
     if lato:
         check_setup(models)
+    if quads and not AUTOREMESHER.is_file():
+        raise SystemExit(f"retopo: AutoRemesher is not set up (missing {AUTOREMESHER}). Run `scripts/studio.sh models`.")
         p["vertex_count"] = min(int(p["vertex_count"]), LATO_MOST)
     source = stage.job_path(stage.previous_result("bridge")["outputs"]["mesh"])
     if not source.is_file():
@@ -275,15 +389,19 @@ def main() -> None:
     raw_out = stage.out_dir / "lato_raw.glb"
     view_out = stage.out_dir / "conditioning.png"
     out_path = stage.out_dir / "lowpoly.glb"
-    for stale in (raw_out, view_out, out_path):
+    quads_out = stage.out_dir / "lowpoly_quads.obj"
+    for stale in (raw_out, view_out, out_path, quads_out):
         stale.unlink(missing_ok=True)
 
     prepared = load_mesh(source)
     t = time.monotonic()
+    quad_counts: dict = {}
     if lato:
         stage.progress("lato2", 0.0, f"Rebuilding {source.name} with about {int(p['vertex_count']):,} vertices")
         run_lato(stage, source, raw_out, view_out, models)
         raw = load_mesh(raw_out)
+    elif quads:
+        raw, quad_counts = run_autoremesher(stage, prepared, stage.out_dir, quads_out)
     else:
         stage.progress("reduce", 0.1, f"Reducing {source.name} to about {int(p['vertex_count']):,} vertices")
         whole = trimesh.Trimesh(vertices=np.asarray(prepared.vertices), faces=np.asarray(prepared.faces), process=False)
@@ -304,8 +422,9 @@ def main() -> None:
     if len(mesh.faces) == 0:
         raise SystemExit("retopo: nothing was left of the mesh after cleaning")
     faces_turned = moved = 0
-    if lato:
+    if lato or quads:
         mesh, faces_turned = fix_winding(mesh, prepared)
+    if lato:
         mesh, moved = onto_surface(mesh, prepared)
     timings["clean"] = time.monotonic() - t
 
@@ -331,6 +450,8 @@ def main() -> None:
         outputs["raw_mesh"] = stage.relative(raw_out)
     if view_out.is_file():
         outputs["view"] = stage.relative(view_out)
+    if quads_out.is_file():
+        outputs["quad_mesh"] = stage.relative(quads_out)
     stage.log(
         f"{len(prepared.faces):,} -> {counts['faces']:,} faces, {counts['vertices']:,} vertices; "
         f"open edges {counts['open_edges']}, non-manifold {counts['non_manifold_edges']}, folds {counts['folded_edges']}, "
@@ -346,6 +467,7 @@ def main() -> None:
             "faces_turned": faces_turned,
             "vertices_moved_onto_surface": moved,
             "as_returned": raw_counts,
+            **({"polygons": quad_counts} if quad_counts else {}),
             "distance": distance,
             "bytes": out_path.stat().st_size,
             "timings": {k: round(v, 1) for k, v in timings.items()},

@@ -463,7 +463,7 @@ All six are watertight with no open and no non-manifold edges. Distances are a s
 
 **Checked.** The stage through the server on the frog job (`rerun --from retopo --set retopo.enabled=true`): 63 s. The stage off: reports skipped. Export after the renumber: OBJ zip written. `stages` and `presets` list the new entries. The set-up script run a second time changes nothing. Server tests (14) and the UI type-check pass.
 
-**Not checked.** The page in a browser (the "Low-poly" view, its tip, the settings form). A whole new job with the `game-character` preset from a photo. The set-up script on another machine. Other seeds. Meshes over 300k triangles. Bending: no skeleton yet, so the video's bend test waits for the rig stage. LATO.2 against QuadriFlow, AutoRemesher or QuadWild on our own models.
+**Not checked.** The page in a browser (the "Low-poly" view, its tip, the settings form). A whole new job with the `game-character` preset from a photo. The set-up script on another machine. Other seeds. Meshes over 300k triangles. Bending: no skeleton yet, so the video's bend test waits for the rig stage. LATO.2 against QuadriFlow, AutoRemesher or QuadWild on our own models (AutoRemesher: see "AutoRemesher as a third way" below).
 
 ## Character pipeline, phase 2: UVs for the low-poly mesh (2026-12-14)
 
@@ -1267,3 +1267,27 @@ The cut-out leaves glass half transparent over an area. Laid on white for the pa
 **Checked.** All 12 clips fitted: the samba 18 s and Xbot's and Soldier's walk, run and idle looped, foot slide 0, at most 0.5 % of the height below the floor, worst torn edges 0.9 to 6 % (the swordsman's own clips tear 2 to 5 % on this job, which holds the test sword at 150 %). In the clip picture they face forward and move as the names say; the FBX take named mixamo.com is named after its file.
 
 **Not checked.** A file downloaded from Mixamo itself, with or without skin ("Without Skin" makes a skeleton-only FBX); Mixamo's "In Place" option. Xbot's agree, headShake, sad_pose and sneak_pose are additive clips, meant to be layered over another; alone they show only a small change, and are not layered here.
+
+## AutoRemesher as a third way to make the low-poly mesh (2026-12-20)
+
+**Built.** Method `autoremesher` in `stages/retopo`. `scripts/setup-autoremesher.sh` fetches AutoRemesher 1.2.0's AppImage (MIT), checks it against our SHA-256 and unpacks it into `stages/retopo/vendor/autoremesher`. The stage writes the prepared mesh as OBJ, asks for twice `vertex_count` quads at adaptivity 1, drops repeated polygons, saves the quads as `lowpoly_quads.obj`, cuts each quad along its shorter diagonal for the GLB, and then runs the usual cleaning, winding check and measurements. Its Qt has only the X plug-in, so it runs with `QT_QPA_PLATFORM=xcb`, inside `xvfb-run` when there is no display.
+
+**Measured** on the beaver in a Hawaiian shirt (job 6b273046, 299k triangles), against LATO.2 on the same prepared mesh:
+
+| | LATO.2 (4,000) | AutoRemesher, adaptivity 0 | AutoRemesher, adaptivity 1 (built) |
+|---|---|---|---|
+| Vertices / triangles | 4,680 / 9,341 | 4,916 / 9,820 | 5,083 / 10,092 (4,870 quads) |
+| Time | 76 s on the graphics card | 4 s, processor | 11 s, processor |
+| Open / non-manifold edges | 3 / 0 | 12 / 6 | 84 / 8 |
+| Folded edges, parts | 132, 7 | 102, 7 | 235, 8 |
+| Low-poly to detailed: mean, worst 1 % | 0.0022, 0.0099 | 0.0015, 0.0077 | 0.0016, 0.0061 |
+| Detailed to low-poly: mean, worst 1 %, max | 0.0021, 0.0094, 0.014 | 0.0063, 0.108, 0.176 | 0.0029, 0.024, 0.045 |
+
+The last row is the one that matters: how much of the detailed model the low-poly one leaves out. With even quads (adaptivity 0) AutoRemesher lost both hands, the collar, the lapels and the sleeve edges; with adaptivity 1 it still lost the fingers, the shirt's hem and edges and the sunglasses' arms. LATO.2 left nothing out at 0.015. At adaptivity 1 AutoRemesher made 4,880 quads when 9,400 were asked for (2,092 of 4,500 at the default), hence the doubled target.
+
+**Found and fixed.** AutoRemesher remeshes each island alone and joins them; where they meet, 7 to 14 quads come out twice. Cut into triangles from different corners, the copies passed `unique_faces` and showed as 50 to 80 non-manifold edges and dozens of "parts". They are now dropped as polygons, before cutting.
+
+**Checked.** 91 stage tests, including a run of the real program on a sphere (closed, no faces turned), and the server's 41 tests.
+
+**Not checked.** Other characters; the bend test (rig and animate on the quad mesh); UVs, texture and bake on it; the page in a browser; a machine without a display.
+

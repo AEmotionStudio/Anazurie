@@ -74,6 +74,7 @@ Ideogram 4.5 is offered only as an online service, so a local pipeline cannot us
 | Krea 2 | Text → image | not read | Unstated | 7.7–13.5 GB | Not tested |
 | [Z-Image / Turbo](https://github.com/Tongyi-MAI/Z-Image) | Text → image | Apache-2.0 | Open (V) | 6B | Edit variant not released yet |
 | [fal Multiple-Angles LoRA](https://huggingface.co/fal/Qwen-Image-Edit-2511-Multiple-Angles-LoRA) | Camera orbit views from one image | Apache-2.0 | Open (S) | LoRA | The turnaround method used in the video |
+| [AlphaAnything](https://github.com/WLuLi/AlphaAnything) ([weights](https://huggingface.co/WLuLi/AlphaAnything), [paper](https://arxiv.org/abs/2610.32413)) | Generates pictures with a transparent background directly (LoRA plus a small alpha decoder) | Apache-2.0 code; Qwen-Image 2512 / Edit 2511 adapters Apache-2.0; FLUX.2 klein 9B adapters FLUX Non-Commercial | Open (V) for Qwen; NC (V) for klein | ~0.4 GB LoRA + 0.05 GB decoder; base model's memory on top | Not tested. Would skip the cut-out step; low priority while BEN3 cut-outs work. Loads only through its own repo or ComfyUI-RMBG 3.5 (plain diffusers gives no alpha). Released 2026-11-22. Seen in 3D Gen Studio |
 | [Turnaround-sheet LoRA](https://huggingface.co/tarn59/character_turnaround_sheet_qwen_edit_2511) | Character sheet in one image | not checked | Unstated | LoRA | Author reports characters about 20 % too narrow |
 | [AnyPose LoRA](https://huggingface.co/lilylilith/AnyPose) | Pose transfer from a reference | not checked | Unstated | LoRA | Use with an A-pose reference to canonicalise pose |
 | [MV-Adapter](https://github.com/huanngzh/MV-Adapter) | Image → multi-view (SDXL) | Apache-2.0 code | Open (V) | ~14 GB; SD2.1 variant under 10 GB | Lower fidelity than 2511 edits |
@@ -100,6 +101,8 @@ No dedicated T-pose LoRA was found; 2511 + AnyPose is the route.
 | [Step1X-3D](https://github.com/stepfun-ai/Step1X-3D) | Generator | Apache-2.0 | Open (V) | 27–29 GB | Too heavy, weaker |
 | [Direct3D-S2](https://github.com/DreamTechAI/Direct3D-S2) | Older refiner | MIT | Open (V) | 10 GB at 512 | Superseded by V3 |
 | [AniGen](https://github.com/VAST-AI-Research/AniGen) | Image → already-rigged mesh | MIT / MIT | Open (V weights) | ~23 GB; 18 GB+ | Does not fit 12 GB without our own quantised build; produces fingers |
+| [TripoSplat](https://github.com/VAST-AI-Research/TripoSplat) | Image → Gaussian splats (up to 262k) | MIT / MIT | Open (V) | not stated | **Not used: splats only, no mesh.** SIGGRAPH 2026 (May 2026). Paper claims a user-study win over TRELLIS.2 (Elo 1137 vs 992), scored on splat renders. A textured-mesh decoder is "future work": **watch for it**, then test against TRELLIS.2. Needs DINOv3, FLUX.2 VAE, BiRefNet |
+| [Idol](https://github.com/speridlabs/idol-sdk) | Image → Gaussian splats (up to 1M) | Apache-2.0 / Apache-2.0 | Open (V) | ~1.8B; 7.2 GB peak; ~19 s on a 4090 (262k, 50 steps) | **Not used: splats only, no mesh.** Fine-tune of TripoSplat. Claims to beat TripoSplat and TRELLIS on its own benchmark. Needs gated DINOv3 and FLUX.2-dev (VAE only). Could serve as a fast 3D preview or an extra splat export |
 | Hunyuan3D 2.5 / 3.x, Sparc3D | — | not released | Unstated | — | Hosted only / empty repo |
 
 Not checked: TripoSF, CraftsMan3D, LATTICE.
@@ -116,6 +119,7 @@ Not checked: TripoSF, CraftsMan3D, LATTICE.
 | Separate-head technique (video) | Crop and upscale a part, generate it alone, swap in | — | — | Head went from ~220 px to 1408 px of input; our own stage logic |
 | [PixelArtistry Split-Character](https://github.com/pixelartistry/PixelArtistry-Split-Character) | Workflow for the above | not checked | Unstated | Reference for the method |
 | [StdGEN](https://github.com/hyz317/StdGEN) | A-pose canonicaliser; separate body, clothes, hair layers | Apache code; research-only weights | NC (V) | Anime-trained, full body only. The only released layered model |
+| [HairDeck](https://github.com/hyz317/HairDeck) ([weights](https://huggingface.co/hyz317/HairDeck), [paper](https://arxiv.org/abs/2610.40599)) | One image → stylised hair cards with UVs and colours, plus spring-bone chains; VRM 0.x export | Apache-2.0 / Apache-2.0 | Open (V) | **Top candidate for separate, moving hair** (today hair is fused into the body). 2.3 GB weights; ~6.7 GB peak with offload ([visualbruno ComfyUI pack](https://github.com/visualbruno/ComfyUI-HairDeck), Apache). Pulls in SAM 3 (SAM License) and DINOv3 (DINOv3 License). Its rigged GLB needs Blender, so we would build the bones from its chains JSON. Some seeds give no chains (a stiff cap). Released 2026-10-30. Seen in 3D Gen Studio |
 | [Hunyuan3D-Part](https://github.com/Tencent-Hunyuan/Hunyuan3D-Part) (P3-SAM, X-Part) | Part segmentation and part generation | Tencent; licence name unconfirmed | Territory likely | Strongest segmenter by Tencent's claim |
 | [PartField](https://github.com/nv-tlabs/PartField) | Part hierarchy from a feature field | NVIDIA non-commercial | NC (V) | Also a dependency of PartUV |
 | [PartLLM](https://github.com/czvvd/PartLLM) ([weights](https://huggingface.co/Czvvd/PartLLM), [paper](https://arxiv.org/abs/2609.25832)) | Finds and names the parts of a finished mesh; takes "about N parts" | Apache-2.0 code; weights name no licence | Unstated | **In use** (`stages/parts`). Best published score of those that need no hints (78.8 mIoU on PartObjaverse-Tiny; P3-SAM 59.9, PartField 51.5). Tried here against PartField: see `docs/build-plan.md` |
@@ -147,6 +151,7 @@ For the low-poly character, UltraTex paints the 300k mesh as today and the resul
 | TRELLIS.2 native PBR | Material from the shape run | MIT | Open (V) | included | Lower resolution |
 | [MV-Adapter texturing](https://github.com/huanngzh/MV-Adapter) | SDXL projection texturing | Apache-2.0 | Open (V) | SD2.1 variant under 10 GB | No PBR |
 | [Marigold IID Appearance](https://huggingface.co/prs-eth/marigold-iid-appearance-v1-1) | Albedo, roughness, metallic per view | OpenRAIL++-M | Open+ (V, tag) | 0.9B | Delighting and material maps for albedo-only results |
+| [QIE-2511-Studio-DeLight](https://huggingface.co/prithivMLmods/QIE-2511-Studio-DeLight) | LoRA for Qwen-Image-Edit-2511: relights a picture to flat studio light, keeping identity and shape | Apache-2.0 (base Apache-2.0 too) | Open (V) | 0.24 GB LoRA on the 20B editor (~20 GB fp8; offload on 12 GB) | Not tested. Candidate for the delight pass, before 3D or before texturing; compare with Marigold IID. Seen in 3D Gen Studio |
 | [StableGen](https://github.com/sakalond/StableGen) | Blender projection texturing with masked edits | GPL-3.0 | Open (V) | — | Good for repairing unseen regions |
 | RGB↔X | Intrinsic decomposition | Adobe Research License | NC (S) | — | — |
 | Lotus v1 normal | Image → normal map | reported Apache | Open (S) | — | Possible open replacement for Qwen 2.1 in our enhance stage |
@@ -180,7 +185,7 @@ Rule from the video: reconstruct and make watertight **before** reducing.
 
 **Best pick: LATO.2.** It is the only option with evidence behind it on a real AI-generated character. In the video's side-by-side it kept the head, hands and armour silhouette at ~8.5k triangles where QuadriFlow lost them, and in the 90° bend test it lost less volume (−10.2 % against QuadriFlow's −12.2 %). Quad Remesher errored and QRemeshify could not reach the target count. AutoRemesher was "okay-ish" and was not bend-tested.
 
-**Alternates to test against it on our own characters:** AutoRemesher 1.2 and QuadWild-BiMDF (quads), QuadriFlow (fallback). The usual argument for quads is cleaner deformation and easier hand editing, but nothing measured here shows them beating LATO.2, so they are candidates, not the default. All of these are open.
+**Alternates to test against it on our own characters:** AutoRemesher 1.2 (built as an option 2026-12-20; on its first character it left out thin parts that LATO.2 kept), LCQRemesh and QuadWild-BiMDF (quads), QuadriFlow (fallback). The usual argument for quads is cleaner deformation and easier hand editing, but nothing measured here shows them beating LATO.2, so they are candidates, not the default. All of these are open.
 
 No tool, neural or classical, places edge loops at joints automatically ("neither has real edge loops at the joints" — video notes). That is a piece for us to build (see "own work" below).
 
@@ -190,6 +195,7 @@ No tool, neural or classical, places edge loops at joints automatically ("neithe
 |---|---|---|---|---|---|
 | [LATO.2](https://github.com/LoHhhha/LATO.2) ([weights](https://huggingface.co/0x4c48/LATO.2), [paper](https://arxiv.org/abs/2607.10623)) | Triangles; 200–5,000 vertices (~10k triangles); no UVs. Mesh2Mesh mode re-topologises an existing mesh | MIT / MIT | Open (V) | 3.58 GB weights. **Measured here (RTX 4070, 2026-12-14): 44–67 s, 5.9–6.4 GB of graphics memory added, 3.4 GB RAM**, at 2,000–5,000 vertices | Top of its paper's table against LATO, MeshRipple, DeepMesh, BPT, FastMesh, MeshAnything V2 (authors' own test). Folded edges on thin parts; holes and islands to repair. **Built as the `retopo` stage**, through the ComfyUI-LATO2 runners with the v1.0+rl weights; no nvdiffrast needed (CPU renderer). Results in `docs/build-plan.md` |
 | [ComfyUI-LATO2](https://github.com/sakalond/ComfyUI-LATO2) | Adds hole fill and orientation | GPL-3.0 | Open (S) | ~7 GB peak | Replaces nvdiffrast with a stand-in |
+| [MeshFlow](https://github.com/facebookresearch/meshflow) ([weights](https://huggingface.co/facebook/meshflow)) | Mesh (+ optional image) → artist-style mesh at a set vertex count (64–65,536; default 4,096); no UVs | FAIR Noncommercial Research License; weights gated (manual approval) | NC (V) | 4.51 GB; "~1 second" claimed; memory not stated | Meta, CVPR 2026 Highlight. Not tested: to measure against LATO.2 on our characters. The [visualbruno wrapper](https://github.com/visualbruno/ComfyUI-Meshflow) is FAIR NC too and has a NameError when `use_proj_cond_on_temb` is on. Image conditioning needs DINOv3. Seen in 3D Gen Studio |
 | [DeepMesh](https://github.com/zhaorw02/DeepMesh) | Triangles; only the 0.5B model released | Apache / MIT | Open (V) | tested on A100/A6000 | 12 GB fit unknown |
 | [TreeMeshGPT](https://github.com/sail-sg/TreeMeshGPT) | Triangles; 5.5k or 11k faces | MIT | Open (V) | not stated | Many small triangles |
 | [MeshAnything V2](https://github.com/buaacyw/MeshAnythingV2) | Triangles; ~1.6k faces | S-Lab 1.0 | NC (V) | — | Low face cap |
@@ -197,16 +203,20 @@ No tool, neural or classical, places edge loops at joints automatically ("neithe
 | [BPT](https://github.com/Tencent-Hunyuan/bpt) | Triangles; ~8k faces | Tencent Hunyuan community | Territory (V) | — | — |
 | [MeshRipple](https://github.com/MayMhappy/MeshRipple) | 10k or 20k faces | no licence file | Unstated (V) | — | — |
 | [QuadLoom](https://github.com/AidenZhao/QuadLoom) | ≥97 % quads, plans loops at eyes, mouth, joints | MIT | Open (S) | minutes to hours | An agent driving Blender, not a local model. Reference for loop planning |
-| QuadGPT, Hunyuan3D-PolyGen, Meshtron, QuadLink, Q-MAGIC | Quads | not released | Unstated | — | Watch list |
+| QuadGPT, Hunyuan3D-PolyGen, Meshtron | Quads | not released | Unstated | — | Watch list. QuadGPT only through Tencent's hosted service |
+| [QuadLink](https://github.com/Graphic-Kiliani/QuadLink) ([paper](https://arxiv.org/abs/2605.16813)) | Point cloud → quad-dominant mesh | Code and checkpoints "TODO"; only its Tri-to-Quad converter is out (MIT) | Unstated | — | Watch list. Its paper beats QuadWild, QuadriFlow, Instant Meshes and (reimplemented) QuadGPT on 100 models |
+| [Q-MAGIC](https://arxiv.org/abs/2610.19777) | Point cloud → quad-only mesh, under ~4.7k faces | No code mentioned | Unstated | — | Watch list. Pacific Graphics 2026 |
+| [SQuadGen](https://youkang-kong.github.io/squadgen/) ([paper](https://arxiv.org/abs/2604.27329)) | Simple quad layouts by diffusion | "Code coming soon" | Unstated | — | Watch list. SIGGRAPH 2026 |
 
 ### Classical
 
 | Tool | Output | Licence | Class | Notes |
 |---|---|---|---|---|
 | [QuadWild-BiMDF](https://github.com/cgg-bern/quadwild-bimdf) | Feature-line-aligned quads; best edge flow | GPL-3.0 | Open (V) | Linux binaries; Gurobi optional; slow above ~100k triangles; needs tuning |
-| [AutoRemesher 1.2](https://github.com/huxingyi/autoremesher) | Quad-dominant; `--target-quads` | MIT | Open (V) | Headless CLI, Linux AppImage, active (Dec 2026). "Okay-ish" in the video |
+| [AutoRemesher 1.2](https://github.com/huxingyi/autoremesher) | Quad-dominant; `--target-quads` | MIT | Open (V) | **In Anazurie** as `method = autoremesher` (2026-12-20). ~10 s on the processor. **Measured on one character:** at the same size as LATO.2 it lost the fingers, shirt edges and sunglasses' arms that LATO.2 kept (worst 1 % of the detailed surface 0.024 from it, LATO.2 0.009), with 84 open edges. Needs a display or xvfb-run. Figures in `docs/build-plan.md`. "Okay-ish" in the video |
 | [QuadriFlow](https://github.com/hjwdzh/QuadriFlow) | Pure quads | BSD-style | Open (V) | Also Blender's built-in remesh. Robust, weak feature alignment; lost shape and head detail at 8k in the video |
-| [QRemeshify](https://github.com/ksami/QRemeshify) | QuadWild as a Blender add-on, with symmetry | GPL-3.0 | Open (V) | Could not hit the target count in the video |
+| [QRemeshify](https://github.com/ksami/QRemeshify) | QuadWild as a Blender add-on, with symmetry | GPL-3.0 | Open (V) | Could not hit the target count in the video. **Not used:** it needs Blender; QuadWild-BiMDF, its engine, can be run directly |
+| [LCQRemesh](https://github.com/3dlg-hcvc/lcqremesh) ([paper](https://arxiv.org/abs/2612.14255)) | Quads with closed edge loops for animation (eyes, mouth, limbs); `--quads` | Apache-2.0; no weights | Open (V) | 9 Dec 2026. A picture model draws loops on six renders (Google's hosted Nano-Banana 2 / Gemini API key, not local), lifted to a cross field and kept as constraints; AutoRemesher inside, no Blender. ~1–3 min on 10 cores; CUDA only for the drawing step. On 101 artist meshes: 36.0 % of loops kept (AutoRemesher 26.0 %), scaled Jacobian 0.969 (0.942). Tested on artist meshes and one generated one. **Next to try**; a local editing model could replace the hosted step |
 | [Instant Meshes](https://github.com/wjakob/instant-meshes) | Quad-dominant, many singularities | BSD-3 | Open (S) | Last commit 2022 |
 
 **Own work.**
@@ -361,6 +371,7 @@ TokenRig's training set includes ModelsResource and VRoid, so the comparison is 
 | Model | Code / weights | Class | Notes |
 |---|---|---|---|
 | [GEM-X](https://github.com/NVlabs/gem-x) | Apache / NVIDIA Open Model | Open+ (V) | World-space SOMA body + hands with contact/IK pass; ~8 GB by third-party claim |
+| [MoCapAnything V2](https://github.com/phongdaot/MocapAnything) ([weights](https://huggingface.co/kehong/MoCapAnythingV2-weights), [paper](https://arxiv.org/abs/2604.28130)) | MIT / MIT | Open (V) | Video + any target skeleton (people, animals, custom rigs; own FBX through preprocessing) → BVH, with no IK and no body template. 0.46 GB weights; memory not stated. **Strong candidate for motion from video, and the only one here for creatures.** Its cut-out uses RMBG-1.4 (BRIA terms, likely non-commercial): swap in BEN3. Also downloads DINOv2. Seen in 3D Gen Studio |
 | [SAM 3D Body](https://github.com/facebookresearch/sam-3d-body) | SAM License | Open+ (V) | Per-frame; needs our own smoothing |
 | [GVHMR](https://github.com/zju3dv/GVHMR) | PRL v1.0 | NC for animation (V) | Relicensed in 2026; excludes entertainment animation commercially |
 | [GENMO](https://github.com/NVlabs/GENMO) | NVIDIA non-commercial | NC (V) | — |
@@ -460,6 +471,8 @@ No controlled quality-loss measurements were found for any of these.
 - Weights licences left unstated: UltraTex, Pixal3D, HoloPart, OmniPart, PartCrafter, TripoSG.
 - Whether VecShape's weights derive from Hunyuan3D 2.1 weights.
 - Hunyuan3D-Part's licence name and territory clause.
+- Licences of the parts TripoSplat and Idol download (DINOv3, FLUX.2 VAE / FLUX.2-dev, BiRefNet); whether their inference code needs a CUDA splat rasteriser.
+- HairDeck's SAM 3 and DINOv3 terms; MoCapAnything V2's DINOv2 terms and whether RMBG-1.4 can be swapped out cleanly; MeshFlow's upstream code licence (the wrapper copies FAIR NC). Memory figures for MoCapAnything V2 and MeshFlow.
 - Whether rig-model training data (VRoid Hub, ModelsResource, Mixamo) encumbers their weights.
 - Llama 3 terms for Kimodo's text encoder; ARDY's licence (read via search only).
 - GEM-X's reported use of SAM 3D Body weights in its image-feature stage.
@@ -491,6 +504,21 @@ No controlled quality-loss measurements were found for any of these.
 - https://github.com/TencentARC/Pixal3D
 - https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1/blob/main/LICENSE
 - https://github.com/VAST-AI-Research/TripoSG
+- https://github.com/VAST-AI-Research/TripoSplat
+- https://arxiv.org/abs/2605.16355
+- https://github.com/speridlabs/idol-sdk
+- https://huggingface.co/speridlabs/idol
+- https://github.com/visualbruno/3DGenStudio
+- https://github.com/hyz317/HairDeck
+- https://huggingface.co/hyz317/HairDeck
+- https://github.com/visualbruno/ComfyUI-HairDeck
+- https://github.com/phongdaot/MocapAnything
+- https://huggingface.co/kehong/MoCapAnythingV2-weights
+- https://huggingface.co/prithivMLmods/QIE-2511-Studio-DeLight
+- https://github.com/WLuLi/AlphaAnything
+- https://huggingface.co/WLuLi/AlphaAnything
+- https://github.com/facebookresearch/meshflow
+- https://huggingface.co/facebook/meshflow
 - https://github.com/stepfun-ai/Step1X-3D
 - https://github.com/hyz317/StdGEN
 - https://github.com/Tencent-Hunyuan/Hunyuan3D-Part
@@ -525,6 +553,11 @@ No controlled quality-loss measurements were found for any of these.
 - https://github.com/cgg-bern/quadwild-bimdf
 - https://github.com/nicopietroni/quadwild
 - https://github.com/ksami/QRemeshify
+- https://github.com/3dlg-hcvc/lcqremesh
+- https://arxiv.org/abs/2612.14255
+- https://github.com/Graphic-Kiliani/QuadLink
+- https://arxiv.org/abs/2610.19777
+- https://arxiv.org/abs/2604.27329
 - https://github.com/hjwdzh/QuadriFlow
 - https://github.com/wjakob/instant-meshes
 - https://github.com/jpcy/xatlas

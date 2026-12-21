@@ -2,7 +2,7 @@ name = "retopo"
 title = "Low-poly mesh"
 description = "Optional. Rebuilds the model as a light game mesh of a few thousand vertices, laid out much as an artist would model it."
 order = 5
-command = [".prepare/bin/python", "run.py"]  # the bridge stage's environment; LATO.2 is started in its own
+command = [".prepare/bin/python", "run.py"]  # the bridge stage's environment; LATO.2 and AutoRemesher are started in their own
 reuse = true  # reads nothing but its settings and the input below
 
 [[inputs]]
@@ -21,6 +21,11 @@ file = "lato_raw.glb"
 description = "The mesh as LATO.2 returned it, before loose parts were removed"
 
 [[outputs]]
+key = "quad_mesh"
+file = "lowpoly_quads.obj"
+description = "The low-poly mesh as quads, for editing by hand (AutoRemesher only; the GLB holds the same mesh cut into triangles)"
+
+[[outputs]]
 key = "view"
 file = "conditioning.png"
 description = "The picture of the model that LATO.2 was shown"
@@ -36,10 +41,11 @@ help = "For games and animation."
 key = "method"
 type = "string"
 default = "lato2"
-choices = ["lato2", "reduce"]
+choices = ["lato2", "autoremesher", "reduce"]
 label = "Way of making it"
 help = """
 lato2: LATO.2 builds new triangles that follow the shape, more even ones. Faces, glasses and other thin parts come out rough. Needs about 8 GB of free graphics memory and takes over a minute.
+autoremesher: AutoRemesher lays the surface out in quads, as an artist would, with the edges following the shape; also saves the quads as an OBJ for editing by hand. Thin and open parts suffer: on a test character it lost the fingers, the edges of a shirt and the arms of sunglasses, which LATO.2 kept. Better for solid shapes than for clothes and hands. Needs no graphics card and takes seconds. The number of vertices is only roughly kept.
 reduce: takes triangles away from the detailed mesh. Keeps faces and thin parts much closer to the original. The triangles are less regular. Needs no model and no graphics card, and takes seconds."""
 
 [[settings]]
@@ -49,7 +55,7 @@ default = 4000
 min = 200
 max = 20000
 label = "Vertices"
-help = "How many points the low-poly mesh has. It gets about twice as many triangles. LATO.2 makes 5000 at most."
+help = "How many points the low-poly mesh has. It gets about twice as many triangles (with AutoRemesher, about as many quads). LATO.2 makes 5000 at most."
 
 [[settings]]
 key = "seed"
@@ -114,3 +120,7 @@ help = "Removes loose floating bits with less than this share of all triangles: 
 [[requires]]
 model = "lato2"
 when = "method=lato2"
+
+[[requires]]
+model = "autoremesher"
+when = "method=autoremesher"

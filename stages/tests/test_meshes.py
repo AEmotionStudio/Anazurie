@@ -1,12 +1,14 @@
 """Mesh work: the low-poly mesh moved onto the detailed one, and cutting into parts."""
 
 import json
+import os
+import shutil
 import sys
 
 import numpy as np
 import pytest
 import trimesh
-from conftest import load
+from conftest import STAGES, load
 
 
 def test_vertices_on_a_grid_go_back_onto_the_surface():
@@ -130,3 +132,57 @@ def test_triangles_seen_from_behind_are_turned_and_keep_their_own_normals():
     normals = lowbake.smooth_normals(out, faces, side)
     assert turned == 0 and len(out) == 6
     assert np.allclose(normals[faces[0], 2], 1) and np.allclose(normals[faces[1], 2], -1)
+
+
+def test_quads_read_from_obj_drop_repeats_and_keep_their_corners(tmp_path):
+    retopo = load("retopo")
+    obj = tmp_path / "quads.obj"
+    obj.write_text("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 2 0 0\nv 2 1 0\n"
+                   "f 1/1 2/2 3/3 4/4\nf -4 -1 -2 -3\nf 3 2 4 1\nf 2 5 6 3\nf 1 1 2\n")
+    vertices, faces = retopo.read_polygons(obj)
+    assert len(vertices) == 6 and faces[1] == [2, 5, 4, 3]
+    kept, dropped = retopo.clean_polygons(faces)
+    # The second face is the first one's neighbour; the third repeats the first from another corner; the last has
+    # two corners only.
+    assert kept == [[0, 1, 2, 3], [2, 5, 4, 3], [1, 4, 5, 2]] and dropped == 2
+
+
+def test_quads_are_cut_along_their_shorter_diagonal():
+    retopo = load("retopo")
+    kite = np.array([[0, 0, 0], [1, -2, 0], [2, 0, 0], [1, 2, 0]], dtype=float)  # 0-2 is the shorter diagonal
+    assert {tuple(sorted(t)) for t in retopo.triangulate(kite, [[0, 1, 2, 3]]).tolist()} == {(0, 1, 2), (0, 2, 3)}
+    turned = kite[[1, 2, 3, 0]]  # now 1-3 is
+    assert {tuple(sorted(t)) for t in retopo.triangulate(turned, [[0, 1, 2, 3]]).tolist()} == {(0, 1, 3), (1, 2, 3)}
+    pentagon = np.vstack([kite, [[-1, 0, 0]]])
+    assert len(retopo.triangulate(pentagon, [[0, 1, 2, 3, 4]])) == 3
+
+
+def test_autoremesher_without_a_display_needs_xvfb(tmp_path, monkeypatch):
+    retopo = load("retopo")
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.setattr(retopo.shutil, "which", lambda name: "/usr/bin/xvfb-run" if name == "xvfb-run" else None)
+    command, env = retopo.autoremesher_command(tmp_path / "in.obj", tmp_path / "out.obj", tmp_path / "r.txt", 900)
+    assert command[:2] == ["/usr/bin/xvfb-run", "-a"] and env["QT_QPA_PLATFORM"] == "xcb" and "900" in command
+    monkeypatch.setattr(retopo.shutil, "which", lambda name: None)
+    with pytest.raises(SystemExit, match="display"):
+        retopo.autoremesher_command(tmp_path / "in.obj", tmp_path / "out.obj", tmp_path / "r.txt", 900)
+    monkeypatch.setenv("DISPLAY", ":0")
+    command, _ = retopo.autoremesher_command(tmp_path / "in.obj", tmp_path / "out.obj", tmp_path / "r.txt", 900)
+    assert command[0] == str(retopo.AUTOREMESHER)
+
+
+@pytest.mark.skipif(not (STAGES / "retopo" / "vendor" / "autoremesher" / "AppRun").is_file(), reason="AutoRemesher not set up")
+@pytest.mark.skipif(not os.environ.get("DISPLAY") and not shutil.which("xvfb-run"), reason="no display")
+def test_autoremesher_makes_quads_of_about_the_wanted_count(stage_of, tmp_path):
+    (tmp_path / "job" / "bridge").mkdir(parents=True)
+    trimesh.creation.icosphere(subdivisions=6, radius=0.5).export(tmp_path / "job" / "bridge" / "mesh.glb")
+    retopo = load("retopo")
+    stage = stage_of("retopo", {"enabled": True, "method": "autoremesher", "vertex_count": 1000}, {"bridge": {"outputs": {"mesh": "bridge/mesh.glb"}}})
+    sys.argv = ["run.py", "--job", str(stage.job_dir)]
+    retopo.main()
+    result = json.loads((tmp_path / "job" / "retopo" / "result.json").read_text())
+    vertices, quads = retopo.read_polygons(tmp_path / "job" / result["outputs"]["quad_mesh"])
+    assert sum(len(q) == 4 for q in quads) > 0.9 * len(quads) and 400 < len(vertices) < 2500
+    low = trimesh.load(tmp_path / "job" / result["outputs"]["mesh"], force="mesh")
+    low.merge_vertices()
+    assert low.is_watertight and result["metrics"]["faces_turned"] == 0

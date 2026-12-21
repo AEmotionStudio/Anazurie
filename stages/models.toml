@@ -283,6 +283,18 @@ files = [
 run = ["scripts/setup-retopo.sh"]
 
 [[model]]
+id = "autoremesher"
+title = "AutoRemesher"
+use = "Builds the low-poly game mesh in quads, another way than LATO.2. No graphics card needed"
+size_gb = 0.1
+licence = "MIT; its Qt libraries LGPL-3.0"
+url = "https://github.com/huxingyi/autoremesher"
+terms = "open"
+sets = ["commercial", "best"]
+files = ["stages/retopo/vendor/autoremesher/AppRun"]
+run = ["scripts/setup-autoremesher.sh"]
+
+[[model]]
 id = "skintokens"
 title = "SkinTokens"
 use = "Gives the game mesh a skeleton"

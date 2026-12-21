@@ -65,6 +65,10 @@ def drape(rig: Rig, clips: list[dict], drape_file: dict, work: Path, log=print) 
     count = min(len(garment), len(rig.positions))  # hair cards, added later, are no cloth
     surface = np.zeros(len(rig.positions), bool)
     surface[:count] = garment[:count]
+    # the cloth's underside between the ankles and the hem's copies cut from them ride on the simulated cloth
+    riding = np.zeros(len(rig.positions), bool)
+    if "riding" in drape_file:
+        riding[:count] = drape_file["riding"][:count]
     # how the model's own bones held each vertex before the cloth bones; hair cards keep what they have
     weights = rig.weights / np.maximum(rig.weights.sum(axis=1, keepdims=True), 1e-12)
     old = weights.copy()
@@ -78,7 +82,7 @@ def drape(rig: Rig, clips: list[dict], drape_file: dict, work: Path, log=print) 
     worlds = [springs._posed(rig, clip) for clip in clips]
     np.savez(work / "in.npz", positions=rig.positions, faces=rig.faces,
              weights=weights, old_weights=old, rest_world=rig.rest_world,
-             names=np.array(rig.names), cloth=np.array(cloth), garment=surface, knees=knees, fps=FPS,
+             names=np.array(rig.names), cloth=np.array(cloth), garment=surface, riding=riding, knees=knees, fps=FPS,
              tube_a=np.array([a for a, _, _ in tubes], int), tube_b=np.array([b for _, b, _ in tubes], int),
              tube_r=np.array([r for _, _, r in tubes], float), clips=len(clips),
              **{f"world_{i}": w for i, w in enumerate(worlds)},

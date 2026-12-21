@@ -12,7 +12,7 @@ sys.path[:0] = [str(STAGES / "clothes")]
 clothes = load("clothes")
 import drape  # noqa: E402
 
-load("animate")
+animate = load("animate")
 import cloth  # noqa: E402
 import springs  # noqa: E402
 from riglib import Rig  # noqa: E402
@@ -51,7 +51,7 @@ def test_the_clothes_stage_hands_over_the_surface_and_the_weights_before_the_clo
     model = skinlib.Model(dressed(tmp_path, hem=.04))
     before = len(model.rig.names)
     made = clothes.dress(model, 8)
-    surface, old = made["_surface"], made["_old"]
+    surface, old, riding = made["_surface"], made["_old"], made["_riding"]
     assert made["long_closed"]
     # one row for every vertex, any copies cut from the hem included, which are no part of the cloth's surface
     assert len(surface) == len(old) == len(model.pos)
@@ -62,6 +62,9 @@ def test_the_clothes_stage_hands_over_the_surface_and_the_weights_before_the_clo
     assert old.shape[1] == before and np.allclose(old.sum(axis=1), 1, atol=1e-5)
     assert model.weights[surface][:, before:].sum(axis=1).max() > 0.99
     assert .06 < made["_knees"] < .48
+    # the hem's copies ride on the simulated cloth; nothing rides that NeDO simulates, and only the cloth bones' own
+    assert len(riding) == len(surface) and riding[len(riding) - made["cut_vertices"]:].all()
+    assert not (riding & surface).any() and (made["_cloth"] | ~riding[:len(made["_cloth"])]).all()
 
 
 # -- the garment's mesh ------------------------------------------------------------------------------------------------
@@ -231,3 +234,54 @@ def test_the_tracks_put_the_cloth_bones_where_the_fit_put_them(tmp_path):
     assert np.allclose(springs._posed(rig, clip)[:, bones], wanted, atol=1e-9)
     for q in turns.values():  # no flips from one frame to the next
         assert ((q[1:] * q[:-1]).sum(axis=1) > 0).all()
+
+
+def test_what_rides_on_the_cloth_moves_with_it():
+    v, f = grid(4)
+    tri, bary = f[[2, 6]], np.array([[0.2, 0.5, 0.3], [1 / 3, 1 / 3, 1 / 3]])
+    offset = np.array([[0.0, 0.0, 0.01], [0.004, -0.002, -0.03]])
+    at_rest = drape.carried_by(v, tri, bary, offset)
+    # the offset in the triangle's frame: along its first edge (+z here), across it (+x), and off its face (+y, up)
+    on = (bary[:, :, None] * v[tri]).sum(axis=1)
+    assert np.allclose(at_rest - on, [[0, 0.01, 0], [-0.002, -0.03, 0.004]])
+    # the cloth turned and moved over three frames: what rides on it turns and moves the same
+    moves = [turn([1, 2, 0], 30 * t) for t in range(3)]
+    for m in moves:
+        m[:3, 3] = [0.1, -0.2, 0.05]
+    states = np.stack([v @ m[:3, :3].T + m[:3, 3] for m in moves])
+    carried = drape.carried_by(states, tri, bary, offset)
+    assert carried.shape == (3, 2, 3)
+    for t, m in enumerate(moves):
+        assert np.allclose(carried[t], at_rest @ m[:3, :3].T + m[:3, 3])
+
+
+def test_legs_count_under_the_cloth_only_when_they_reach_up_towards_the_knees():
+    names = ["Hips", "LeftUpLeg", "LeftLeg", "LeftFoot"]
+    knees = 0.5
+    # a shin from the floor to the knee, and a shoe at the floor; the dress over them, and a rim riding on it
+    pos = np.array([[0, y, 0] for y in (0.0, 0.1, 0.2, 0.3, 0.4)] + [[0, 0.02, 0.1], [0.2, 0.3, 0], [0.2, 0.05, 0]])
+    held = np.zeros((len(pos), 4))
+    held[:5, 2], held[5, 3], held[6:, 1] = 1, 1, 1
+    garment = np.zeros(len(pos), bool)
+    garment[6] = True
+    riding = np.zeros(len(pos), bool)
+    riding[7] = True
+    assert drape.legs_under(pos, garment, riding, held, names, knees)
+    # the dancer: no shin, only the shoe, and the rim; the rim's legs' weights do not make it a leg
+    shoe_only = np.r_[False, False, False, False, False, True, True, True]
+    held[7, 2], held[7, 1] = 1, 0
+    assert not drape.legs_under(pos[shoe_only], garment[shoe_only], riding[shoe_only], held[shoe_only], names, knees)
+    # a stub of shin under the ankle is no leg either
+    stub = np.r_[True, True, False, False, False, True, True, True]
+    assert not drape.legs_under(pos[stub], garment[stub], riding[stub], held[stub], names, knees)
+
+
+def test_every_clip_keys_every_bone_any_clip_keys():
+    nodes = [{"translation": [0, 1, 0]}, {"rotation": [0, 0, 0.6, 0.8]}, {}]
+    walk = {"frames": 3, "tracks": {1: np.ones((3, 4))}, "place": {0: np.zeros((3, 3)), 2: np.full((3, 3), 5.0)}}
+    jog = {"frames": 2, "tracks": {2: np.ones((2, 4))}, "place": {0: np.ones((2, 3))}}
+    animate.keyed_alike(nodes, [0, 1, 2], [walk, jog])
+    # the walk moved bone 2 out of place: the jog holds it at its rest, and bone 1's turn too
+    assert np.allclose(jog["place"][2], [[0, 0, 0]] * 2) and np.allclose(jog["tracks"][1], [[0, 0, 0.6, 0.8]] * 2)
+    assert np.allclose(walk["tracks"][2], [[0, 0, 0, 1]] * 3) and np.allclose(jog["place"][0], 1)
+    assert set(walk["place"]) == set(jog["place"]) and set(walk["tracks"]) == set(jog["tracks"])

@@ -217,7 +217,8 @@ def dress(model: Model, sectors: int) -> dict:
         cloth = cloth | ((pos0[:, 1] < knees) & ~on_foot & ~on_arm)
     # below the knees, what both legs hold is no leg's own skin: the cloth's underside between the ankles
     both = np.minimum(share_of(rig, ["LeftUpLeg"]), share_of(rig, ["RightUpLeg"])) > BOTH_LEGS
-    cloth = cloth | (both & (pos0[:, 1] < knees))
+    underside = both & (pos0[:, 1] < knees) & ~found.cloth
+    cloth = cloth | underside
     cut = cut_hem(model, cloth, knees)
     cloth = np.concatenate([cloth, np.ones(cut, bool)])
     old_weights = model.weights.copy()  # for NeDO: where the model's own bones carried everything, before the cloth bones
@@ -259,6 +260,7 @@ def dress(model: Model, sectors: int) -> dict:
         "colliders": colliders, "rings": found.kinds, "_chains": chains, "_cloth": cloth,
         # for NeDO: the cloth's own surface (not what goes with it under a long dress, nor the hem's cut copies)
         "_surface": np.concatenate([found.cloth, np.zeros(cut, bool)]), "_knees": knees, "_old": old_weights,
+        "_riding": np.concatenate([underside, np.ones(cut, bool)]),
     }
 
 
@@ -289,7 +291,7 @@ def main() -> None:
         return
     stage.progress("writing", 0.8)
     chains, cloth = metrics.pop("_chains"), metrics.pop("_cloth")
-    surface, knees, old = metrics.pop("_surface"), metrics.pop("_knees"), metrics.pop("_old")
+    surface, knees, old, riding = metrics.pop("_surface"), metrics.pop("_knees"), metrics.pop("_old"), metrics.pop("_riding")
     out = stage.out_dir / "clothed.glb"
     write(model, out)
     sheet(model, cloth, chains, stage.out_dir / "clothes.png")
@@ -300,7 +302,7 @@ def main() -> None:
     drape.unlink(missing_ok=True)
     if params["motion"] == "nedo":
         joints, weights = top_four(old)
-        np.savez(drape, garment=surface, knees=knees, old_joints=joints.astype(np.int32), old_weights=weights.astype(np.float32))
+        np.savez(drape, garment=surface, riding=riding, knees=knees, old_joints=joints.astype(np.int32), old_weights=weights.astype(np.float32))
         outputs["drape"] = stage.relative(drape)
     metrics["seconds"] = round(time.time() - started, 1)
     stage.log(f"{metrics['cloth_vertices']} cloth vertices, {metrics['chains']} chains, {metrics['bones']} bones"

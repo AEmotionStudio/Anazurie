@@ -1874,3 +1874,24 @@ The walks settle slowly; the jogs do not. NeDO's only damping (`damping_rate`, w
 Smoothness, as the mean change of each vertex's speed from frame to frame (mm): the new loops never exceed what the simulation itself does somewhere in its later rounds (dancer walk 20 against 22, jog 83 against 83; wizard 18 and 63 against 19 and 72; pirate 8 and 44 against 8 and 52). The old loops jumped at the wrap on the walks: the pirate's walk reached 13.6 there, against at most 8.1 in the simulation. In Blender, the pirate's jog across its blend and seam (clip frames 17 to 28) swings without a jump. The fit is unchanged (12 to 41 mm on average). NeDO now takes 19 to 26 s for the two clips, against 18 to 22.
 
 **Seen:** in the dancer's jog the hem is thrown up to 40 cm off the floor, as before. In the frames kept this time, one of them shows a lump of red round a shoe: very likely the stubs of leg under the dress, which are textured as the dress. The frame is plain simulation, not part of the blend, and fits as well as the rest (21 mm). Which time round is kept decides where such frames fall (TODO).
+
+### The dancer's hem (2026-12-21)
+
+The red lump at the dancer's shoes in her NeDO jog was taken for stubs of leg under the dress. It was not: she has no legs below the knees, only the shoes (411 vertices on the toe bones). The cloth bones held 85 vertices NeDO did not simulate: the 40 copies cut from the hem, and 45 of the dress's rim between 2.5 and 6.8 % of her height. They stayed on the legs' weights at the shoes while the simulated hem flew up, and showed as a lump.
+
+**Riding.** The Clothes step now hands Animate what both thighs held below the knees, other than the cloth found (the rim), with the cut copies, as `riding` (dancer 51 vertices, wizard 48, pirate none). Each is placed at rest at the nearest point of the remeshed garment, with its offset in that triangle's frame, and is carried by the simulated cloth; the fit then aims it there, in the share the cloth bones hold it, instead of at the legs. Making everything not simulated ride instead floated the wizard's boots, which the cloth bones hold a little.
+
+**With nothing under the dress.** Two attempts to keep her jogging hem down both failed: ties of 35 hem vertices to the shoes, 5 cm slack, tore the jog (stretch 11), and tubes round the shoes changed nothing to see. So where no legs are modelled under the cloth (the legs' own bones hold nothing below the knees that reaches above half their height, besides the cloth), the shoes are measured against the fitted dress, and a clip in which they come more than 15 cm out keeps the springs, with a warning. Measured against NeDO's own cloth, the jog passed (115 mm); against the fitted cloth it is 282 mm. Her walk is 111 mm and keeps NeDO.
+
+**A clip on springs after one on NeDO.** With the jog back on springs, it was torn to shards in Blender. NeDO's clips key the cloth bones' places as well as their turns; the springs' clips keyed no places, and 8 cloth bones no turns, and Blender leaves such bones where the last clip put them. Before, both clips always went through NeDO, so it never showed. Now every clip keys every bone any clip keys, at the bone's rest where it has no motion (`keyed_alike` in `stages/animate/run.py`); the dancer's two clips have 119 channels each.
+
+**Measured** in the stage, with Clothes, Animate and the renders run again:
+
+| | Fit (mm) | Riding fit (mm) | Shoes out (mm) | Seam (mm) |
+|---|---|---|---|---|
+| dancer walk | 19 | 92 | 111 | 30 |
+| dancer jog | springs: shoes 282 mm out | | | |
+| wizard walk / jog | 27 / 37 | 77 / 98 | (legs under) | 27 / 56 |
+| pirate walk / jog | 13 / 20 | (none) | (legs under) | 24 / 81 |
+
+**Seen** in Blender: the dancer's walk is whole, with no lump at the shoes, and her jog swings on springs as it does with springs alone; the wizard and the pirate are as before (the pirate's shins still come apart, TODO).

@@ -735,10 +735,23 @@ def tracks(fit: Fit, turn: np.ndarray, at: np.ndarray) -> tuple[dict[int, np.nda
     return out, place
 
 
+def keyed_alike(nodes: list[dict], joint_nodes: list[int], clips: list[dict]) -> None:
+    """Every clip keys every bone that any clip keys, holding the bone's rest where it has no motion of its own. A player
+    leaves a bone a clip does not key where the last clip put it: Blender does, and so did the dancer's jog, swung on
+    springs after a walk NeDO had moved the cloth bones in, torn to shreds by the walk's last places."""
+    for what, rest_of in (("place", lambda node: node.get("translation", [0.0, 0.0, 0.0])),
+                          ("tracks", lambda node: node.get("rotation", [0.0, 0.0, 0.0, 1.0]))):
+        bones = set().union(*(clip[what] for clip in clips)) if clips else set()
+        for clip in clips:
+            for k in bones - set(clip[what]):
+                clip[what][k] = np.tile(np.asarray(rest_of(nodes[joint_nodes[k]]), np.float32), (clip["frames"], 1))
+
+
 def write_animated(path: Path, source: Path, fit: Fit, clips: list[dict]) -> None:
     doc, blob = read_glb(source)
     doc.pop("animations", None)
     add = Appender(doc, blob)
+    keyed_alike(doc["nodes"], fit.rig.joint_nodes, clips)
 
     def stored(values: np.ndarray, kind: str, limits: bool = False) -> int:
         values = np.ascontiguousarray(values, dtype=np.float32)
@@ -918,8 +931,8 @@ def drape_cloth(stage: Stage, rig: Rig, clips: list[dict], weights: np.ndarray, 
         doubts.append(f"The cloth swings on springs: {draped['failed']}")
         return draped
     failed = [name for name, row in draped["clips"].items() if "failed" in row]
-    if failed:
-        doubts.append(f"NeDO failed on {', '.join(failed)}, so the cloth swings on springs there.")
+    for name in failed:
+        doubts.append(f"NeDO failed on {name} ({draped['clips'][name]['failed']}), so the cloth swings on springs there.")
     for clip in clips:
         if clip["name"] in draped["clips"] and clip["name"] not in failed:
             clip["shapes"] = springs.shapes(rig, clip, weights)

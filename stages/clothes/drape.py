@@ -21,9 +21,12 @@ For each clip:
   start, which run on into it as simulated.
 - **Back on the bones:** in each frame each cloth bone gets the rigid turn and place that bring the skinned cloth
   closest to NeDO's (sweeps of weighted Procrustes, as in Dem Bones; the weights stay as the clothes stage made them),
-  starting from where the springs put it. What else the cloth bones hold (under a long dress, what is left of the legs,
-  and the hem's ankle copies) is held where the model's own bones would carry it; fitted to the cloth alone, it went
-  wherever the cloth bones took it and left the shoes floating outside the hem.
+  starting from where the springs put it. What else the cloth bones hold is of two kinds. The cloth's underside
+  between the ankles and the hem's copies cut from them are cloth: they ride on the simulated cloth where it is
+  nearest, at the same offset. What is left of the legs under a long dress is held where the model's own bones would
+  carry it. Fitted to the cloth alone, all of it went wherever the cloth bones took it and left the shoes floating
+  outside the hem; held by the old weights, the underside stayed round the feet when the hem flew up, a red lump on
+  the dancer, and riding on the cloth, the wizard's shins left his boots on their own.
 
 Writes for clip i `cloth_world_i` [frames, cloth bones, 4, 4] (bone matrices in the model's space), or nothing for a clip
 that failed, and `metrics` (JSON) for all.
@@ -51,6 +54,7 @@ SUBSTEPS = 10  # solver steps per frame
 SWEEPS = 4  # rounds of fitting the bones
 TUBE_INSET = 0.85  # a leg tube reaches no further than this share of the cloth's nearest approach at rest
 ATTACH = 0.75  # of the edge length: remeshed vertices this near an attached one are attached too
+FEET_OUT = 0.15  # metres: with no legs under the cloth, feet this far from it in a frame stand there on their own
 TORN = 3.0  # an edge stretched further than this (99th percentile) means the simulation failed
 ATTACH_STIFFNESS = 1000.0
 DAMPING = 0.0  # per second: how fast the cloth's own speed dies away, like air
@@ -89,6 +93,16 @@ def joined(pos: np.ndarray, faces: np.ndarray, garment: np.ndarray, first: np.nd
         for slot, v in enumerate(faces[t]):
             corner.setdefault(int(places[v]), (int(t), slot))
     return {g: corner[int(places[v])] for g, v in enumerate(first) if pos[v, 1] > above and int(places[v]) in corner}
+
+
+def legs_under(pos: np.ndarray, garment: np.ndarray, riding: np.ndarray, old_weights: np.ndarray, names: list[str],
+               knees: float) -> bool:
+    """Whether legs are modelled under the cloth: something the legs' own bones held below the knees, besides the
+    cloth, reaching above half the knees' height. Under the dancer's dress there is only the hem's rim, at the shoes."""
+    legs = [k for k, name in enumerate(names) if name.endswith("Leg")]
+    floor = float(pos[:, 1].min())
+    under = (old_weights[:, legs].sum(axis=1) > 0.5) & ~garment & ~riding & (pos[:, 1] < knees)
+    return bool(under.any()) and float(pos[under, 1].max()) - floor > 0.5 * (knees - floor)
 
 
 def tube(a: np.ndarray, b: np.ndarray, r: float, around: int = 16, rows: int = 8):
@@ -145,6 +159,8 @@ def closest_on_triangles(points: np.ndarray, verts: np.ndarray, faces: np.ndarra
     projected), which is close enough to carry the garment's vertices."""
     from scipy.spatial import cKDTree
 
+    if not len(points):
+        return np.zeros(0, int), np.zeros((0, 3)), np.zeros(0)
     _, cand = cKDTree(verts[faces].mean(axis=1)).query(points, k=min(24, len(faces)))
     cand = cand.reshape(len(points), -1)
     best_t, best_b, best_d = np.zeros(len(points), int), np.zeros((len(points), 3)), np.full(len(points), np.inf)
@@ -166,10 +182,10 @@ def closest_on_triangles(points: np.ndarray, verts: np.ndarray, faces: np.ndarra
 
 def triangle_basis(tri: np.ndarray) -> np.ndarray:
     """The frame NeDO places an attachment's offset in: the first edge, across, the normal (as columns)."""
-    first = tri[:, 1] - tri[:, 0]
-    first /= np.linalg.norm(first, axis=1, keepdims=True)
-    normal = np.cross(first, tri[:, 2] - tri[:, 0])
-    normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+    first = tri[..., 1, :] - tri[..., 0, :]
+    first = first / np.linalg.norm(first, axis=-1, keepdims=True)
+    normal = np.cross(first, tri[..., 2, :] - tri[..., 0, :])
+    normal = normal / np.linalg.norm(normal, axis=-1, keepdims=True)
     return np.stack([first, np.cross(normal, first), normal], axis=-1)
 
 
@@ -232,6 +248,13 @@ def held_pieces(faces: np.ndarray, count: int, attached: np.ndarray) -> np.ndarr
     e = np.r_[faces[:, [0, 1]], faces[:, [1, 2]]]
     _, piece = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(count, count)), directed=False)
     return np.isin(piece, np.unique(piece[attached]))
+
+
+def carried_by(states: np.ndarray, tri: np.ndarray, bary: np.ndarray, offset: np.ndarray) -> np.ndarray:
+    """Points carried by a moving surface [..., vertices, 3]: each at its place in a triangle and at its offset in that
+    triangle's frame (see triangle_basis)."""
+    corners = states[..., tri, :]
+    return (corners * bary[..., None]).sum(-2) + np.einsum("...nij,nj->...ni", triangle_basis(corners), offset)
 
 
 def even(verts: np.ndarray, faces: np.ndarray, h: float):
@@ -407,7 +430,25 @@ def main() -> None:
     body_tris = np.concatenate(tube_f + [ground_f + count]) if tube_f else ground_f + count
     fit_idx = np.nonzero(weights[:, cloth].sum(axis=1) > 0.05)[0]
     on_garment = (g_of[fit_idx] >= 0) & g_held[np.maximum(g_of[fit_idx], 0)]
+    # the cloth's underside and the hem's copies ride on the remeshed cloth where they are nearest at rest; what else
+    # the cloth bones hold (under a long dress, what is left of the legs) is held where the old weights carry it
+    riding = data["riding"].astype(bool) if "riding" in data.files else np.zeros(len(pos), bool)
+    others = fit_idx[~on_garment & riding[fit_idx]]
+    o_tri, o_bary, _ = closest_on_triangles(to_m(pos[others]), new_v, new_f)
+    o_tri = new_f[o_tri]
+    o_anchor = (new_v[o_tri] * o_bary[..., None]).sum(1)
+    o_offset = np.einsum("nji,nj->ni", triangle_basis(new_v[o_tri]), to_m(pos[others]) - o_anchor)
     w = weights / np.maximum(weights.sum(axis=1, keepdims=True), 1e-12)
+    rides = np.isin(fit_idx, others)
+    # with no legs under the cloth, the feet it covers at rest must stay under it
+    feet = np.zeros(0, int)
+    if not legs_under(pos, garment_mask, riding, old_weights, names, knees):
+        from scipy.spatial import cKDTree
+
+        below = np.nonzero((w[:, cloth].sum(axis=1) < 0.05) & ~garment_mask & (pos[:, 1] < knees))[0]
+        if len(below):  # those within 5 cm of it at rest
+            feet = below[cKDTree(new_v).query(to_m(pos[below]))[0] < 0.05]
+    o_share = w[others][:, cloth].sum(axis=1, keepdims=True)  # how far the clothes stage gave each to the cloth bones
     prepared = time.time() - started
 
     results, report = {}, []
@@ -448,23 +489,39 @@ def main() -> None:
         else:
             kept = states[STILL + RAMP:]
         targets = (kept[:, embed_t] * embed_b[None, ..., None]).sum(2) / scale + [0.0, floor, 0.0]
-        fitted, errors = np.zeros((frames, len(cloth), 4, 4)), []
+        ride = carried_by(kept, o_tri, o_bary, o_offset) / scale + [0.0, floor, 0.0]
+        fitted, errors, carried, feet_out = np.zeros((frames, len(cloth), 4, 4)), [], [], 0.0
         for t in range(frames):
             full = np.zeros_like(pos)
             held = np.einsum("vb,bij->vij", old_weights[fit_idx], moved[t])
             full[fit_idx] = np.einsum("vij,vj->vi", held[:, :3, :3], pos[fit_idx]) + held[:, :3, 3]
+            full[others] = (1 - o_share) * full[others] + o_share * ride[t]
             full[fit_idx[on_garment]] = targets[t][g_of[fit_idx[on_garment]]]
             m = fit_bones(pos, w, moved[t], cloth, fit_idx, full)
             blend = np.einsum("vb,bij->vij", w[fit_idx], m)
             skinned = np.einsum("vij,vj->vi", blend[:, :3, :3], pos[fit_idx]) + blend[:, :3, 3]
-            errors.append(np.linalg.norm(skinned - full[fit_idx], axis=1)[on_garment])
+            gap = np.linalg.norm(skinned - full[fit_idx], axis=1)
+            if len(feet):  # how far the feet are from the cloth as it will be seen
+                from scipy.spatial import cKDTree
+
+                blend = np.einsum("vb,bij->vij", w[feet], moved[t])
+                at = np.einsum("vij,vj->vi", blend[:, :3, :3], pos[feet]) + blend[:, :3, 3]
+                feet_out = max(feet_out, float(cKDTree(skinned[on_garment]).query(at)[0].max()) * scale)
+            errors.append(gap[on_garment])
+            carried.append(gap[rides])
             fitted[t] = m[cloth] @ rest_world[cloth]
         if looped:
             fitted[-1] = fitted[0]
+        if feet_out > FEET_OUT:
+            report.append({"clip": i, "failed": f"the feet came {feet_out * 100:.0f} cm out from under the cloth, with no legs "
+                           "modelled under it", "stretch_p99": round(stretch, 2), "feet_out_mm": round(feet_out * 1000)})
+            continue
         results[f"cloth_world_{i}"] = fitted
         e = np.concatenate(errors) * scale * 1000
         report.append({"clip": i, "stretch_p99": round(stretch, 2), "loop_seam_mm": [round(float(seam.mean()) * 1000, 1), round(float(seam.max()) * 1000, 1)],
                        "fit_mean_mm": round(float(e.mean()), 1), "fit_p95_mm": round(float(np.percentile(e, 95)), 1),
+                       "feet_out_mm": round(feet_out * 1000) if len(feet) else None,
+                       "carried_fit_mean_mm": round(float(np.concatenate(carried).mean() * scale * 1000), 1) if len(others) else 0.0,
                        "deepest_mm": round(max(r.get("body_max_depth_mm", 0.0) for r in rows), 1),
                        "seconds": round(time.time() - clip_started, 1)})
     if not len(pick):

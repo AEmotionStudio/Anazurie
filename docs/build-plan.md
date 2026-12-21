@@ -1541,4 +1541,39 @@ The comparison of 0, 1 and 2 levels: one level closes the goblin's eye where non
 
 Both characters now close their eyes fully: the girl's to a lash line with a thin trace of white, the goblin's to a thin line. Other expressions still come from the template, and the whole run still takes about 9 s.
 
-**Next:** cut the lips and add a simple mouth inside, so the jaw opens (lips without a cut now stretch into a smear when the jaw drops); then the stage: shapes into the GLB as morph targets and into FBX as blend shapes, a blink and some mouth movement in the idle clip, checked in Blender, three.js and Unity. People only at first (animals need another way to find the face).
+**Next:** see below.
+
+## Cut lips and a mouth inside (2026-12-21)
+
+**The cut.** It follows the line midway between MediaPipe's upper and lower inner-lip lines, from mouth corner to mouth corner, on the front picture.
+- Each edge crossing the line gets a new vertex there, and the triangles are split along it.
+- Each new vertex between the corners gets a second copy, one for the upper lip and one for the lower, so the lips come apart. The corners stay joined.
+- As with the subdivision, a cut on one side of a UV seam cuts the other side too.
+- At rest the mouth looks exactly as before. On the girl there are 22 vertices along the cut; on the goblin 33 (+46 and +68 vertices).
+
+**The inside.** Behind the cut is a dark pocket: for each place along the cut, a point pushed back into the head by 35 % of the eye-to-eye width, shallower towards the corners, joined to both lips (88 and 128 triangles). Teeth and a tongue can come later.
+
+**Making it open took four fixes:**
+1. **Which side of the mouth.** Lips on our side take the motion of the template's lips on the same side. The template's own sides are told apart by how far each point drops when its jaw opens, because its lips curl inward and their place in the front picture misleads.
+2. **No fading between the corners.** The template's lips are a little apart at rest while ours touch, so our lip line was "far" from the template and its motion faded out.
+3. **A limit on the warp's stretch.** Squeezing the template's lip gap shut brought the warp's stretch near 0 across it, which flattened the motion there. Each direction's stretch is now kept between half and double.
+4. **Smoothing.** The motion around the mouth is smoothed over the mesh (6 rounds, never across the cut), and along the cut each lip takes the median of its neighbours. The opening narrows to nothing at the corners, as a real mouth's does.
+
+Before fixes 1, 2 and 4 the lips tore into strands; before the side split was limited to between the corners, the girl had skin flaps at each corner.
+
+| | Jaw open | Talking (jaw 0.4, lips apart) | Smile |
+|---|---|---|---|
+| Cartoon girl | clean round opening with a dark inside | clean | good (slightly softer after smoothing) |
+| Goblin | clean slot; a small notch in the middle of the lower lip | clean | good |
+
+The whole run still takes about 9–10 s a character.
+
+## Other face finders (research, 2026-12-21)
+
+- **[yakhyo/mediapipe-face-mesh-onnx](https://github.com/yakhyo/mediapipe-face-mesh-onnx)** (Apache-2.0, weights from Google): the same 478-point Face Landmarker (4.9 MB) and BlazeFace detector, in ONNX. It can replace the `mediapipe` package with onnxruntime and numpy, with the same results. It doesn't export blendshapes, which we don't need. Check it against MediaPipe on our renders before switching.
+- **[Heliosoph/mediapipe-face-onnx](https://huggingface.co/Heliosoph/mediapipe-face-onnx)** (Apache-2.0, via Qualcomm AI Hub): the older 468-point mesh, with no iris points, and a README that contradicts its own metadata. It is weaker than the one above.
+- **[MDFLD](https://github.com/zenonLEE/MDFLD):** 68 points plus 60-point eyelid curves, trained partly on Pixar-style and 3D-animation faces, and tested on caricature, anime and 3D-animated faces. It is the best fit for cartoon eyes. Licence: research use only (v3 also under the DINOv3 licence). It needs torch, and its eyelid curves need SAM 3.1 on the graphics card.
+- **[yakhyo/face-parsing](https://github.com/yakhyo/face-parsing)** (MIT; ONNX, SegFormer-B0 16 MB to B2 111 MB): masks for eyes, brows, the upper and lower lips and the mouth between them. These would give the lip line and the eye opening directly. Not yet tested on stylised faces; to measure on our renders.
+- **Animals:** no maintained open model gives eye and lip outlines on cartoon animals. The likely route is SAM 3 masks prompted with "eye" and "mouth" (SAM licence, gated, about 6.9 GB), then our own outline fitting. SuperAnimal-Quadruped (non-commercial) gives only eye and mouth-corner points on real-looking mammals.
+
+**Next:** the stage. Shapes go into the GLB as morph targets and into FBX as blend shapes, with a blink and some mouth movement in the idle clip, checked in Blender, three.js and Unity. People only at first.

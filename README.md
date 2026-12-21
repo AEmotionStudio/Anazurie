@@ -162,7 +162,7 @@ A job passes through sixteen stages, one at a time. Each stage is a separate pro
 | Enhance (optional) | `stages/enhance` | Photo → normal map or clay render, with Qwen-Image 2.1 or FLUX.2 klein 4B | 50–80 s |
 | Turnaround (optional) | `stages/turnaround` | Front, left, back and right views for the Pixal3D rough shape, with Qwen-Image 2.1 or FLUX.2 klein 4B | about 90 s |
 | Geometry | `stages/geometry` | TRELLIS.2 (or Pixal3D, or VecShape) rough mesh, then Direct3D-V3 1.1 (or Hi3D) detail | 4–5 min |
-| Mesh preparation | `stages/bridge` | Weld, reduce to 300k faces, drop loose bits, normalise size | 5–10 s |
+| Mesh preparation | `stages/bridge` | Weld, cut away a generated ground plate (closing the soles), reduce to 300k faces, drop loose bits, normalise size | 5–10 s |
 | Texture | `stages/texture` | UV unwrap on the GPU, UltraTex or TRELLIS.2 colours, PBR maps | 75–90 s |
 | Detail bake | `stages/bake` | Normal map from the full-detail mesh, on the CPU | about 10 s |
 | Low-poly mesh (optional) | `stages/retopo` | LATO.2 rebuilds the prepared mesh as a game mesh of up to 5,000 vertices (part by part: 8,000, with PartLLM) | about 1 min (part by part: 4 min) |

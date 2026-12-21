@@ -190,8 +190,10 @@ def main():
         frames = {}
         for k in want:
             mine = np.flatnonzero(labels == k)
-            near = tree.query_ball_point(middle[mine], r=args.margin)
-            take = np.unique(np.concatenate([mine, np.fromiter((i for group in near for i in group), dtype=np.int64)]))
+            # Every face within the margin of the part: one distance per face, so memory stays as the mesh is. (Listing
+            # each part face's neighbours instead took 22 GB on a million-triangle character and stopped the machine.)
+            gap, _ = cKDTree(middle[mine]).query(middle, distance_upper_bound=args.margin)
+            take = np.flatnonzero(np.isfinite(gap))
             piece = trimesh.Trimesh(vertices=normal, faces=faces[take], process=False)
             piece.remove_unreferenced_vertices()
             p_lo, p_hi = piece.vertices.min(axis=0), piece.vertices.max(axis=0)

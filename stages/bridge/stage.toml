@@ -21,6 +21,13 @@ label = "Mesh to prepare"
 help = "Path inside the job folder. Leave empty to use the geometry stage's mesh."
 
 [[settings]]
+key = "remove_ground_plate"
+type = "bool"
+default = true
+label = "Remove a ground plate"
+help = "The shape model sometimes puts a flat slab under the feet, as wide as the model. This cuts it away just above its top and closes the soles. Models without one are left as they are."
+
+[[settings]]
 key = "target_faces"
 type = "int"
 default = 300000

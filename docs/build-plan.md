@@ -1345,3 +1345,15 @@ TRELLIS.2 gave this model a flat square ground plate under the feet: 63 % of the
 | Folds (not in the detailed mesh), thin edges | 50, 147 | 32, 111 |
 
 In the pictures, part by part's hand has four separate clean fingers where LATO.2's is torn and spiky, and the helmet's horns are clean where LATO.2's have spikes; the helmet's side flaps are ragged in both, more so part by part. So the gain held on a second character, smaller than on the beaver, with a fifth fewer triangles on the character. Open: the ground plate, which part by part keeps and should not.
+
+## Ground plates removed in the bridge stage (2026-12-20)
+
+TRELLIS.2 sometimes puts a flat slab under a character's feet, as wide as the model: 3 of 9 prepared meshes looked at had one (the rat samurai, the bipedal mech, the slug), up to 63 % of the surface and 47 % of the raw triangles (1.87 million of the rat's 4 million). It cost a fifth of part-by-part LATO.2's triangles and half of the detailed mesh's budget.
+
+**Built:** `stages/bridge/ground.py`, run before the reduction (setting **Remove a ground plate**, on by default; skipped when the input's UVs are kept). A plate is upward-facing area in the lowest 3 % of the height of at least 0.3 times the model's footprint (measured: 0.91–1.95 with a plate, 0.000 on the six without). The mesh is cut 0.004 of the height above the layer's top (where 95 % of its area lies), triangles are clipped at the cut, and the openings the feet leave are filled flat, facing down, with the parts stage's ear clipping. No new library.
+
+**Measured:** on the three with a plate, no new open edges, one filled opening per foot or tail (2–6), 4,475 of 4,498 fill triangles facing straight down; 0.4–1.4 s on 300k–1M triangles, 4.9 s on the rat's 4 million. The beaver and the frog are left alone. Rat, after the bridge stage without its plate, 4,700 vertices asked: LATO.2 1 min 40 s, detailed → low mean 0.0020, worst 1 % 0.0078, low → detailed worst 1 % 0.062, 30 folds; part by part 4 min 45 s, 0.0019, 0.0080, 0.015, 24 folds.
+
+**Found and fixed on the way:** part by part ran the machine out of memory on the plate-free rat (22 GB, killed by the kernel, and the session with it). With the plate gone, all of its million triangles were on the character, and listing every face's neighbours within the margin for each part grew past a billion entries. Now one distance per face is taken instead; the same run peaks at 6.4 GB.
+
+**Checked:** 98 stage tests (new: a figure on a slab is cut, closed and faces down at the sole; a figure without one is left alone), 41 server tests; the bridge stage on the rat's raw mesh, both low-poly methods after it. **Not checked:** texture and bake on a cut model (the bake reads the raw mesh, which still has the plate, so the soles may pick up its colour); characters that should stand on a base, such as a statue (turn the setting off).

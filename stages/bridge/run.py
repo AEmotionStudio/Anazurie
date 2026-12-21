@@ -1,7 +1,7 @@
 """Bridge stage: turn a raw generated mesh into one that can be textured.
 
-Steps: load -> reduce to a face budget -> drop loose parts -> normalise size
-and position -> UV unwrap -> write GLB.
+Steps: load -> remove a ground plate -> reduce to a face budget -> drop loose
+parts -> normalise size and position -> UV unwrap -> write GLB.
 
 The transform applied to the mesh is recorded in result.json so that a later
 step (for example a normal-map bake from the raw mesh) can line the two up.
@@ -18,6 +18,9 @@ import trimesh
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from meshlib import keep_large_parts, reduce_faces  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ground  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
 
@@ -93,6 +96,23 @@ def main() -> None:
         mesh = trimesh.Trimesh(vertices=np.asarray(mesh.vertices), faces=np.asarray(mesh.faces), process=False)
         mesh.merge_vertices(merge_tex=True, merge_norm=True)
         stage.log(f"welded to {len(mesh.vertices):,} vertices")
+    plate: dict = {"found": False}
+    if p["remove_ground_plate"]:
+        if keep_uvs:
+            stage.log("the mesh keeps its UVs, so a ground plate would not be removed")
+        else:
+            t = time.monotonic()
+            found = ground.find_plate(np.asarray(mesh.vertices, dtype=np.float64), np.asarray(mesh.faces, dtype=np.int64))
+            if found:
+                stage.progress("plate", 0.1, "Removing the ground plate")
+                before = len(mesh.faces)
+                v, f, filled = ground.cut_below(np.asarray(mesh.vertices, dtype=np.float64), np.asarray(mesh.faces, dtype=np.int64),
+                                                found["height"])
+                mesh = trimesh.Trimesh(vertices=v, faces=f, process=False)
+                plate = {"found": True, **found, "faces_removed": before - len(f), "openings_filled": filled}
+                stage.log(f"removed a ground plate ({found['share']} of the footprint facing up at the bottom): "
+                          f"{before - len(f):,} faces, {filled} openings filled")
+            timings["plate"] = time.monotonic() - t
     target = int(p["target_faces"])
     reduced = False
     if faces_in > target:
@@ -156,6 +176,7 @@ def main() -> None:
             "input_had_uvs": input_had_uvs,
             "reduced": reduced,
             "parts_removed": parts_removed,
+            "ground_plate": plate,
             "has_uvs": uvs is not None,
             "uv_range": uv_range,
             "watertight": watertight,

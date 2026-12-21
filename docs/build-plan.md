@@ -1515,4 +1515,30 @@ ICT-FaceKit's Light model is MIT with its 53 expression shapes (read from the re
 | Cartoon girl | closes most of the way; a sliver of the painted eye stays, the mesh having few vertices across the eye | good | slight | chin drops, lips stretch but stay shut |
 | Goblin | closes nearly fully | good | slight | as for the girl |
 
-**Next:** more vertices around the eyes and mouth; cut the lips and add a simple mouth inside, so the jaw opens; then the stage: shapes into the GLB as morph targets and into FBX as blend shapes, a blink and some mouth movement in the idle clip, checked in Blender, three.js and Unity. People only at first (animals need another way to find the face).
+**Next:** see below.
+
+## More vertices around the eyes, and a blink that closes (2026-12-21)
+
+**Local subdivision.** The face triangles near the eyes and mouth are split 1 to 4. A neighbour with one split edge is cut in two, and one with two or more is split whole, so the surface stays closed with no T-junctions. Edges are matched by position, so a split on one side of a UV seam splits the other side too. Each side gets its own new vertex at the same place, with its own UV. New vertices take the average position, UV and skin weights of their edge's two ends. On both test characters the open and over-shared edge counts stay at 0, and surface area, UV area and weight sums are unchanged. The texture looks the same at rest.
+
+Only triangles with an edge longer than 4 % of the eye-to-eye width are split. That leaves already-fine faces alone: without this rule the goblin grew by 3,000 vertices. Two levels go around the eyes and one around the mouth.
+
+| | Vertices before | After |
+|---|---|---|
+| Cartoon girl | 5,829 | 6,784 (+16 %) |
+| Goblin | 5,693 | 7,760 (+36 %) |
+
+The comparison of 0, 1 and 2 levels: one level closes the goblin's eye where none left a dark hole. On the girl, two levels give a straight lash line where one gives a bent one with white showing.
+
+**More vertices were not enough for painted eyes.** The template has an opening at the eye, with an eyeball behind it. Our eye is painted skin, so everything below the middle of the opening followed the nearly still lower lid, and the girl's iris stayed half visible. MediaPipe also places its lid outline well inside a large cartoon eye: its lower lid runs across the middle of the iris.
+
+**What works.** The opening is MediaPipe's outline joined with the white of the eye around it. The white is near-white, low-colour pixels touching the outline, filled out to their convex hull, and used only when there is enough of it, so realistic eyes keep MediaPipe's outline. The blink is built directly on that opening rather than taken from the template:
+- everything inside the opening folds onto a line three quarters of the way down;
+- the skin above stretches down to it, fading over 0.6 of the eye's height (with 1.0 the brows sank);
+- the skin below rises, fading over half the eye's height;
+- the fold fades out past the corners;
+- each vertex is put back onto the head's own surface at its new place.
+
+Both characters now close their eyes fully: the girl's to a lash line with a thin trace of white, the goblin's to a thin line. Other expressions still come from the template, and the whole run still takes about 9 s.
+
+**Next:** cut the lips and add a simple mouth inside, so the jaw opens (lips without a cut now stretch into a smear when the jaw drops); then the stage: shapes into the GLB as morph targets and into FBX as blend shapes, a blink and some mouth movement in the idle clip, checked in Blender, three.js and Unity. People only at first (animals need another way to find the face).

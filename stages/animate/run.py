@@ -1017,8 +1017,12 @@ def main() -> None:
             continue
         body, turns, root, check = read_clip(file)
         fit = Fit(rig, convention, body, weights)
-        if check > 0.02:
+        if check > 0.02 and not from_library:
             raise SystemExit(f"animate: the motion file does not follow the expected conventions (off by {check:.3f} m)")
+        if check > 0.02:
+            # A file's clip may stretch its bones, as a pose made by moving joints does; only its turns are used, on
+            # the character's own bones, so it is kept.
+            stage.log(f"{name}: the clip moves joints {check:.3f} m away from its own bones' lengths; its turns are used")
         found = None
         if from_library and from_library["loop"] is not None:
             # Its loops are made to repeat already; the other clips play once, as they were made. A clip of your own

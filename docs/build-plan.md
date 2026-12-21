@@ -1255,3 +1255,13 @@ The cut-out leaves glass half transparent over an area. Laid on white for the pa
 **Checked.** Mesh2Motion's eight animal skeletons, each turned five random ways: with their names all eight face within half a degree of the right way; without names the bird, dragon, fox, horse and kaiju do, the shark and spider face backwards and the snake depends on how it lay. The benchmark snake's animated file put back in as a clip of its own: refused before ("1 feet, not four"), now it plays, moving 0.547 of its size where the original moved 0.55, with 0.05 % of edges torn. Tests: a named snake both ways, an unnamed bird whose wings are higher than its head.
 
 **Not checked.** A real downloaded file of a bird, dragon or spider (Mesh2Motion's own files are compressed with meshopt, which clip files may not be).
+
+## Mixamo files (2026-12-20)
+
+**Tried.** Mixamo needs an Adobe sign-in, so its own exports as three.js publishes them among its examples were used: `Samba Dancing.fbx` (FBX 7.4, centimetres, `mixamorig:` names, one take called mixamo.com) and `Xbot.glb` and `Soldier.glb` (Mixamo skeletons with seven and four clips). All went in with `studio clip` and onto the swordsman (in a scratch copy) with no motion model.
+
+**Found and fixed.** Xbot's sneak_pose moves joints 3.7 cm off the lengths of its own bones (it has translation keys on every bone), and the check meant for the motion models' files stopped the whole step. A clip from a file, the library's or the user's, is now kept and the stretch logged: only its turns are used, on the character's own bones. The check still stops a motion model's file.
+
+**Checked.** All 12 clips fitted: the samba 18 s and Xbot's and Soldier's walk, run and idle looped, foot slide 0, at most 0.5 % of the height below the floor, worst torn edges 0.9 to 6 % (the swordsman's own clips tear 2 to 5 % on this job, which holds the test sword at 150 %). In the clip picture they face forward and move as the names say; the FBX take named mixamo.com is named after its file.
+
+**Not checked.** A file downloaded from Mixamo itself, with or without skin ("Without Skin" makes a skeleton-only FBX); Mixamo's "In Place" option. Xbot's agree, headShake, sad_pose and sneak_pose are additive clips, meant to be layered over another; alone they show only a small change, and are not layered here.

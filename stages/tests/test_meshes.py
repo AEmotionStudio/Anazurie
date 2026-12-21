@@ -243,3 +243,17 @@ def test_part_by_part_asks_for_lato2_and_partllm():
     assert "lato2_parts" in method["choices"]
     needed = {r["model"] for r in manifest["requires"] if r.get("when") == "method=lato2_parts"}
     assert needed == {"lato2", "partllm"}
+
+
+def test_folds_the_model_has_too_count_as_thin_edges_not_faults():
+    retopo = load("retopo")
+    # Two faces sharing the edge x = 0, the second folded back over the first: normals +z and -z.
+    folded = trimesh.Trimesh([[0, 0, 0], [0, 1, 0], [-1, 0.5, 0], [-1, 0.5, 0.001]], [[0, 1, 2], [1, 0, 3]], process=False)
+    assert np.dot(*folded.face_normals) < -0.5
+    sheet = trimesh.creation.box(extents=(2.0, 2.0, 0.002))  # a thin sheet: faces turned both ways at every place
+    plain = trimesh.Trimesh([[-2, -2, 0], [2, -2, 0], [2, 2, 0], [-2, 2, 0]], [[0, 1, 2], [0, 2, 3]], process=False)
+    on_sheet = retopo.topology(folded, sheet)
+    assert on_sheet["folded_edges"] == 0 and on_sheet["thin_edges"] == 1
+    on_plain = retopo.topology(folded, plain)
+    assert on_plain["folded_edges"] == 1 and on_plain["thin_edges"] == 0
+    assert "thin_edges" not in retopo.topology(folded) and retopo.topology(folded)["folded_edges"] == 1

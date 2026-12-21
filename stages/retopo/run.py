@@ -60,6 +60,7 @@ AUTOREMESHER = STAGE_DIR / "vendor" / "autoremesher" / "AppRun"
 
 GRID = 243  # steps from one end of the model to the other on which LATO.2 places its vertices
 SNAP_STEPS = 1.5
+THIN_EDGE = 0.01  # how near, as a share of the model's size, the detailed mesh must fold the same way for a fold to be real
 
 
 def models_dir() -> Path:
@@ -200,15 +201,40 @@ def onto_surface(mesh: trimesh.Trimesh, reference: trimesh.Trimesh) -> tuple[tri
     return trimesh.Trimesh(vertices=place, faces=faces, process=False), int((place != start).any(axis=1).sum())
 
 
-def topology(mesh: trimesh.Trimesh) -> dict:
-    """Counts that say whether the mesh is one clean surface."""
+def thin_edge_folds(mesh: trimesh.Trimesh, folds: np.ndarray, reference: trimesh.Trimesh) -> np.ndarray:
+    """Which folds (rows of mesh.face_adjacency) the reference has too: near the fold's edge it has faces turned the
+    way of each of the two faces, as at the edge of a shirt's hem or a lens. Those belong to the shape."""
+    from scipy.spatial import cKDTree
+
+    if not len(folds):
+        return np.zeros(0, dtype=bool)
+    points, source = trimesh.sample.sample_surface(reference, REFERENCE_SAMPLES, seed=np.random.default_rng(0))
+    reference_normals = np.asarray(reference.face_normals)[source]
+    tree = cKDTree(points)
+    normals = mesh.face_normals
+    pairs = mesh.face_adjacency[folds]
+    middle = np.asarray(mesh.vertices)[mesh.face_adjacency_edges[folds]].mean(axis=1)
+    radius = THIN_EDGE * float(np.ptp(reference.vertices, axis=0).max())
+    real = np.zeros(len(pairs), dtype=bool)
+    for i, near in enumerate(tree.query_ball_point(middle, radius)):
+        if near:
+            facing = reference_normals[near]
+            real[i] = bool((facing @ normals[pairs[i, 0]] > 0.5).any() and (facing @ normals[pairs[i, 1]] > 0.5).any())
+    return real
+
+
+def topology(mesh: trimesh.Trimesh, reference: trimesh.Trimesh | None = None) -> dict:
+    """Counts that say whether the mesh is one clean surface. Given the detailed mesh, folds it has too (thin edges)
+    are counted apart from the folds that are faults."""
     faces = np.asarray(mesh.faces)
     edges = np.sort(faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
     _, per_edge = np.unique(edges, axis=0, return_counts=True)
     # A fold: two faces sharing an edge that point nearly opposite ways.
     normals = mesh.face_normals
     pairs = mesh.face_adjacency
-    folded = int((np.einsum("ij,ij->i", normals[pairs[:, 0]], normals[pairs[:, 1]]) < -0.5).sum()) if len(pairs) else 0
+    fold = np.einsum("ij,ij->i", normals[pairs[:, 0]], normals[pairs[:, 1]]) < -0.5 if len(pairs) else np.zeros(0, dtype=bool)
+    thin = int(thin_edge_folds(mesh, np.flatnonzero(fold), reference).sum()) if reference is not None else 0
+    folded = int(fold.sum()) - thin
     parts = int(trimesh.graph.connected_component_labels(pairs, node_count=len(faces)).max() + 1) if len(faces) else 0
     # Two faces that run along a shared edge in the same direction are wound against each other: the surface
     # changes sides there. fix_winding() leaves only those where the surface passes through itself.
@@ -221,6 +247,7 @@ def topology(mesh: trimesh.Trimesh) -> dict:
         "open_edges": int((per_edge == 1).sum()),
         "non_manifold_edges": int((per_edge > 2).sum()),
         "folded_edges": folded,
+        **({"thin_edges": thin} if reference is not None else {}),
         "edges_wound_against": against,
         "parts": parts,
         "watertight": bool(mesh.is_watertight),
@@ -522,7 +549,7 @@ def main() -> None:
 
     stage.progress("clean", 0.92, "Removing loose parts")
     t = time.monotonic()
-    raw_counts = topology(raw)
+    raw_counts = topology(raw, prepared)
     mesh = trimesh.Trimesh(vertices=np.asarray(raw.vertices), faces=np.asarray(raw.faces), process=False)
     mesh.merge_vertices()
     mesh.update_faces(mesh.nondegenerate_faces())
@@ -543,7 +570,7 @@ def main() -> None:
 
     stage.progress("measure", 0.95, "Measuring the result")
     t = time.monotonic()
-    counts = topology(mesh)
+    counts = topology(mesh, prepared)
     distance = surface_distance(mesh, prepared)
     timings["measure"] = time.monotonic() - t
 
@@ -567,7 +594,7 @@ def main() -> None:
         outputs["quad_mesh"] = stage.relative(quads_out)
     stage.log(
         f"{len(prepared.faces):,} -> {counts['faces']:,} faces, {counts['vertices']:,} vertices; "
-        f"open edges {counts['open_edges']}, non-manifold {counts['non_manifold_edges']}, folds {counts['folded_edges']}, "
+        f"open edges {counts['open_edges']}, non-manifold {counts['non_manifold_edges']}, folds {counts['folded_edges']} (and {counts['thin_edges']} thin edges the model has too), "
         f"parts {counts['parts']}; mean distance {distance['low_to_prepared']['mean']}"
     )
     stage.finish(

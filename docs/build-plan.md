@@ -1388,3 +1388,42 @@ Could a local language model, through Ollama, write sand3d or Sculta programs fo
 The errors are the language itself, not modelling: sand3d — material presets that don't exist (`wood`, `stone`), arguments that don't exist, a profile revolved across its axis (twice, after being told), the tree built in millimetres (1 cm tall); Sculta — invented syntax (`{ }` blocks, `:`, Python list comprehensions), missing arguments, a scene of parts flung apart. Nothing that ran was close to a usable game prop: no chair had a seat, no lantern had panes, the sword and the tree failed in all four runs.
 
 **Verdict:** a 12–14B local model cannot write either language yet; the props it makes are worse than what TRELLIS.2 makes from a picture in a minute. The pieces work (sandbox, Sculta's checks, rendering, about 1 s to build a program), so try again with a larger local model (a 30B mixture-of-experts coder with part of it in system memory), with Sculta's GBNF grammar forcing valid syntax (needs llama.cpp's server; Ollama takes only JSON schemas), and with more fix rounds. Not built.
+
+## Levels of detail and collision shapes in the export (2026-12-21)
+
+**Built.** Two export settings, also on the page beside Model and Height.
+
+- **Levels of detail** (0–3, default 0): lighter copies, each with half the triangles of the one before. Hullyeah's `lod` was tried first and dropped: its copies have new vertices, every UV at (0, 0) and no skin, so neither the textures nor the skeleton could be used. `stages/export/levels.py` calls meshoptimizer's `simplifyWithAttributes` (MIT; 1.3 built from source by `setup-bridge.sh`, needs a C++ compiler) with normals and UVs weighted 0.5 each. It only removes triangles, so a level's vertices are the model's own and their UVs, normals, tangents and skin weights are copied; texture seams stay. The glass goes unchanged into every level. Where they go: FBX and Unreal in an FBX LOD group (`model_LOD0`, `_LOD1`…), Unity side by side named `_LOD0`, `_LOD1`… (Unity makes the LOD Group itself), GLB with `MSFT_lod` (the copies are outside the scene, so a viewer that does not know the extension shows the model alone). Godot gets none: it makes its own.
+- **Collision** (none, hulls, hull; **Most hulls** 8): `stages/export/collision.py` runs Hullyeah 0.4.0 (`decompose`, at most 32 corners a hull) from its checked release binary (`setup-hullyeah.sh`, listed among the models). When the parts stage has run, each triangle of the exported model takes the part whose surface is next to it and every part gets its own hulls (at least one each, so asking for fewer hulls than there are parts gives one a part). Names: `UCX_<mesh>_01…` in FBX and Unreal, `collision_01-convcolonly` nodes in the Godot GLB, and `collision.fbx` beside the model in the Unity package, with a note on making convex Mesh Colliders. A model with a skeleton gets none, and the log says why.
+- `fbxlib.write_fbx` now writes more than one mesh: each lighter copy has its own skin on the same skeleton and is in the bind pose; collision meshes have no material.
+
+**Measured.**
+
+| | Triangles | Shape moved (share of size) | Time |
+|---|---|---|---|
+| Animated beaver, 9,341 → LOD1, LOD2, LOD3 | 4,669, 2,335, 1,167 | 0.6 %, 1.4 %, 3.7 % | well under 1 s |
+| Detailed rat, 998,156 → LOD1, LOD2, LOD3 | 499,078, 249,538, 124,768 | | the whole export 40 s |
+
+| Hulls on a detailed model | Hulls | Hull space empty | Inside covered |
+|---|---|---|---|
+| Beaver, whole, 8 asked | 8 | 23 % | 97 % |
+| Beaver, by 10 parts, 8 asked | 10 | 17 % | 96 % |
+| Beaver, by 10 parts, 16 asked | 16 | 9 % | 90 % |
+| Rat (with its ground plate), whole, 8 asked | 8 | 49 % | 98 % |
+| Rat, by 10 parts, 16 asked | 16 | 34 % | 97 % |
+
+Hullyeah took 0.3 s on 10k triangles in the earlier trial; a Godot export of the million-triangle rat with its hulls took 7 s in all. PartLLM split the beaver and the rat into 10 parts each in about 70 s.
+
+**Checked.**
+
+- **Blender:** the beaver's FBX has three skinned meshes. Posed mid-clip, all three line up to within 3 mm. The rat's FBX has its LOD group, three meshes, and 16 `UCX_model_LOD0_` meshes of at most 60 triangles.
+- **three.js:** both GLBs show the model alone, and the Godot GLB has its `-convcolonly` nodes.
+- **Unity 6000.6.9f1:** it made a LOD Group from the beaver's FBX by itself, with three skinned levels on all 68 bones. The humanoid avatar stayed valid and the three clips came in. The rat's `collision.fbx` gave 16 meshes, each accepted as a convex Mesh Collider. A warning about missing normals went away once the collision meshes got normals.
+- **Tests:** 105 stage tests (7 new) and 41 server tests.
+
+**Not checked.**
+
+- Unreal reading the LOD group and the `UCX_` meshes.
+- Godot turning the `-convcolonly` nodes into bodies.
+- How far away Unity switches between levels; its default heights of 25 %, 12.5 % and 1 % were kept.
+- The Unity package of a model without a skeleton opened in Unity; only its `collision.fbx` was.

@@ -1,6 +1,6 @@
 """Writing binary FBX files (version 7.4) with numpy and zlib only.
 
-Covers what a game character needs: one mesh with normals, tangents and UVs, a
+Covers what a game character needs: a mesh with normals, tangents and UVs (and lighter copies of it, or collision shapes), a
 material with its pictures (embedded or beside the file), a skeleton with skin
 weights and a bind pose, and any number of animation clips.
 
@@ -183,8 +183,9 @@ def named(name: str, kind: str) -> str:
 def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: np.ndarray | None = None,
               tangents: np.ndarray | None = None, uv: np.ndarray | None = None, name: str = "model",
               colour: tuple = (1.0, 1.0, 1.0), pictures: dict | None = None, bones: dict | None = None,
-              clips: list | None = None, fps: int = 30, glass: dict | None = None) -> dict:
-    """Write one mesh.
+              clips: list | None = None, fps: int = 30, glass: dict | None = None, more: list | None = None,
+              lod_group: str | None = None, material_name: str | None = None) -> dict:
+    """Write a mesh, and any more that go with it.
 
     ``uv`` counts V from the top, as glTF does; ``tangents`` are xyz + handedness, as glTF's.
     ``pictures``: {"DiffuseColor" or "NormalMap": (file name, bytes or None)}; bytes are embedded, None means
@@ -192,6 +193,10 @@ def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: 
     ``bones``: {"names", "parents", "local" [B,4,4], "bind" [B,4,4] world at bind, "weights" [V,B]}.
     ``clips``: [{"name", "frames", "tracks": {bone: {"translation": [T,3], "rotation": [T,4] x y z w}}}].
     ``glass``: {"colour": (r, g, b, a), "first_face": n}: the faces from n on are clear glass, a second material.
+    ``more``: further meshes, {"name", "positions", "faces"} and as the first may have "normals", "tangents", "uv",
+    "weights" (moved by the same skeleton), "glass" (the first face of glass), "material" (False: none, for a
+    collision shape) and "lod" (True: a lighter copy of the first).
+    ``lod_group``: put the first mesh and its lighter copies, in order, under a level-of-detail group of this name.
     """
     ids = Ids()
     objects, links = Node("Objects"), Node("Connections")
@@ -200,50 +205,7 @@ def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: 
     def link(child: Long, parent: Long, slot: str | None = None) -> None:
         links.add("C", "OP", child, parent, slot) if slot else links.add("C", "OO", child, parent)
 
-    # The mesh.
-    positions = np.asarray(positions, np.float64)
-    faces = np.asarray(faces, np.int32)
-    corners = faces.copy()
-    corners[:, 2] = -corners[:, 2] - 1  # the last corner of each polygon is marked this way
-    geometry_id, model_id = ids(), ids()
-    geometry = objects.add("Geometry", geometry_id, named(name, "Geometry"), "Mesh")
-    geometry.children.append(properties())
-    geometry.add("GeometryVersion", 124)
-    geometry.add("Vertices", positions.reshape(-1))
-    geometry.add("PolygonVertexIndex", corners.reshape(-1))
-    layer = Node("Layer", 0)
-    layer.add("Version", 100)
-
-    def element(kind: str, label: str, mapping: str, reference: str, **arrays) -> None:
-        block = geometry.add(kind, 0)
-        block.add("Version", 101)
-        block.add("Name", label)
-        block.add("MappingInformationType", mapping)
-        block.add("ReferenceInformationType", reference)
-        for key, values in arrays.items():
-            block.add(key, values)
-        entry = layer.add("LayerElement")
-        entry.add("Type", kind)
-        entry.add("TypedIndex", 0)
-
-    if normals is not None:
-        normals = np.asarray(normals, np.float64)
-        element("LayerElementNormal", "", "ByVertice", "Direct", Normals=normals.reshape(-1))
-    if tangents is not None and normals is not None:
-        t = np.asarray(tangents, np.float64)
-        across = np.cross(normals, t[:, :3]) * t[:, 3:4]
-        element("LayerElementBinormal", "", "ByVertice", "Direct", Binormals=across.reshape(-1))
-        element("LayerElementTangent", "", "ByVertice", "Direct", Tangents=t[:, :3].reshape(-1))
-    if uv is not None:
-        up = np.asarray(uv, np.float64) * [1.0, -1.0] + [0.0, 1.0]  # FBX counts V from the bottom
-        element("LayerElementUV", "UVMap", "ByPolygonVertex", "IndexToDirect", UV=up.reshape(-1), UVIndex=faces.reshape(-1))
-    if glass:
-        which = (np.arange(len(faces)) >= glass["first_face"]).astype(np.int32)
-        element("LayerElementMaterial", "", "ByPolygon", "IndexToDirect", Materials=which)
-    else:
-        element("LayerElementMaterial", "", "AllSame", "IndexToDirect", Materials=np.zeros(1, np.int32))
-    geometry.children.append(layer)
-
+    # The meshes: the model first, then any lighter copies of it and collision shapes.
     def model(node_id: Long, label: str, kind: str, local: np.ndarray) -> None:
         node = objects.add("Model", node_id, named(label, "Model"), kind)
         node.add("Version", 232)
@@ -259,13 +221,74 @@ def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: 
         node.add("Shading", True)
         node.add("Culling", "CullingOff")
 
-    model(model_id, name, "Mesh", np.eye(4))
-    link(model_id, Long(0))
-    link(geometry_id, model_id)
+    def add_mesh(mesh: dict) -> tuple[Long, Long]:
+        faces = np.asarray(mesh["faces"], np.int32)
+        corners = faces.copy()
+        corners[:, 2] = -corners[:, 2] - 1  # the last corner of each polygon is marked this way
+        geometry_id, model_id = ids(), ids()
+        geometry = objects.add("Geometry", geometry_id, named(mesh["name"], "Geometry"), "Mesh")
+        geometry.children.append(properties())
+        geometry.add("GeometryVersion", 124)
+        geometry.add("Vertices", np.asarray(mesh["positions"], np.float64).reshape(-1))
+        geometry.add("PolygonVertexIndex", corners.reshape(-1))
+        layer = Node("Layer", 0)
+        layer.add("Version", 100)
+
+        def element(kind: str, label: str, mapping: str, reference: str, **arrays) -> None:
+            block = geometry.add(kind, 0)
+            block.add("Version", 101)
+            block.add("Name", label)
+            block.add("MappingInformationType", mapping)
+            block.add("ReferenceInformationType", reference)
+            for key, values in arrays.items():
+                block.add(key, values)
+            entry = layer.add("LayerElement")
+            entry.add("Type", kind)
+            entry.add("TypedIndex", 0)
+
+        normals = mesh.get("normals")
+        if normals is not None:
+            normals = np.asarray(normals, np.float64)
+            element("LayerElementNormal", "", "ByVertice", "Direct", Normals=normals.reshape(-1))
+            if mesh.get("tangents") is not None:
+                t = np.asarray(mesh["tangents"], np.float64)
+                across = np.cross(normals, t[:, :3]) * t[:, 3:4]
+                element("LayerElementBinormal", "", "ByVertice", "Direct", Binormals=across.reshape(-1))
+                element("LayerElementTangent", "", "ByVertice", "Direct", Tangents=t[:, :3].reshape(-1))
+        if mesh.get("uv") is not None:
+            up = np.asarray(mesh["uv"], np.float64) * [1.0, -1.0] + [0.0, 1.0]  # FBX counts V from the bottom
+            element("LayerElementUV", "UVMap", "ByPolygonVertex", "IndexToDirect", UV=up.reshape(-1), UVIndex=faces.reshape(-1))
+        if mesh.get("glass") is not None:
+            which = (np.arange(len(faces)) >= mesh["glass"]).astype(np.int32)
+            element("LayerElementMaterial", "", "ByPolygon", "IndexToDirect", Materials=which)
+        elif mesh.get("material", True):
+            element("LayerElementMaterial", "", "AllSame", "IndexToDirect", Materials=np.zeros(1, np.int32))
+        geometry.children.append(layer)
+        model(model_id, mesh["name"], "Mesh", np.eye(4))
+        link(geometry_id, model_id)
+        return model_id, geometry_id
+
+    meshes = [{"name": name, "positions": positions, "faces": faces, "normals": normals, "tangents": tangents, "uv": uv,
+               "weights": bones["weights"] if bones else None, "glass": glass["first_face"] if glass else None, "lod": True}]
+    meshes += list(more or [])
+    top = Long(0)
+    if lod_group:
+        # Unreal reads a group of this kind as the levels of detail of one mesh, the first the most detailed.
+        top, attribute_id = ids(), ids()
+        objects.add("NodeAttribute", attribute_id, named(lod_group, "NodeAttribute"), "LodGroup").children.append(properties())
+        model(top, lod_group, "LodGroup", np.eye(4))
+        link(attribute_id, top)
+        link(top, Long(0))
+    placed = []
+    for mesh in meshes:
+        model_id, geometry_id = add_mesh(mesh)
+        link(model_id, top if lod_group and mesh.get("lod") else Long(0))
+        placed.append((mesh, model_id, geometry_id))
+    model_id = placed[0][1]
 
     # The material and its pictures.
     material_id = ids()
-    material = objects.add("Material", material_id, named(name, "Material"), "")
+    material = objects.add("Material", material_id, named(material_name or name, "Material"), "")
     material.add("Version", 102)
     material.add("ShadingModel", "phong")
     material.add("MultiLayer", 0)
@@ -279,7 +302,9 @@ def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: 
         ("ShininessExponent", "number", 20.0),
         ("ReflectionFactor", "number", 0.0),
     ))
-    link(material_id, model_id)
+    for mesh, mesh_id, _ in placed:
+        if mesh.get("material", True):
+            link(material_id, mesh_id)
     if glass:
         clear_id = ids()
         clear = objects.add("Material", clear_id, named("glass", "Material"), "")
@@ -298,7 +323,9 @@ def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: 
             ("Shininess", "number", 90.0),
             ("ShininessExponent", "number", 90.0),
         ))
-        link(clear_id, model_id)
+        for mesh, mesh_id, _ in placed:
+            if mesh.get("glass") is not None:
+                link(clear_id, mesh_id)
     for slot, (file_name, data) in pictures.items():
         label = Path(file_name).stem
         texture_id, video_id = ids(), ids()
@@ -325,13 +352,12 @@ def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: 
         link(video_id, texture_id)
         link(texture_id, material_id, slot)
 
-    # The skeleton, the skin and the bind pose.
+    # The skeleton, a skin for each mesh that moves with it, and the bind pose.
     bone_ids: list[Long] = []
     if bones:
         parents = list(bones["parents"])
         local, bind = np.asarray(bones["local"], np.float64), np.asarray(bones["bind"], np.float64)
-        weights = np.asarray(bones["weights"], np.float64)
-        length = max(float(np.ptp(positions, axis=0).max()) * 0.02, 1e-6)
+        length = max(float(np.ptp(np.asarray(positions, np.float64), axis=0).max()) * 0.02, 1e-6)
         for k, label in enumerate(bones["names"]):
             bone_id, attribute_id = ids(), ids()
             bone_ids.append(bone_id)
@@ -342,29 +368,32 @@ def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: 
             link(attribute_id, bone_id)
         for k, parent in enumerate(parents):
             link(bone_ids[k], bone_ids[parent] if parent >= 0 else Long(0))
-        skin_id = ids()
-        skin = objects.add("Deformer", skin_id, named(name, "Deformer"), "Skin")
-        skin.add("Version", 101)
-        skin.add("Link_DeformAcuracy", 50.0)
-        link(skin_id, geometry_id)
-        for k, label in enumerate(bones["names"]):
-            cluster_id = ids()
-            cluster = objects.add("Deformer", cluster_id, named(label, "SubDeformer"), "Cluster")
-            cluster.add("Version", 100)
-            cluster.add("UserData", "", "")
-            moved = np.nonzero(weights[:, k] > 0.0)[0]
-            if len(moved):
-                cluster.add("Indexes", moved.astype(np.int32))
-                cluster.add("Weights", weights[moved, k].astype(np.float64))
-            cluster.add("Transform", flat(np.linalg.inv(bind[k])))  # the mesh as the bone sees it at bind
-            cluster.add("TransformLink", flat(bind[k]))  # the bone at bind
-            link(cluster_id, skin_id)
-            link(bone_ids[k], cluster_id)
+        skinned = [(mesh, mesh_id, geometry_id) for mesh, mesh_id, geometry_id in placed if mesh.get("weights") is not None]
+        for mesh, _, geometry_id in skinned:
+            weights = np.asarray(mesh["weights"], np.float64)
+            skin_id = ids()
+            skin = objects.add("Deformer", skin_id, named(mesh["name"], "Deformer"), "Skin")
+            skin.add("Version", 101)
+            skin.add("Link_DeformAcuracy", 50.0)
+            link(skin_id, geometry_id)
+            for k, label in enumerate(bones["names"]):
+                cluster_id = ids()
+                cluster = objects.add("Deformer", cluster_id, named(label, "SubDeformer"), "Cluster")
+                cluster.add("Version", 100)
+                cluster.add("UserData", "", "")
+                moved = np.nonzero(weights[:, k] > 0.0)[0]
+                if len(moved):
+                    cluster.add("Indexes", moved.astype(np.int32))
+                    cluster.add("Weights", weights[moved, k].astype(np.float64))
+                cluster.add("Transform", flat(np.linalg.inv(bind[k])))  # the mesh as the bone sees it at bind
+                cluster.add("TransformLink", flat(bind[k]))  # the bone at bind
+                link(cluster_id, skin_id)
+                link(bone_ids[k], cluster_id)
         pose = objects.add("Pose", ids(), named("BindPose", "Pose"), "BindPose")
         pose.add("Type", "BindPose")
         pose.add("Version", 100)
-        pose.add("NbPoseNodes", len(bone_ids) + 1)
-        for node_id, matrix in [(model_id, np.eye(4)), *zip(bone_ids, bind)]:
+        pose.add("NbPoseNodes", len(bone_ids) + len(skinned))
+        for node_id, matrix in [*[(mesh_id, np.eye(4)) for _, mesh_id, _ in skinned], *zip(bone_ids, bind)]:
             entry = pose.add("PoseNode")
             entry.add("Node", node_id)
             entry.add("Matrix", flat(matrix))

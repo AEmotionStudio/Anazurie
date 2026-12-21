@@ -34,15 +34,19 @@ import numpy as np
 STAGE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(STAGE_DIR.parent))
 sys.path.insert(0, str(STAGE_DIR))
+import collision  # noqa: E402
+import levels  # noqa: E402
 import licences  # noqa: E402
 import unity  # noqa: E402
 from character import UNREAL_NAMES, Character, resized_glb  # noqa: E402
+from bakelib import smooth_normals  # noqa: E402
 from fbxlib import write_fbx  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
 PRINT = ("stl", "3mf")
 SHAPES = (*PRINT, "parts_stl")  # made from meshes of their own, not from the chosen model
 ENGINES = ("godot", "unity", "unreal")
+WITH_EXTRAS = ("fbx", "glb", *ENGINES)  # the formats that carry levels of detail or collision shapes
 FORMATS = ("obj", "fbx", "glb", *SHAPES, *ENGINES)
 FILES = {"obj": "model_obj.zip", "fbx": "model.fbx", "glb": "model.glb", "stl": "model.stl", "3mf": "model.3mf", "parts_stl": "parts_stl.zip",
          "godot": "character_godot.zip", "unity": "character_unity.zip", "unreal": "character_unreal.zip"}
@@ -158,41 +162,106 @@ def sizing(character: Character, height_m: float) -> tuple[float, np.ndarray]:
     return height_m / max(tall, 1e-9), np.array([0.0, -low, 0.0])
 
 
-def fbx_file(character: Character, target: Path, pictures: dict) -> dict:
-    """Write the character, which must already be in centimetres. ``pictures``: FBX slot -> (file name, bytes or None)."""
-    bones = None
-    positions, faces, normals, tangents, uv, weights = (character.positions, character.faces, character.normals, character.tangents,
-                                                         character.uv, character.weights)
+def combined(character: Character) -> dict:
+    """The mesh as the FBX writer takes it: the glass, if any, joins it as its second material, its faces after the model's."""
+    mesh = {"name": character.name, "positions": character.positions, "faces": character.faces, "normals": character.normals,
+            "tangents": character.tangents, "uv": character.uv, "weights": character.weights if character.bones else None}
     glass = character.glass
     if glass:
-        # The glass joins the mesh as its second material; its faces come after the model's.
         count = len(glass["positions"])
-        positions = np.concatenate([positions, glass["positions"]])
-        faces = np.concatenate([faces, glass["faces"] + len(character.positions)])
-        normals = np.concatenate([normals, glass["normals"]]) if normals is not None else None
-        tangents = np.concatenate([tangents, np.tile([1.0, 0.0, 0.0, 1.0], (count, 1))]) if tangents is not None else None
-        uv = np.concatenate([uv, glass["uv"]]) if uv is not None else None
-        held = np.zeros((count, weights.shape[1]))
-        if glass["bone"] is not None and weights.shape[1]:
-            held[:, glass["bone"]] = 1.0
-        weights = np.concatenate([weights, held])
+        mesh["positions"] = np.concatenate([character.positions, glass["positions"]])
+        mesh["faces"] = np.concatenate([character.faces, glass["faces"] + len(character.positions)])
+        mesh["normals"] = np.concatenate([character.normals, glass["normals"]]) if character.normals is not None else None
+        mesh["tangents"] = np.concatenate([character.tangents, np.tile([1.0, 0.0, 0.0, 1.0], (count, 1))]) if character.tangents is not None else None
+        mesh["uv"] = np.concatenate([character.uv, glass["uv"]]) if character.uv is not None else None
+        if mesh["weights"] is not None:
+            held = np.zeros((count, character.weights.shape[1]))
+            if glass["bone"] is not None and character.weights.shape[1]:
+                held[:, glass["bone"]] = 1.0
+            mesh["weights"] = np.concatenate([character.weights, held])
+        mesh["glass"] = len(character.faces)
+    return mesh
+
+
+def fbx_file(character: Character, target: Path, pictures: dict, lighter: list | None = None, shapes: list | None = None,
+             group: bool = True) -> dict:
+    """Write the character, which must already be in centimetres. ``pictures``: FBX slot -> (file name, bytes or None).
+    ``lighter``: its levels of detail (export/levels.py copies, in the same units), under a level-of-detail group when
+    ``group`` (Unreal), else side by side named <name>_LOD0, _LOD1 and on (Unity). ``shapes``: collision shapes
+    [(positions, faces)] in the same units, named UCX_<mesh>_01 and on as Unreal expects."""
+    main = combined(character)
+    lighter = lighter or []
+    if lighter:
+        main["name"] = f"{character.name}_LOD0"
+    more = [{**combined(copy), "lod": True} for copy in lighter]
+    more += [{"name": f"UCX_{main['name']}_{k:02d}", "positions": positions, "faces": faces, "normals": smooth_normals(positions, faces),
+              "material": False} for k, (positions, faces) in enumerate(shapes or [], 1)]
+    bones = None
     if character.bones:
         bones = {"names": character.bones, "parents": character.parents, "local": character.local, "bind": character.bind,
-                 "weights": weights}
-    write_fbx(target, positions=positions, faces=faces, normals=normals, tangents=tangents, uv=uv, name=character.name,
-              colour=character.colour, pictures=pictures, bones=bones, clips=character.clips,
-              glass={"colour": glass["colour"], "first_face": len(character.faces)} if glass else None)
-    return {"faces": int(len(character.faces)), "bones": len(character.bones), "clips": [clip["name"] for clip in character.clips],
+                 "weights": main["weights"]}
+    glass = character.glass
+    write_fbx(target, positions=main["positions"], faces=main["faces"], normals=main["normals"], tangents=main["tangents"], uv=main["uv"],
+              name=main["name"], colour=character.colour, pictures=pictures, bones=bones, clips=character.clips,
+              glass={"colour": glass["colour"], "first_face": main["glass"]} if glass else None, more=more,
+              lod_group=character.name if lighter and group else None, material_name=character.name)
+    info = {"faces": int(len(character.faces)), "bones": len(character.bones), "clips": [clip["name"] for clip in character.clips],
             "glass": bool(glass)}
+    if lighter:
+        info["levels"] = [int(len(copy.faces)) for copy in lighter]
+    if shapes:
+        info["collision_shapes"] = len(shapes)
+    return info
 
 
-def export_fbx(model: Path, target: Path, height_m: float) -> dict:
+class Extras:
+    """Levels of detail and collision shapes for the model being exported, worked out once in the model's own space
+    and handed to each format."""
+
+    def __init__(self, planned: list | None = None, shapes: list | None = None) -> None:
+        self.planned = planned or []
+        self.shapes = shapes or []  # [(positions, faces)]
+
+    def lighter(self, character: Character) -> list:
+        return levels.copies(character, self.planned)
+
+    def placed(self, factor: float, shift: np.ndarray) -> list:
+        """The collision shapes at the size and place the model is written at."""
+        return [((positions + shift) * factor, faces) for positions, faces in self.shapes]
+
+
+def extras_for(stage: Stage, model: Path, kind: str) -> tuple[Extras, dict]:
+    count = int(stage.params["lods"])
+    wanted = str(stage.params["collision"])
+    character = Character(model)
+    planned, shapes, info = [], [], {}
+    if count:
+        planned = levels.plan(character, count)
+        info["levels"] = [entry for _, _, entry in planned]
+        stage.log("levels of detail: " + ", ".join(f"{entry['faces']:,} triangles" for entry in info["levels"]))
+    if wanted != "none":
+        if character.bones:
+            info["collision"] = {"skipped": "the model has a skeleton"}
+            stage.log("no collision shapes: a model with a skeleton gets its collision from the engine (a capsule, or Unreal's Physics Asset)")
+        else:
+            parts = None
+            if wanted == "hulls":
+                parts = existing(stage, outputs_of(stage, "parts").get("game_mesh" if kind == "game" else "mesh"))
+            pieces = collision.pieces_of(character, parts)
+            shapes, made = collision.hulls(pieces, int(stage.params["hulls"]) if wanted == "hulls" else 1)
+            info["collision"] = made
+            stage.log(f"collision: {made['hulls']} convex hulls" + (f" over {made['parts']} parts" if made["parts"] > 1 else ""))
+    return Extras(planned, shapes), info
+
+
+def export_fbx(model: Path, target: Path, height_m: float, extras: Extras | None = None) -> dict:
+    extras = extras or Extras()
     character = Character(model)
     factor, shift = sizing(character, height_m)
     character.resize(factor * 100.0, shift)
     slots = {"DiffuseColor": "albedo", "NormalMap": "normal"}
     pictures = {slot: (key + extension(character.pictures[key]), character.pictures[key]) for slot, key in slots.items() if key in character.pictures}
-    return fbx_file(character, target, pictures)
+    return fbx_file(character, target, pictures, extras.lighter(character), extras.placed(factor * 100.0, shift))
 
 
 def looping(stage: Stage, kind: str) -> list[str]:
@@ -205,10 +274,11 @@ UNTRIED = ("These steps follow {engine}'s documentation. They have not been trie
            "differently.")
 
 
-def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, height_m: float) -> dict:
+def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, height_m: float, extras: Extras | None = None) -> dict:
     """A zip for one engine: the model the way that engine reads it best, its pictures, and a note on importing."""
     from PIL import Image, ImageChops
 
+    extras = extras or Extras()
     character = Character(model)
     factor, shift = sizing(character, height_m)
     loops = looping(stage, kind)
@@ -229,7 +299,8 @@ def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, hei
 
     if engine == "godot":
         renamed = {name: f"{name}-loop" for name in loops}
-        resized_glb(model, work, factor, shift, clip_names=renamed, about=about(stage))
+        shapes = [(f"collision_{k:02d}-convcolonly", positions, faces) for k, (positions, faces) in enumerate(extras.shapes, 1)]
+        resized_glb(model, work, factor, shift, clip_names=renamed, about=about(stage), shapes=shapes)
         files["character.glb"] = work.read_bytes()
         work.unlink()
         info["loop_names"] = sorted(renamed.values())
@@ -241,6 +312,11 @@ def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, hei
         if character.bones and person:
             steps.append("To use animations made for other characters: double-click the file, pick the Skeleton3D node, and under "
                          "Retarget set Bone Map to a new BoneMap with the profile SkeletonProfileHumanoid.")
+        if shapes:
+            steps.append(f"The {len(shapes)} convex collision shapes (nodes ending in -convcolonly) become a StaticBody3D with a "
+                         "CollisionShape3D each, and are not drawn.")
+        if extras.planned:
+            steps.append("Godot makes its own levels of detail when it imports a mesh, so none are included.")
     else:
         character.resize(factor * 100.0, shift)
         parts = channels(character)
@@ -320,14 +396,40 @@ def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, hei
             steps.append("The glass is a second material, called glass. FBX cannot say that it is see-through, so set that by hand: "
                          + ("in Unity, its Surface Type to Transparent and its Base Map alpha to about 0.35." if engine == "unity" else
                             "in Unreal, its Blend Mode to Translucent and its Opacity to about 0.35."))
-        info.update(fbx_file(character, work, pictures))
+        lighter, shapes = extras.lighter(character), extras.placed(factor * 100.0, shift)
+        if engine == "unity":
+            info.update(fbx_file(character, work, pictures, lighter, group=False))
+            if lighter:
+                steps.append(f"The model comes with {len(lighter)} lighter copies, named _LOD1 and on, which Unity puts in a LOD Group by itself.")
+            if shapes:
+                # Unity reads no collision shapes from a model file, so they come as meshes of their own.
+                hulls = stage.out_dir / "_collision.fbx"
+                write_fbx(hulls, positions=shapes[0][0], faces=shapes[0][1], normals=smooth_normals(*shapes[0]), name="collision_01",
+                          more=[{"name": f"collision_{k:02d}", "positions": positions, "faces": faces,
+                                 "normals": smooth_normals(positions, faces), "material": False}
+                                for k, (positions, faces) in enumerate(shapes[1:], 2)])
+                files["collision.fbx"] = hulls.read_bytes()
+                hulls.unlink()
+                info["collision_shapes"] = len(shapes)
+                steps.append(f"collision.fbx holds {len(shapes)} convex shapes that together cover the model. For each, add a Mesh Collider "
+                             "to the character with that mesh and Convex ticked.")
+        else:
+            info.update(fbx_file(character, work, pictures, lighter, shapes))
+            if lighter:
+                steps.append(f"Tick Import Mesh LODs: the model comes with {len(lighter)} lighter copies in a LOD group, each with about "
+                             "half the triangles of the one before.")
+            if shapes:
+                steps.append(f"The {len(shapes)} meshes named UCX_ are convex collision shapes; Unreal uses them as the mesh's collision "
+                             "and does not draw them. Turn Auto Generate Collision off.")
         files["character.fbx"] = work.read_bytes()
         if engine == "unity":
             job = stage.out_dir.parent.name
             for name in ("normal.png", "metallic_smoothness.png", "occlusion.png"):
                 if name in files:
                     files[f"{name}.meta"] = unity.picture_meta(f"{job}/{name}", normal=name == "normal.png")
-            files["character.fbx.meta"] = unity.model_meta(f"{job}/character.fbx", character, unity.human_bones(character.bones) if person else {})
+            meshes = [f"{character.name}_LOD{k}" for k in range(len(lighter) + 1)] if lighter else [character.name]
+            files["character.fbx.meta"] = unity.model_meta(f"{job}/character.fbx", character, unity.human_bones(character.bones) if person else {},
+                                                            meshes=meshes)
         work.unlink()
 
     note = "\n".join([*head, "", *[f"{k}. {step}" for k, step in enumerate(steps, 1)]]) + "\n"
@@ -449,10 +551,15 @@ def main() -> None:
     outputs: dict[str, str] = {}
     metrics: dict[str, object] = {}
     height = float(stage.params["height_m"])
+    extras = Extras()
     if set(wanted) - set(SHAPES):
         model, kind = chosen_model(stage)
         metrics["model"] = {"from": stage.relative(model), "kind": kind}
         stage.log(f"exporting the {kind} model, {stage.relative(model)}")
+        if set(wanted) & set(WITH_EXTRAS):
+            stage.progress("extras", 0.03, "Making levels of detail and collision shapes")
+            extras, info = extras_for(stage, model, kind)
+            metrics.update(info)
     done = 0
 
     def start(fmt: str, message: str) -> Path:
@@ -464,17 +571,19 @@ def main() -> None:
         metrics["obj"] = export_obj(Character(model), start("obj", "Writing OBJ and textures"))
         done += 1
     if "fbx" in wanted:
-        metrics["fbx"] = export_fbx(model, start("fbx", "Writing FBX"), height)
+        metrics["fbx"] = export_fbx(model, start("fbx", "Writing FBX"), height, extras)
         done += 1
     if "glb" in wanted:
         target = start("glb", "Writing GLB")
         character = Character(model)
-        resized_glb(model, target, *sizing(character, height), about=about(stage))
+        resized_glb(model, target, *sizing(character, height), about=about(stage), levels=[(used, faces) for used, faces, _ in extras.planned])
         metrics["glb"] = {"faces": int(len(character.faces)), "bones": len(character.bones), "clips": [c["name"] for c in character.clips]}
+        if extras.planned:
+            metrics["glb"]["levels"] = [entry["faces"] for _, _, entry in extras.planned]
         done += 1
     for engine in ENGINES:
         if engine in wanted:
-            metrics[engine] = package(stage, engine, model, kind, start(engine, f"Packing for {engine.capitalize()}"), height)
+            metrics[engine] = package(stage, engine, model, kind, start(engine, f"Packing for {engine.capitalize()}"), height, extras)
             done += 1
     if set(wanted) & set(PRINT):
         stage.progress("print", 0.05 + 0.9 * done / len(wanted), "Preparing the mesh for printing")

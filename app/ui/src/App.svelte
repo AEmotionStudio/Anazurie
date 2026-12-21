@@ -50,6 +50,8 @@
   let exportFormats = $state<Record<string, boolean>>({ obj: false, fbx: false, glb: false, godot: false, unity: false, unreal: false, stl: false, "3mf": false, parts_stl: false });
   let exportModel = $state("auto");
   let exportHeight = $state(1.7);
+  let exportLods = $state(0);
+  let exportCollision = $state("none");
   let dragging = $state(false);
   let sending = $state(false);
   let problem = $state("");
@@ -182,7 +184,7 @@
     // The other export settings of the job, such as the print size, stay as they are.
     const kept = selected.params.export ?? {};
     try {
-      upsert(await rerunJob(selected.id, "export", { export: { ...kept, formats, model: exportModel, height_m: Math.min(100, Math.max(0.01, Number(exportHeight) || 1.7)) } }));
+      upsert(await rerunJob(selected.id, "export", { export: { ...kept, formats, model: exportModel, height_m: Math.min(100, Math.max(0.01, Number(exportHeight) || 1.7)), lods: Number(exportLods), collision: exportCollision } }));
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
     }
@@ -717,6 +719,20 @@
         </label>
         <label title="How tall the model is in FBX, GLB and the engine packages. It stands on the floor.">
           Height (m) <input type="number" min="0.01" max="100" step="0.05" bind:value={exportHeight} />
+        </label>
+        <label title="Lighter copies of the model for an engine to show from further away, each with half the triangles of the one before. They keep the UVs, textures and skin weights. In FBX, GLB, Unity and Unreal; Godot makes its own.">
+          Levels of detail
+          <select bind:value={exportLods}>
+            {#each [0, 1, 2, 3] as count (count)}<option value={count}>{count === 0 ? "None" : count}</option>{/each}
+          </select>
+        </label>
+        <label title="Convex shapes around the model for an engine's physics, made by Hullyeah (part by part when the job was split into parts). In FBX, Godot, Unity and Unreal. Only for models without a skeleton: a moving character gets a capsule from the engine.">
+          Collision
+          <select bind:value={exportCollision}>
+            <option value="none">None</option>
+            <option value="hulls">Convex parts</option>
+            <option value="hull">One hull</option>
+          </select>
         </label>
         <button type="button" disabled={!Object.values(exportFormats).some(Boolean)} onclick={runExport}>Export</button>
       </p>

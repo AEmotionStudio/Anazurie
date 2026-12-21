@@ -192,10 +192,16 @@ class Character:
 
 
 def resized_glb(source: Path, target: Path, factor: float, shift: np.ndarray, bone_names: dict[str, str] | None = None,
-                clip_names: dict[str, str] | None = None, about: dict | None = None) -> None:
+                clip_names: dict[str, str] | None = None, about: dict | None = None, levels: list | None = None,
+                shapes: list | None = None) -> None:
     """A copy of a GLB with every length times ``factor`` after moving the model by ``shift``, so the size is real
-    and not carried by a scaled node, which engines handle badly on skinned models. Bones and clips can be renamed."""
-    from bakelib import write_glb
+    and not carried by a scaled node, which engines handle badly on skinned models. Bones and clips can be renamed.
+
+    ``levels``: lighter copies of the model, [(the vertices kept, faces among them)] (export/levels.py); they are
+    stored with the MSFT_lod extension, so a viewer that does not know it shows the model alone.
+    ``shapes``: collision shapes, [(node name, positions, faces)] in the model's own space, put in the scene as meshes
+    without a material (named for the engine that reads them, such as Godot's -convcolonly)."""
+    from bakelib import Appender, write_glb
 
     doc, blob = read_glb(source)
     blob = bytearray(blob)
@@ -219,7 +225,62 @@ def resized_glb(source: Path, target: Path, factor: float, shift: np.ndarray, bo
         start = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
         return np.frombuffer(blob, np.float32, acc["count"] * width, start).reshape(acc["count"], width)
 
-    for prim in doc["meshes"][nodes[holder]["mesh"]]["primitives"]:  # the model, and a clear shell of glass if it has one
+    moving = [nodes[holder]["mesh"]]  # meshes whose places are resized
+    if levels or shapes:
+        add = Appender(doc, bytes(blob))
+        first = doc["meshes"][nodes[holder]["mesh"]]["primitives"][0]
+        original = bytes(blob)
+
+        def copied(index: int, keep: np.ndarray) -> int:
+            acc = doc["accessors"][index]
+            values = np.ascontiguousarray(accessor(doc, original, index)[keep])
+            made = {"bufferView": add.view(values.tobytes(), 34962), "componentType": acc["componentType"], "count": len(values),
+                    "type": acc["type"], **({"normalized": True} if acc.get("normalized") else {})}
+            doc["accessors"].append(made)
+            return len(doc["accessors"]) - 1
+
+        def indices(faces: np.ndarray) -> int:
+            values = np.ascontiguousarray(faces.reshape(-1), np.uint32)
+            doc["accessors"].append({"bufferView": add.view(values.tobytes(), 34963), "componentType": 5125, "count": len(values), "type": "SCALAR"})
+            return len(doc["accessors"]) - 1
+
+        def mesh(name: str, primitives: list) -> int:
+            doc["meshes"].append({"name": name, "primitives": primitives})
+            moving.append(len(doc["meshes"]) - 1)
+            return len(doc["meshes"]) - 1
+
+        base = nodes[holder].get("name", "model")
+        lighter = []
+        for k, (keep, faces) in enumerate(levels or [], 1):
+            primitive = {key: value for key, value in first.items() if key not in ("attributes", "indices")}
+            primitive["attributes"] = {key: copied(index, keep) for key, index in first["attributes"].items()}
+            primitive["indices"] = indices(faces)
+            rest = doc["meshes"][nodes[holder]["mesh"]]["primitives"][1:]  # glass, shared and not made lighter
+            node = {"name": f"{base}_LOD{k}", "mesh": mesh(f"{base}_LOD{k}", [primitive, *rest])}
+            if "skin" in nodes[holder]:
+                node["skin"] = nodes[holder]["skin"]
+            nodes.append(node)
+            lighter.append(len(nodes) - 1)
+        if lighter:
+            nodes[holder].setdefault("extensions", {})["MSFT_lod"] = {"ids": lighter}
+            doc.setdefault("extensionsUsed", [])
+            if "MSFT_lod" not in doc["extensionsUsed"]:
+                doc["extensionsUsed"].append("MSFT_lod")
+        scene = doc["scenes"][doc.get("scene", 0)]
+        for name, positions, faces in shapes or []:
+            points = np.ascontiguousarray(positions, np.float32)
+            position = add.attribute(points, "VEC3")
+            doc["accessors"][position]["min"] = [float(x) for x in points.min(axis=0)]
+            doc["accessors"][position]["max"] = [float(x) for x in points.max(axis=0)]
+            nodes.append({"name": name, "mesh": mesh(name, [{"attributes": {"POSITION": position}, "indices": indices(faces)}])})
+            scene["nodes"].append(len(nodes) - 1)
+        blob = bytearray(add.blob())
+
+    resized: set[int] = set()
+    for prim in [prim for m in moving for prim in doc["meshes"][m]["primitives"]]:  # the model, glass, lighter copies, shapes
+        if prim["attributes"]["POSITION"] in resized:
+            continue
+        resized.add(prim["attributes"]["POSITION"])
         points = floats(prim["attributes"]["POSITION"], 3)
         points[:] = (points.astype(np.float64) + shift) * factor
         acc = doc["accessors"][prim["attributes"]["POSITION"]]

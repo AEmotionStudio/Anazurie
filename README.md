@@ -102,6 +102,8 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
   - **Godot**, **Unity**, **Unreal**: a zip for that engine with a note on importing. Godot gets a GLB whose repeating clips are named so that Godot loops them. Unity gets an FBX with metallic, occlusion and smoothness in one picture and occlusion in another, and settings files (`.meta`) that tell it which bone is which. Unreal gets an FBX with Unreal's bone names under a root bone, an occlusion-roughness-metallic picture and a normal map with green flipped. The Unity package was checked in Unity 6.6 (URP); the other two have not been imported into their engines yet, so check the result.
   - **STL**, **3MF**: the shape only, for 3D printing, from the full-detail mesh, 100 mm on the longest side, standing upright.
   - **STL parts** (only when the job was split): a zip with one STL for each part, all in one size, for printing in pieces.
+  - **Levels of detail** (1 to 3) adds lighter copies of the model, each with half the triangles of the one before, for an engine to show from further away. They are made by taking triangles away and keep the model's own UVs, textures and skin weights, so they move with the skeleton in every clip. FBX and the Unreal package hold them in a LOD group, the Unity package names them `_LOD1` and on, which Unity turns into a LOD Group by itself, and GLB keeps them with the `MSFT_lod` extension, which viewers that do not know it ignore. Godot makes its own, so its package has none.
+  - **Collision** adds convex shapes around a model without a skeleton, for an engine's physics, made by Hullyeah: **Convex parts** (at most 8 by default, 32 corners each; part by part when the job was split into parts, which fits a character standing with its arms out much better) or **One hull**. FBX and the Unreal package get them as `UCX_` meshes, the Godot package as `-convcolonly` nodes, and the Unity package as `collision.fbx`, with a note on making Mesh Colliders. A rigged or animated model gets none: engines give a moving character a capsule or a physics body of their own. Needs Hullyeah among your models.
 - **Soft / Side / Front light**, **Picture** and **Turntable** sit above the viewer. Picture downloads the current view as a PNG with a transparent background; Turntable records one full turn as a WebM video.
 - **Free space** (top of the job list, or per job) deletes the full-detail and rough meshes of finished jobs, which are most of a job's size, and the version from before the last rerun. The current model stays. Re-baking or exporting print files in full detail afterwards needs Geometry run again.
 - **Rename** on a job card changes its name.
@@ -171,7 +173,7 @@ A job passes through sixteen stages, one at a time. Each stage is a separate pro
 | Rig | `stages/rig` | A skeleton and skin weights for the game model, from SkinTokens; the best of several tries. Bodies without limbs get a line of bones. Off unless asked for | about 25 s |
 | Animate | `stages/animate` | Motion clips from text (HY-Motion 1.0 or Kimodo for people, UniMate for creatures), fitted to the rig, looped and with feet held on the ground. Off unless asked for | three clips: about 170 s with HY-Motion, 30 s with Kimodo, about 60 s with UniMate |
 | Parts (optional) | `stages/parts` | PartLLM finds the parts; our own code cuts the model along their borders and closes the cuts | 1–2 min |
-| Export (optional) | `stages/export` | OBJ, FBX and GLB with skeleton and clips, packages for Godot, Unity and Unreal, STL, 3MF, STL of each part | 3 s; about 15 s with print files |
+| Export (optional) | `stages/export` | OBJ, FBX and GLB with skeleton and clips, packages for Godot, Unity and Unreal, STL, 3MF, STL of each part; levels of detail and collision shapes | 3 s; about 15 s with print files; about 40 s with levels of detail of a full-detail model |
 
 Other folders:
 
@@ -209,7 +211,7 @@ To see whether a change made the characters better or worse, `scripts/benchmark.
 
 ## Setting up on a new machine
 
-Needs: an NVIDIA card with 12 GB (RTX 20 series or newer), Linux as new as Ubuntu 22.04, `uv`, a Rust toolchain, Node with `pnpm`, and 80 to 130 GB of disk for the two ready-made choices with their Python environments.
+Needs: an NVIDIA card with 12 GB (RTX 20 series or newer), Linux as new as Ubuntu 22.04, `uv`, a Rust toolchain, a C++ compiler, Node with `pnpm`, and 80 to 130 GB of disk for the two ready-made choices with their Python environments.
 
 ```sh
 scripts/studio.sh
@@ -219,7 +221,7 @@ The first start asks for the models, then sets up the Python environments and do
 
 **After an update**, start Anazurie as usual. When a setup script has changed, or an earlier setup broke off, the start-up screen says so; run `scripts/studio.sh models` and keep your choice, and only what changed is done again. The Python packages are installed in the versions Anazurie was tested with, listed in `scripts/versions`.
 
-The setup scripts can still be run by hand; each one says at its top what it does. `setup-geometry.sh`, `setup-bridge.sh` and `setup-texture.sh` install programs only. The others (`setup-ben3.sh`, `setup-trellis.sh`, `setup-pixal3d.sh`, `setup-hi3d.sh`, `setup-retopo.sh`, `setup-autoremesher.sh`, `setup-rig.sh`, `setup-animate.sh`, `setup-kimodo.sh`, `setup-unimate.sh`, `setup-library.sh`, `setup-parts.sh`) also download models, under the licences listed [below](#licences), without asking.
+The setup scripts can still be run by hand; each one says at its top what it does. `setup-geometry.sh`, `setup-bridge.sh` and `setup-texture.sh` install programs only. The others (`setup-ben3.sh`, `setup-trellis.sh`, `setup-pixal3d.sh`, `setup-hi3d.sh`, `setup-retopo.sh`, `setup-autoremesher.sh`, `setup-hullyeah.sh`, `setup-rig.sh`, `setup-animate.sh`, `setup-kimodo.sh`, `setup-unimate.sh`, `setup-library.sh`, `setup-parts.sh`) also download models, under the licences listed [below](#licences), without asking.
 
 LATO.2's code and the `sakalond/ComfyUI-LATO2` runners that start it are kept in `stages/retopo/vendor` at pinned commits; the runners replace LATO.2's compiled extensions with plain Python and rebuild its faces into one closed surface. Weights go to `models/lato2`. AutoRemesher's AppImage is checked against the copy we tested and unpacked into `stages/retopo/vendor/autoremesher`, so it needs no FUSE.
 
@@ -276,6 +278,7 @@ Each finished job says on its card when a model it used is for non-commercial us
 | [Hi3D 1.0](https://huggingface.co/hi3d-official/Hi3Dv1.0) | Optional detail | Hi3D Open License 1.0 | A commercial product must show "Powered by Hi3D 1.0"; above 200,000 monthly users or USD 1,000,000 monthly revenue it needs a separate licence. |
 | [LATO.2](https://github.com/LoHhhha/LATO.2) and [DINOv2](https://github.com/facebookresearch/dinov2) | Optional low-poly mesh | MIT; Apache-2.0 | |
 | [AutoRemesher](https://github.com/huxingyi/autoremesher) | Optional low-poly mesh in quads | MIT; the Qt libraries it carries LGPL-3.0 | |
+| [Hullyeah](https://github.com/wrong-nebula/hullyeah) | Optional collision shapes in the export | MIT or Apache-2.0 | |
 | [SkinTokens](https://huggingface.co/VAST-AI/SkinTokens) | Optional rig | MIT | |
 | [Mesh2Motion clips](https://github.com/Mesh2Motion/mesh2motion-app) | Optional ready-made animation | CC0 1.0 (the app's code, MIT, is not used) | |
 | [Kimodo](https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2) | Optional animation | NVIDIA Open Model License; its text reader ([Qwen3-Embedding-0.6B](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B) with [an adapter](https://huggingface.co/ubaada/kimodo-qwen3-0.6b-adapter)) Apache-2.0 | |

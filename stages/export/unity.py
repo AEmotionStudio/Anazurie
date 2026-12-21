@@ -43,7 +43,7 @@ def placed(name: str, parent: str, local: np.ndarray) -> list[str]:
             f"      rotation: {{x: {a:.8f}, y: {-b:.8f}, z: {-c:.8f}, w: {w:.8f}}}", "      scale: {x: 1, y: 1, z: 1}"]
 
 
-def model_meta(key: str, character, human: dict[str, str], file: str = "character") -> bytes:
+def model_meta(key: str, character, human: dict[str, str], file: str = "character", meshes: list[str] | None = None) -> bytes:
     """Normals and tangents as the file has them, and, for a person, Humanoid with its bones named. The character must
     already be in centimetres. Unity keeps the names only when the bones' places at rest come with them."""
     body = ["  serializedVersion: 24600", "  tangentSpace:", "    normalImportMode: 0", "    tangentImportMode: 0"]
@@ -53,7 +53,9 @@ def model_meta(key: str, character, human: dict[str, str], file: str = "characte
             body += [f"    - boneName: {ours}", f"      humanName: {theirs}", "      limit:", "        min: {x: 0, y: 0, z: 0}",
                      "        max: {x: 0, y: 0, z: 0}", "        value: {x: 0, y: 0, z: 0}", "        length: 0", "        modified: 0"]
         top = f"{file}(Clone)"
-        body += ["    skeleton:", *placed(top, "", np.eye(4)), *placed(character.name, top, np.eye(4))]
+        body += ["    skeleton:", *placed(top, "", np.eye(4))]
+        for mesh in meshes or [character.name]:  # the model, and its levels of detail when it has them
+            body += placed(mesh, top, np.eye(4))
         for name, parent, local in zip(character.bones, character.parents, character.local):
             body += placed(name, character.bones[parent] if parent >= 0 else top, local)
         body += ["    armTwist: 0.5", "    foreArmTwist: 0.5", "    upperLegTwist: 0.5", "    legTwist: 0.5",

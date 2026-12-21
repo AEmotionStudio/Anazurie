@@ -100,3 +100,37 @@ min = 10000
 max = 4000000
 label = "Print triangles"
 help = "The full-detail mesh is reduced to this many triangles for printing. A million is more than a printer can show and keeps the file near 50 MB."
+
+[[settings]]
+key = "lods"
+type = "int"
+default = 0
+min = 0
+max = 3
+label = "Levels of detail"
+help = "How many lighter copies of the model to add, each with half the triangles of the one before, for an engine to show from further away. They keep the model's UVs, textures and skin weights. In GLB (as MSFT_lod, which a viewer that does not know it ignores), FBX and the Unity and Unreal packages; Godot makes its own. 0: none."
+
+[[settings]]
+key = "collision"
+type = "string"
+default = "none"
+choices = ["none", "hulls", "hull"]
+label = "Collision shapes"
+help = "Convex shapes around the model for a game engine's physics, made by Hullyeah. hulls: several that follow the shape, made part by part when the Parts step has run; hull: one around everything. In FBX and the Unreal package as UCX_ meshes, in the Godot package as -convcolonly nodes, and as collision.fbx in the Unity package. Only for models without a skeleton: engines give a moving character a capsule or a physics body of their own."
+
+[[settings]]
+key = "hulls"
+type = "int"
+default = 8
+min = 2
+max = 64
+label = "Most hulls"
+help = "For collision shapes = hulls: the most convex shapes in all, at most 32 corners each. More follow the shape more closely."
+
+[[requires]]
+model = "hullyeah"
+when = "collision=hulls"
+
+[[requires]]
+model = "hullyeah"
+when = "collision=hull"

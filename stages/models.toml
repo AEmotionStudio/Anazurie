@@ -295,6 +295,18 @@ files = ["stages/retopo/vendor/autoremesher/AppRun"]
 run = ["scripts/setup-autoremesher.sh"]
 
 [[model]]
+id = "hullyeah"
+title = "Hullyeah"
+use = "Makes convex collision shapes for the export, for game engines' physics. No graphics card needed"
+size_gb = 0.01
+licence = "MIT or Apache-2.0"
+url = "https://github.com/wrong-nebula/hullyeah"
+terms = "open"
+sets = ["commercial", "best"]
+files = ["stages/export/vendor/hullyeah/hullyeah"]
+run = ["scripts/setup-hullyeah.sh"]
+
+[[model]]
 id = "skintokens"
 title = "SkinTokens"
 use = "Gives the game mesh a skeleton"

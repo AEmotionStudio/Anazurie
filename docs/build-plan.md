@@ -1847,3 +1847,30 @@ Animate took 44 to 54 s, against about 31 to 33 s with the springs alone. NeDO i
 **Tests:** `stages/tests/test_nedo.py` (11) covers what the stage hands over, welding and the joins, the short-edge collapse, unheld pieces, the attachment frame, the nearest place on a mesh, the timeline, closing a loop, the fit finding known motions, Kabsch, and the tracks putting the bones back where the fit put them. NeDO itself is not run in the tests.
 
 **Not solved:** the loops' drift (the pirate's jog is the worst, 19 cm on average); the arms, which are not colliders; the cloth bones' chains coming apart. Only these three characters and two clips were tried. A rerun of Animate on the same job was checked, after the fix for a name the clean-up of the old clip folders reused.
+
+### Closing NeDO's loops (2026-12-21)
+
+The drift above came from keeping the last of three times round and spreading the gap between its end and its start over the whole loop: on the pirate's jog the cloth slid 19 cm on average, steadily, all the way round. Six times round, measured on the same three characters (mean gap in mm between a frame and the frame one clip's length later):
+
+| | Each time round, no damping | Best start in rounds 2 to 6 |
+|---|---|---|
+| dancer walk | 82, 69, 43, 32, 22, 23 | 16 |
+| dancer jog | 130, 48, 76, 70, 101, 46 | 32 |
+| wizard walk | 67, 58, 51, 30, 39, 25 | 18 |
+| wizard jog | 106, 85, 46, 40, 30, 43 | 29 |
+| pirate walk | 49, 66, 30, 65, 61, 20 | 16 |
+| pirate jog | 149, 101, 229, 145, 133, 188 | 61 |
+
+The walks settle slowly; the jogs do not. NeDO's only damping (`damping_rate`, which slows the cloth's own speed like air) did not settle them at 2 or 5 per second. At 5 per second the wizard's jog tore, and at 2 the dancer's did. So the loop is now chosen and blended instead. The cloth goes round four times. The start kept is the frame after the first time round whose cloth is nearest the same frame one clip's length later; the seam can therefore fall anywhere in the clip. Then the 10 frames before the seam (at most a third of the loop) are blended, with a smooth step, towards the frames one clip's length earlier, which run on into the start as simulated. Starting from rounds 2 to 4 gives seams within 2 to 7 mm of starting from rounds 2 to 6, for a third less simulation. Matching speed as well as place picked the same starts.
+
+**Measured** in the stage, with Clothes, Animate and the renders run again. The seam is the mean and largest gap before blending.
+
+| | Seam (mm) | Before: drift spread over the loop (mm) |
+|---|---|---|
+| dancer walk / jog | 26 / 32 (largest 121 / 120) | 35 / 35 |
+| wizard walk / jog | 21 / 54 (85 / 322) | 21 / 36 |
+| pirate walk / jog | 14 / 95 (75 / 247) | 49 / 187 |
+
+Smoothness, as the mean change of each vertex's speed from frame to frame (mm): the new loops never exceed what the simulation itself does somewhere in its later rounds (dancer walk 20 against 22, jog 83 against 83; wizard 18 and 63 against 19 and 72; pirate 8 and 44 against 8 and 52). The old loops jumped at the wrap on the walks: the pirate's walk reached 13.6 there, against at most 8.1 in the simulation. In Blender, the pirate's jog across its blend and seam (clip frames 17 to 28) swings without a jump. The fit is unchanged (12 to 41 mm on average). NeDO now takes 19 to 26 s for the two clips, against 18 to 22.
+
+**Seen:** in the dancer's jog the hem is thrown up to 40 cm off the floor, as before. In the frames kept this time, one of them shows a lump of red round a shoe: very likely the stubs of leg under the dress, which are textured as the dress. The frame is plain simulation, not part of the blend, and fits as well as the rest (21 mm). Which time round is kept decides where such frames fall (TODO).

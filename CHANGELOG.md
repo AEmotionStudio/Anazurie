@@ -4,6 +4,7 @@ What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No ve
 
 ## 2026-12-21: NeDO for loose cloth
 
+- **NeDO's loops no longer slide.** Cloth in a jog never comes back to quite the same place, and the gap between a loop's end and its start (up to 19 cm on average, on the pirate's jog) was spread over the whole loop, so the cloth crept steadily all the way round. Now the cloth goes round four times, the stretch of one clip's length that comes back nearest where it began is kept (14 to 95 mm, the jogs the most), and only the third of a second before that seam is blended across it. The loops are now no jerkier anywhere than the simulation itself. About 2 seconds more a clip.
 - **Loose cloth can be simulated with NeDO** (Clothes settings, **Motion**: NeDO; springs stay the default). Animate runs NVIDIA's learned cloth solver on the cloth through each clip, against tubes round the legs and the floor, and fits the result back onto the Clothes step's bones, as turns and places, so every export plays it without physics. The dress hangs from the waist and takes the shape of each stepping leg. Tried on the dancer, the wizard and the pirate: it held on all three, and fits back to 14 to 42 mm on average. About 20 seconds more for two clips and under 1 GB of graphics memory; `scripts/setup-nedo.sh` sets it up. Where NeDO is not set up, the card is busy or a clip fails, that clip keeps the springs and gets a warning. Checked in Blender as GLB and FBX on the dancer.
 
 ## 2026-12-21: loose cloth on spring bones

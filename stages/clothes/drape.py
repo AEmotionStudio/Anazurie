@@ -13,10 +13,12 @@ For each clip:
 - **The body** is closed tubes round the thighs and shins, as wide as the stage's leg capsules but inside the cloth at
   rest, and a floor. The model's own mesh is open where the cloth joins it, and NeDO, made for closed bodies, blew up
   against it. The cloth's top edge is attached to the body where the mesh joins it, above the knees.
-- **The timeline:** the body stands still, then moves into the clip's first pose, then plays the clip, three times when
+- **The timeline:** the body stands still, then moves into the clip's first pose, then plays the clip, four times when
   it loops. The cloth starts at rest: in the clip's first pose the old weights stretch a long dress between the legs.
-- **The loop:** the last time round is kept, and the cloth's drift between its start and its end is spread over it, so
-  the loop closes.
+- **The loop:** cloth in a jog never comes round to quite the same place twice, so a loop cannot just be one time
+  round. After the first time round, the stretch of one clip's length that ends nearest where it began is kept, so the
+  seam may fall anywhere in the clip; the frames before the seam are blended into those that led up to the stretch's
+  start, which run on into it as simulated.
 - **Back on the bones:** in each frame each cloth bone gets the rigid turn and place that bring the skinned cloth
   closest to NeDO's (sweeps of weighted Procrustes, as in Dem Bones; the weights stay as the clothes stage made them),
   starting from where the springs put it. What else the cloth bones hold (under a long dress, what is left of the legs,
@@ -43,13 +45,15 @@ CHECKPOINT = NEDO / "checkpoints" / "2026-12-08.pt"
 HEIGHT_M = 1.7  # the model is simulated at this height
 EDGE_M = 0.02  # the garment's edges after remeshing
 STILL, RAMP = 10, 20  # frames standing still, then moving into the clip's first pose
-LOOPS = 3  # times round a looping clip; the last is kept
+LOOPS = 4  # times round a looping clip; the loop is taken from the last three
+BLEND = 10  # frames before a loop's seam blended across it, at most a third of the loop
 SUBSTEPS = 10  # solver steps per frame
 SWEEPS = 4  # rounds of fitting the bones
 TUBE_INSET = 0.85  # a leg tube reaches no further than this share of the cloth's nearest approach at rest
 ATTACH = 0.75  # of the edge length: remeshed vertices this near an attached one are attached too
 TORN = 3.0  # an edge stretched further than this (99th percentile) means the simulation failed
 ATTACH_STIFFNESS = 1000.0
+DAMPING = 0.0  # per second: how fast the cloth's own speed dies away, like air
 
 
 # -- the garment and the body ------------------------------------------------------------------------------------------
@@ -249,25 +253,41 @@ def even(verts: np.ndarray, faces: np.ndarray, h: float):
 # -- the timeline and the result ---------------------------------------------------------------------------------------
 
 
-def timeline(frames: int, looped: bool) -> tuple[np.ndarray, int, int]:
-    """The clip frame for each simulated frame after the lead-in (-1 before it), the first simulated frame kept and how
-    many are kept. A loop's last frame is its first again."""
-    lead = STILL + RAMP
+def timeline(frames: int, looped: bool) -> np.ndarray:
+    """The clip frame for each simulated frame: -1 for the still frames and the move into the first pose, then the clip,
+    LOOPS times round when it loops, ending on its first frame again."""
+    lead = np.full(STILL + RAMP, -1)
     if looped:
-        period = frames - 1
-        order = np.r_[np.full(lead, -1), np.tile(np.arange(period), LOOPS), 0]
-        return order, lead + (LOOPS - 1) * period, frames
-    return np.r_[np.full(lead, -1), np.arange(frames)], lead, frames
+        return np.r_[lead, np.tile(np.arange(frames - 1), LOOPS), 0]
+    return np.r_[lead, np.arange(frames)]
 
 
-def close_loop(targets: np.ndarray) -> tuple[np.ndarray, tuple[float, float]]:
-    """Spreads the drift between a loop's last frame and its first over the loop, so that it ends where it starts.
-    Returns the closed frames and the drift, mean and largest."""
-    period = len(targets) - 1
-    drift = targets[0] - targets[-1]
-    share = np.arange(len(targets)) / max(period, 1)
-    size = np.linalg.norm(drift, axis=1)
-    return targets + share[:, None, None] * drift[None], (float(size.mean()), float(size.max()))
+def loop_start(states: np.ndarray, period: int) -> tuple[int, np.ndarray]:
+    """The simulated frame, after the first time round, from which one clip's length on the cloth is nearest where it
+    was. Returns it and how far each vertex is from where it was."""
+    first = STILL + RAMP + period
+    starts = np.arange(first, len(states) - period)
+    gaps = [np.linalg.norm(states[s + period] - states[s], axis=1) for s in starts]
+    best = int(np.argmin([g.mean() for g in gaps]))
+    return int(starts[best]), gaps[best]
+
+
+def looped_frames(states: np.ndarray, start: int, period: int) -> np.ndarray:
+    """The loop that starts at the simulated frame `start`, in the clip's order (period + 1 frames, the last the first
+    again). The frames before its seam are blended towards those one clip's length earlier, which run on into its
+    first frame as simulated."""
+    blend = max(1, min(BLEND, period // 3))
+    out = np.empty((period + 1, *states.shape[1:]))
+    phase = (start - STILL - RAMP) % period
+    for i in range(period):
+        now = states[start + i]
+        if i >= period - blend:
+            x = (i - (period - blend) + 1) / (blend + 1)
+            share = x * x * (3 - 2 * x)
+            now = (1 - share) * now + share * states[start + i - period]
+        out[(phase + i) % period] = now
+    out[period] = out[0]
+    return out
 
 
 def kabsch(p: np.ndarray, q: np.ndarray, s: np.ndarray) -> np.ndarray:
@@ -318,7 +338,7 @@ def simulate(work: Path, garment: dict, bodies: np.ndarray, body_tris: np.ndarra
     np.savez(scene / "body.npz", vertices=bodies.astype(np.float32), body_triangles=body_tris.astype(np.int64),
              timestamps=np.arange(len(bodies)) / fps)
     (scene / "plan.yaml").write_text(
-        f"base_config: {NEDO / 'config.yaml'}\nsequence: .\nphysics:\n  dt: {1.0 / (fps * SUBSTEPS)!r}\n"
+        f"base_config: {NEDO / 'config.yaml'}\nsequence: .\nphysics:\n  dt: {1.0 / (fps * SUBSTEPS)!r}\n  damping_rate: {DAMPING!r}\n"
         f"attachment_stiffness: {ATTACH_STIFFNESS}\nsave_stride: {SUBSTEPS}\ncheck_stride: {3 * SUBSTEPS}\n")
     out = work / "run"
     run_rollout(scene / "plan.yaml", CHECKPOINT, out)
@@ -396,7 +416,7 @@ def main() -> None:
         world, looped = data[f"world_{i}"], bool(data[f"looped_{i}"])
         frames = len(world)
         moved = world @ np.linalg.inv(rest_world)[None]
-        order, keep_from, kept = timeline(frames, looped)
+        order = timeline(frames, looped)
 
         def body_at(f):
             if f < 0:
@@ -420,14 +440,14 @@ def main() -> None:
             report.append({"clip": i, "failed": f"the cloth tore: edges stretched {stretch:.1f} times", "stretch_p99": round(stretch, 2)})
             continue
         steps = list(rollout["saved_steps"])
-        kept_frames = []
-        for t in range(kept):
-            now = rollout["positions"][steps.index((keep_from + t) * SUBSTEPS)].astype(np.float64)
-            kept_frames.append((now[embed_t] * embed_b[..., None]).sum(1) / scale + [0.0, floor, 0.0])
-        targets = np.stack(kept_frames)
-        drift = (0.0, 0.0)
+        states = np.stack([rollout["positions"][steps.index(f * SUBSTEPS)] for f in range(len(order))]).astype(np.float64)
+        seam = np.zeros(1)
         if looped:
-            targets, drift = close_loop(targets)
+            start, seam = loop_start(states, frames - 1)
+            kept = looped_frames(states, start, frames - 1)
+        else:
+            kept = states[STILL + RAMP:]
+        targets = (kept[:, embed_t] * embed_b[None, ..., None]).sum(2) / scale + [0.0, floor, 0.0]
         fitted, errors = np.zeros((frames, len(cloth), 4, 4)), []
         for t in range(frames):
             full = np.zeros_like(pos)
@@ -443,7 +463,7 @@ def main() -> None:
             fitted[-1] = fitted[0]
         results[f"cloth_world_{i}"] = fitted
         e = np.concatenate(errors) * scale * 1000
-        report.append({"clip": i, "stretch_p99": round(stretch, 2), "loop_drift_mm": [round(d * scale * 1000, 1) for d in drift],
+        report.append({"clip": i, "stretch_p99": round(stretch, 2), "loop_seam_mm": [round(float(seam.mean()) * 1000, 1), round(float(seam.max()) * 1000, 1)],
                        "fit_mean_mm": round(float(e.mean()), 1), "fit_p95_mm": round(float(np.percentile(e, 95)), 1),
                        "deepest_mm": round(max(r.get("body_max_depth_mm", 0.0) for r in rows), 1),
                        "seconds": round(time.time() - clip_started, 1)})

@@ -1,5 +1,5 @@
 """The NeDO motion for loose cloth, without NeDO: what the clothes stage hands over, the garment's mesh made ready for the
-solver (welded, its joins found, short edges collapsed, unheld pieces left out), the clip's timeline and loop, the fit of
+solver (welded, its joins found, short edges collapsed, unheld pieces left out), the clip's timeline and loop seam, the fit of
 the cloth bones to the simulated cloth, and its tracks turned back into the same bones' places."""
 
 import sys
@@ -132,22 +132,50 @@ def test_the_nearest_place_on_the_triangles_is_found():
 # -- the timeline, the loop and the fit --------------------------------------------------------------------------------
 
 
-def test_a_looped_clip_runs_round_and_the_last_round_is_kept():
-    order, first, kept = drape.timeline(11, looped=True)
+def test_a_looped_clip_runs_round_several_times():
     lead = drape.STILL + drape.RAMP
+    order = drape.timeline(11, looped=True)
     assert (order[:lead] == -1).all() and len(order) == lead + drape.LOOPS * 10 + 1
-    assert kept == 11 and order[first: first + kept].tolist() == [*range(10), 0]
-    order, first, kept = drape.timeline(11, looped=False)
-    assert len(order) == lead + 11 and order[first: first + kept].tolist() == list(range(11))
+    assert order[lead:lead + 10].tolist() == list(range(10)) and order[-1] == 0
+    assert drape.timeline(11, looped=False)[lead:].tolist() == list(range(11))
 
 
-def test_closing_a_loop_spreads_its_drift():
-    rng = np.random.default_rng(1)
-    targets = rng.normal(size=(9, 5, 3))
-    closed, (mean, largest) = drape.close_loop(targets)
-    assert np.allclose(closed[0], targets[0]) and np.allclose(closed[-1], closed[0])
-    size = np.linalg.norm(targets[0] - targets[-1], axis=1)
-    assert np.isclose(mean, size.mean()) and np.isclose(largest, size.max())
+def wandering(period, loops, seed=3):
+    """Cloth states that go round with the clip and wander off a little more each frame, except near one frame."""
+    lead = drape.STILL + drape.RAMP
+    n = lead + loops * period + 1
+    f = np.arange(n)
+    round_ = np.sin(2 * np.pi * (f - lead) / period)
+    walk = np.random.default_rng(seed).normal(scale=0.01, size=(n, 4, 3)).cumsum(axis=0)
+    return round_[:, None, None] * np.ones((1, 4, 3)) + walk, lead
+
+
+def test_the_loop_starts_where_the_cloth_comes_back_nearest():
+    period = 12
+    states, lead = wandering(period, 4)
+    start, gap = drape.loop_start(states, period)
+    assert lead + period <= start <= len(states) - 1 - period
+    best = min(range(lead + period, len(states) - period), key=lambda s: np.linalg.norm(states[s + period] - states[s], axis=1).mean())
+    assert start == best and np.allclose(gap, np.linalg.norm(states[start + period] - states[start], axis=1))
+
+
+def test_a_loop_runs_on_as_simulated_and_blends_only_before_its_seam():
+    period = 30
+    states, lead = wandering(period, 4)
+    start = lead + period + 7  # the seam falls at the clip's frame 7
+    out = drape.looped_frames(states, start, period)
+    assert len(out) == period + 1 and np.allclose(out[-1], out[0])
+    blend = min(drape.BLEND, period // 3)
+    # from the seam on, the simulation itself, in the clip's order
+    for i in range(period - blend):
+        assert np.allclose(out[(7 + i) % period], states[start + i])
+    # just before the seam, close to what led up to the start as simulated
+    before = np.linalg.norm(out[6] - states[start - 1], axis=1).max()
+    assert before < 0.2 * np.linalg.norm(states[start + period - 1] - states[start - 1], axis=1).max()
+    # and the cloth exactly periodic is left as it is
+    exact = np.tile(states[lead:lead + period], (5, 1, 1))[: len(states) - lead]
+    exact = np.r_[states[:lead], exact]
+    assert np.allclose(drape.looped_frames(exact, start, period)[:period], np.roll(exact[start:start + period], 7, axis=0))
 
 
 def test_the_fit_finds_the_bones_motions_again():

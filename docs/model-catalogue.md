@@ -107,6 +107,15 @@ No dedicated T-pose LoRA was found; 2511 + AnyPose is the route.
 
 Not checked: TripoSF, CraftsMan3D, LATTICE.
 
+### Shapes written as code (for a language model to write)
+
+Not models: libraries in which a program describes a shape, made so that a language model can write the program. Neither makes organic characters; both suit props, scenery and hard-surface parts. Anazurie has no language model to drive them yet.
+
+| Tool | What it does | Licence | Class | Notes |
+|---|---|---|---|---|
+| [sand3d](https://github.com/Sandflow-ai/sand3d) | Python library over Blender's `bpy`: solids, booleans, bevels, nature objects (trees, rocks), joints and assemblies; exports GLB, OBJ, STL, USD, URDF, IFC | Apache-2.0 | Open (V) | v1.8.0, 18 Dec 2026. **Not used.** Broadest of the two, and language models know Python well; but the model's program is arbitrary Python (needs a sandbox), and it brings Blender as a library (wheels for Python 3.11 and 3.13 only). Its joints are rigid articulation, not character animation. The candidate if Anazurie adds props |
+| [Sculta](https://github.com/wrong-nebula/sculta) | Rust language of piped operations (shapes, booleans, transforms); command line, WebAssembly, MCP server; ships a GBNF grammar | GPL-3.0 | Open (V) | **Not used.** Narrower than sand3d, but safe to run (a language, not Python) and its grammar lets a local model (llama.cpp, Ollama) produce only valid programs |
+
 ---
 
 ## 5. Character-specific generation and parts
@@ -179,6 +188,12 @@ Not checked: NaTex (release unconfirmed), Material Anything, TEXGen, UniTEX, Rom
 | PyMeshLab | MeshLab filters | GPL-3.0 | Open (V) |
 
 Rule from the video: reconstruct and make watertight **before** reducing.
+
+### Collision shapes and levels of detail
+
+| Tool | What it does | Licence | Class |
+|---|---|---|---|
+| [Hullyeah](https://github.com/wrong-nebula/hullyeah) | Rust command line by Sculta's author: convex decomposition written as `UCX_<mesh>_NN` nodes, levels of detail as `<mesh>_LOD1`, `_LOD2`, mesh checks, renders; GLB in and out. **Tried 2026-12-20** on the part-by-part game meshes: about 0.3 s each. Levels of detail clean (no open edges; beaver at half and quarter count 0.0008 and 0.0012 mean distance). Hulls good on the beaver (8 hulls, 25 % of their space empty) but loose on the T-posed rat (54 % empty; 16 or 24 hulls still 51 %, the extra hulls go to claws and tail bits while arms and torso stay one hull). **To use** for the export's collision and level-of-detail items in `TODO.md`, decomposing part by part (PartLLM's parts) for characters | MIT or Apache-2.0 | Open (V) |
 
 ---
 
@@ -526,6 +541,9 @@ No controlled quality-loss measurements were found for any of these.
 - https://github.com/nv-tlabs/PartField/blob/main/LICENSE
 - https://github.com/rangeryx-66/CelloCut
 - https://arxiv.org/abs/2605.17853
+- https://github.com/Sandflow-ai/sand3d
+- https://github.com/wrong-nebula/sculta
+- https://github.com/wrong-nebula/hullyeah
 - https://github.com/wgsxm/PartCrafter
 - https://github.com/VAST-AI-Research/HoloPart
 - https://github.com/HKU-MMLab/OmniPart

@@ -1357,3 +1357,19 @@ TRELLIS.2 sometimes puts a flat slab under a character's feet, as wide as the mo
 **Found and fixed on the way:** part by part ran the machine out of memory on the plate-free rat (22 GB, killed by the kernel, and the session with it). With the plate gone, all of its million triangles were on the character, and listing every face's neighbours within the margin for each part grew past a billion entries. Now one distance per face is taken instead; the same run peaks at 6.4 GB.
 
 **Checked:** 98 stage tests (new: a figure on a slab is cut, closed and faces down at the sole; a figure without one is left alone), 41 server tests; the bridge stage on the rat's raw mesh, both low-poly methods after it. **Not checked:** texture and bake on a cut model (the bake reads the raw mesh, which still has the plate, so the soles may pick up its colour); characters that should stand on a base, such as a statue (turn the setting off).
+
+## Hullyeah tried for collision shapes and levels of detail (2026-12-20)
+
+[Hullyeah](https://github.com/wrong-nebula/hullyeah) 0.4.0 (Rust, MIT or Apache-2.0, by Sculta's author), built from source and run on the part-by-part game meshes of the beaver and the rat samurai: `decompose(max_hulls=8) | lod(0.5, 0.25)`, about 0.3 s each. It adds `UCX_<mesh>_NN` hulls and `<mesh>_LOD1`, `_LOD2` and leaves the mesh itself alone.
+
+| | Beaver | Rat samurai (T-pose) |
+|---|---|---|
+| Hulls (at most 32 vertices each) | 8 | 8 (16 asked: 15; 24 asked: 23) |
+| Surface inside a hull | 91 % | 99 % |
+| Hulls' space that is empty | 25 % | 54 % (51 % with 16 or 24) |
+| LOD1, half: triangles; mean, worst 1 % distance | 4,564; 0.0008, 0.0018 | 4,880; 0.0009, 0.0023 |
+| LOD2, quarter | 2,282; 0.0012, 0.0032 | 2,440; 0.0016, 0.0051 |
+| Open edges in the levels of detail | 0 | 0 |
+
+On the rat, one hull holds both outstretched arms and the chest, and one the hips and both legs; asking for more hulls only splits off claws and tail pieces. For characters, decompose each PartLLM part on its own (or use a capsule per bone, as engines usually do for rigged characters). Its "winding conflicts" (148 on the beaver) match our own count of places where the surface passes through itself. Not built into the export yet.
+

@@ -1247,3 +1247,11 @@ The cut-out leaves glass half transparent over an area. Laid on white for the pa
 **Checked.** On the dragon: written Fly lifted by 0.165 to 0.2 off the floor, the library's Fly Flap and Take Off unchanged, Walk on the floor. A test on the test figure.
 
 **Not checked.** A person's clip written in words ("flies like a superhero") goes another way and is not lifted; a written clip that takes off or lands is lifted all through.
+
+## Your own clips for any animal (2026-12-20)
+
+**Built.** `own.clips_in` checked an animal's file with the old four-legged reader (`beasts.lines`), which turned away anything without four feet. It now uses `beasts.body`, as the library's animal clips do, and calls the kind "animal", or "snake" for a body lying down. Which way the file faces is `own.heading`: towards the first bone named head, neck, skull, jaw, beak, snout or muzzle, seen from the root; without such a name, standing, towards the highest end that is not a foot and has no twin (wings, ears and horns come in pairs), preferring the end whose way from the root passes the most branchings (front legs and wings branch off on the way to the head, not to the tail); lying, from one end of the longest way through the skeleton to the other (`beasts.body`).
+
+**Checked.** Mesh2Motion's eight animal skeletons, each turned five random ways: with their names all eight face within half a degree of the right way; without names the bird, dragon, fox, horse and kaiju do, the shark and spider face backwards and the snake depends on how it lay. The benchmark snake's animated file put back in as a clip of its own: refused before ("1 feet, not four"), now it plays, moving 0.547 of its size where the original moved 0.55, with 0.05 % of edges torn. Tests: a named snake both ways, an unnamed bird whose wings are higher than its head.
+
+**Not checked.** A real downloaded file of a bird, dragon or spider (Mesh2Motion's own files are compressed with meshopt, which clip files may not be).

@@ -2,8 +2,8 @@
 the job's input/clips folder. Each animation in them becomes a clip, made ready the same way as the library's.
 
 A skeleton whose bones carry a known set of names (Mixamo's, Unreal's, VRoid's; a prefix such as "mixamorig:" does not
-matter) is a person's, and gives the 22 joints the stage fits to a person. Any other is taken apart by its shape as a
-four-legged animal (beasts.py). Either is turned to face +Z first, as the stage expects."""
+matter) is a person's, and gives the 22 joints the stage fits to a person. Any other is taken apart by its shape as an
+animal's, of any build (beasts.py). Either is turned to face +Z first, as the stage expects."""
 
 from __future__ import annotations
 
@@ -95,8 +95,8 @@ def skeleton(doc: dict, animation: dict) -> list[int]:
 
 
 def clips_in(path: Path) -> tuple[list[tuple[str, dict, str]], str | None]:
-    """Each animation of the file: its name, its motion in the stage's form and the kind of body it is for ("person" or
-    "four-legged"); or why the file cannot be used."""
+    """Each animation of the file: its name, its motion in the stage's form and the kind of body it is for ("person",
+    "animal", or "snake" for one lying down); or why the file cannot be used."""
     doc, blob = read_glb(path)
     if any("EXT_meshopt_compression" in view.get("extensions", {}) for view in doc.get("bufferViews", [])):
         return [], "it is compressed with meshopt; save it again without compression"
@@ -141,23 +141,69 @@ def clips_in(path: Path) -> tuple[list[tuple[str, dict, str]], str | None]:
         motion = {"world": turn(world_all[:, whole]) @ np.swapaxes(turn(rest_all[whole]), -1, -2),
                   "at": world_all[:, whole][..., :3, 3] - [0.0, floor, 0.0], "rest": rest - [0.0, floor, 0.0],
                   "names": np.array([names[i] for i in whole]), "parents": parents}
-        # An animal faces where its highest end that is not a foot lies, seen from the hips: the head or the ears.
-        heads = motion["rest"]
-        ends = [k for k in range(len(whole)) if k not in set(parents.tolist())]
-        height = float(np.ptp(heads[:, 1]))
-        upper = [k for k in ends if heads[k, 1] > beasts.FEET * height]
-        if not upper:
+        towards = heading(list(parents), motion["rest"], [names[i] for i in whole])
+        if towards is None:
             return [], "its skeleton has no head"
-        top = max(upper, key=lambda k: heads[k, 1])
-        motion = faced(motion, facing((heads[top] - heads[0]) * [1.0, 0.0, 1.0]))
-        try:
-            beasts.lines(list(parents), motion["rest"])
-        except ValueError as error:
-            return [], f"its skeleton is neither a person's with known bone names nor a four-legged animal's ({error})"
-        out.append((title, motion, "four-legged"))
+        motion = faced(motion, facing(towards))
+        shape = beasts.body(list(parents), motion["rest"], [names[i] for i in whole])
+        if len(shape["main"]) < 3:
+            return [], "its skeleton has no line from a head to a tail"
+        out.append((title, motion, "snake" if shape["lying"] else "animal"))
     if not out:
         return [], "it has no animation"
     return out, None
+
+
+def heading(parents: list[int], heads: np.ndarray, names: list[str]) -> np.ndarray | None:
+    """Which way an animal's skeleton faces, level: towards its head. Standing, the head is the highest end that is not
+    a foot and has no twin, as wings, ears and horns have; lying, as a snake does, it is an end of the longest way
+    through the skeleton, told by its name or by its height (beasts.body), and the body faces from the other end."""
+    count = len(parents)
+    ends = [k for k in range(count) if k not in set(parents)]
+    root = parents.index(-1)
+    # Most skeletons name the head; the head is then where the line from the hips goes.
+    named = [k for k in range(count) if HEAD.search(names[k] or "") and k != root]
+    if named:
+        first = min(named, key=lambda k: depth_of(parents, k))
+        towards = (heads[first] - heads[root]) * [1.0, 0.0, 1.0]
+        if np.linalg.norm(towards) > 1e-6 * max(float(np.ptp(heads, axis=0).max()), 1e-12):
+            return towards
+    extent, height = float(np.ptp(heads, axis=0).max()), float(np.ptp(heads[:, 1]))
+    low = float(heads[:, 1].min())
+    feet = [k for k in ends if heads[k, 1] < low + beasts.FLOOR * height]
+    if not feet or height <= beasts.LYING * extent:
+        shape = beasts.body(parents, heads, names)
+        if len(shape["main"]) < 2:
+            return None
+        return (heads[shape["main"][0]] - heads[shape["main"][-1]]) * [1.0, 0.0, 1.0]
+    upper = [k for k in ends if heads[k, 1] > beasts.FEET * height]
+    if not upper:
+        return None
+    reach = np.linalg.norm(heads - heads[root], axis=1)
+    twins = {k for k in upper for j in ends if j != k and abs(heads[j, 1] - heads[k, 1]) < 0.05 * height
+             and abs(reach[j] - reach[k]) < 0.05 * extent and np.linalg.norm(heads[j] - heads[k]) > 0.05 * extent}
+    # Of a head and a tail, the way to the head passes where the front legs, the wings or the arms branch off.
+    children = [sum(1 for p in parents if p == j) for j in range(count)]
+
+    def branches(k: int) -> int:
+        found = 0
+        while parents[k] >= 0 and parents[k] != root:
+            k = parents[k]
+            found += children[k] > 1
+        return found
+
+    top = max([k for k in upper if k not in twins] or upper, key=lambda k: (branches(k), heads[k, 1]))
+    return (heads[top] - heads[root]) * [1.0, 0.0, 1.0]
+
+
+HEAD = re.compile(r"(^|[^a-z])(head|skull|neck|jaw|beak|snout|muzzle)", re.IGNORECASE)
+
+
+def depth_of(parents: list[int], k: int) -> int:
+    depth = 0
+    while parents[k] >= 0:
+        k, depth = parents[k], depth + 1
+    return depth
 
 
 def loops(motion: dict) -> bool:

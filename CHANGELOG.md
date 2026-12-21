@@ -6,6 +6,10 @@ What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No ve
 
 - **Place bones and Paint weights on a snake.** The Rig step now marks a limbless body's skeleton, so both buttons appear. A moved joint takes the skin of the two stretches beside it with it, measured again along the middle line, which bends with the joints; the rest of the body keeps its weights. No SkinTokens run is needed, so Apply takes seconds.
 
+## 2026-12-20: your own clips for any animal
+
+- **Your own animation files for birds, dragons, spiders and snakes.** An animal's file is no longer refused when its skeleton lacks four legs: it is taken apart by its shape as the library's animal clips are, and turned towards a bone named head, neck, skull, jaw, beak or snout. The benchmark snake's own crawl, put back in as a file, plays as it did.
+
 ## 2026-12-20: flying clips
 
 - **A clip written in words that flies leaves the ground.** "Fly: it flaps its wings" used to flap the wings where the creature stood; a clip whose name or words say it flies, soars, glides or hovers is now lifted a fifth of the model's size into the air. The library's flying clips for birds and dragons already kept their height; the job now measures how far each clip stays off the floor.

@@ -57,7 +57,7 @@ def test_a_four_legged_animal_by_its_shape(tmp_path):
     names, parents, heads = dog()
     write(tmp_path / "dog.glb", names, parents, heads * [1, 1, -1], moving=1, name="Armature|Trot", loop=False)  # faces -Z
     (title, motion, kind), = own.clips_in(tmp_path / "dog.glb")[0]
-    assert (title, kind) == ("Trot", "four-legged")
+    assert (title, kind) == ("Trot", "animal")
     head = list(motion["names"]).index("head")
     assert motion["rest"][head, 2] > motion["rest"][0, 2]  # turned to face +Z
     assert not own.loops(motion)
@@ -68,3 +68,22 @@ def test_a_lion_with_a_persons_names_is_an_animal(tmp_path):
     write(tmp_path / "lion.glb", BONES["mixamo"], PARENTS, lying, moving=1)
     found, why = own.clips_in(tmp_path / "lion.glb")
     assert not found or found[0][2] != "person"
+
+
+def test_an_animal_of_any_build_faces_its_head():
+    import own
+
+    # A snake lying along x, its head at +x and named; and a bird standing, its wings higher than its head.
+    count = 12
+    parents = [-1, *range(count - 1)]
+    line = np.stack([np.linspace(-1, 1, count), np.full(count, 0.05), np.zeros(count)], axis=1)
+    names = [f"spine{k}" for k in range(count - 1)] + ["head"]
+    towards = own.heading(parents, line, names)
+    assert towards[0] > 0.9 * np.linalg.norm(towards)
+    flipped = own.heading(parents, line[::-1].copy(), names)  # the same names on a snake lying the other way
+    assert flipped[0] < -0.9 * np.linalg.norm(flipped)
+    # hips 0, chest 1 above it and ahead, head 2; wings from the chest, higher than the head; tail 5 behind; legs 6, 7.
+    parents = [-1, 0, 1, 1, 1, 0, 0, 0]
+    heads = np.array([[0, .5, 0], [0, .6, .2], [0, .7, .4], [.8, .9, .1], [-.8, .9, .1], [0, .55, -.5], [.1, 0, 0], [-.1, 0, 0]], float)
+    towards = own.heading(parents, heads, [""] * 8)
+    assert towards[2] > 0.9 * np.linalg.norm(towards)

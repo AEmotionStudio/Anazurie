@@ -117,7 +117,7 @@
   <summary>Clip library{count ? ` · ${count} chosen` : ""}</summary>
   <div class="own">
     <span class="title">Your own clips</span>
-    <span class="note">FBX or GLB files, such as Mixamo's; every animation in a file becomes a clip. Bones with Mixamo, Unreal or VRoid names are taken for a person's, any other skeleton for a four-legged animal's.</span>
+    <span class="note">FBX or GLB files, such as Mixamo's; every animation in a file becomes a clip. Bones with Mixamo, Unreal or VRoid names are taken for a person's, any other skeleton for an animal's: four-legged, a bird, a dragon, a spider, a snake. It faces where a bone named head, neck, skull, jaw, beak or snout is.</span>
     <label class="button" class:disabled={adding}>
       {adding ? "Adding…" : "Add files…"}
       <input type="file" accept=".fbx,.glb" multiple disabled={adding} onchange={add} hidden />

@@ -1007,7 +1007,7 @@ def main() -> None:
                           "metrics": clip["metrics"], "shapes": clip["shapes"]})
             continue
         if guide:
-            clip = creature.fitted(guide, weights, file, params["in_place"], prompt)
+            clip = creature.fitted(guide, weights, file, params["in_place"], f"{name}: {prompt}")
             fit = guide
             rotations, place = tracks(guide, clip["turn"], clip["at"])
             clip["metrics"] = {"prompt": creature.described(prompt), **clip["metrics"]}

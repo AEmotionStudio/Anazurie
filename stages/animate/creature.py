@@ -44,6 +44,8 @@ NAMED = {
     "UpLeg": "Thigh", "Leg": "Shin", "Foot": "Foot", "ToeBase": "Toe",
 }
 WINGED = re.compile(r"\b(wings?|fl(y|ies|ying)|flap\w*|soar\w*|glid\w*|hover\w*)\b", re.IGNORECASE)
+AIRBORNE = re.compile(r"\b(fl(y|ies|ying)|soar\w*|glid\w*|hover\w*)\b", re.IGNORECASE)
+AIR = 0.2  # of the model's size: a clip that flies keeps its lowest point at least this far off the floor
 GROUNDED = re.compile(r"\b(walk|crawl|creep|stalk|sneak|prowl|stroll|stand|sit|lie|lies|rest|idle|breath)\w*\b", re.IGNORECASE)
 REPEATS = re.compile(r"\b(walk|run|running|trot|gallop|canter|jog|march|crawl|creep|slither|undulat|swim|fly|flies|flying|flap|hover|glid|soar)\w*\b", re.IGNORECASE)
 SOMEONE = re.compile(r"^\s*(an?|the)\s+(person|man|woman|human|figure|character|animal|creature|bird|eagle|snake|dog|cat|horse|dragon|"
@@ -446,13 +448,22 @@ def settled(rig: Rig, weights: np.ndarray, turn: np.ndarray, at: np.ndarray, loo
     lowest = min(float(shape[:, 1].min()) for shape in shapes) - ground
     if lowest < 0 or limbless:  # the model only knows the joints, not how thick the body around them is
         at, shapes = at - [0.0, lowest, 0.0], [shape - [0.0, lowest, 0.0] for shape in shapes]
+    lifted = 0.0
+    if AIRBORNE.search(prompt) and not limbless:
+        # The motion models flap a creature's wings where it stands; a clip that says it flies is taken into the air.
+        low = min(float(shape[:, 1].min()) for shape in shapes) - ground
+        lifted = max(AIR * height - low, 0.0)
+        at, shapes = at + [0.0, lifted, 0.0], [shape + [0.0, lifted, 0.0] for shape in shapes]
     edges = edges_of(rig.faces)
     lengths = np.maximum(np.linalg.norm(rig.positions[edges[:, 0]] - rig.positions[edges[:, 1]], axis=1), 1e-12)
     torn = max(float(lengths[torn_edges(rig.positions, shape, edges, lengths)].sum() / lengths.sum()) for shape in shapes[::2])
     metrics = {
         "looped": looped, "frames": len(turn), "seconds": round((len(turn) - 1) / FPS, 2),
         "travel": [round(float(v), 4) for v in travel] if looped else None,
-        "raised_by": round(max(-lowest, 0.0) / height, 4), "torn_edges_worst_frame": round(torn, 4),
+        "raised_by": round(max(-lowest, 0.0) / height, 4), "lifted_into_the_air": round(lifted / height, 4),
+        "torn_edges_worst_frame": round(torn, 4),
+        # How high off the floor its lowest point stays all through the clip: above 0 it flies the whole time.
+        "off_the_floor": round(max(min(float(shape[:, 1].min()) for shape in shapes) - ground, 0.0) / height, 4),
         "moves": round(float(max(np.linalg.norm(shape - shapes[0], axis=1).max() for shape in shapes)) / height, 3),
     }
     if looped:

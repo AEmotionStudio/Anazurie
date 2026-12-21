@@ -1212,7 +1212,7 @@ The cut-out leaves glass half transparent over an area. Laid on white for the pa
 
 **Checked.** The body found for all eight Mesh2Motion skeletons and for our dog, horse, dragon and snake (printed and read through). Our snake, lying along x: all seven snake clips in 37 seconds, worst torn edges 0 to 0.3 %. Our dragon, rigged as a person sitting up, with wings from its shoulder and head: five dragon clips and the bird's Flap, torn edges at most 0.8 %. The dog's fox clips again: torn edges as before within 0.3 points, Sit 2.1 % (1.5 % before). 82 Python tests (3 new: a spider's eight legs from one anchor bone a side, a snake along x, front legs held up taking the clip's front legs).
 
-**Not checked.** A bird, spider, shark or kaiju made in Anazurie: none of the test characters is one. Flying clips are put on the ground like the others. Our dragon's curled tail is taken for a leg. In the browser: the body list was built and type-checked, not clicked through.
+**Not checked.** A bird, spider, shark or kaiju made in Anazurie: none of the test characters is one. Flying clips are put on the ground like the others (wrong, measured later: see "Flying clips"). Our dragon's curled tail is taken for a leg. In the browser: the body list was built and type-checked, not clicked through.
 
 ## Bending while placing bones (2026-12-20)
 
@@ -1237,3 +1237,13 @@ The cut-out leaves glass half transparent over an area. Laid on white for the pa
 **Checked.** Of the 16 benchmark cut-outs only the robot has glass (9 % of it), and it is round. The robot built again from the cut-out: VecShape made the eye mechanism as a shape of its own; Low-poly textures put a shell over it, at first too far back (the depth came from the middle of the body below; now from the collar it stands on). The Rig step put the shell on Head and bent as before. In the page: clear dome, mechanism inside, from the front and the side, and it moves along in a clip. Blender read the FBX and the GLB: one mesh, two materials (8,870 and 17,424 faces before the shell was thinned to 20 rings; 8,409 and 1,560 after, on a model built again), the glass at alpha 0.35, three clips. Tests: taking out and putting back, the shell's size and roundness, the FBX's second material and the engine notes.
 
 **Not checked.** The Unity and Godot packages in the engines; a jar or bubble that does not stand on anything; glass seen from above (the shell is open at the foot); a picture drawn from the side, where the outline is the side view.
+
+## Flying clips (2026-12-20)
+
+**Measured first.** The note that flying clips were put on the ground had not been measured. A new measure, `off_the_floor` (how far the lowest point of the model stays off the floor all through a clip, as a share of its size), on the benchmark dragon: the library's dragon Fly Flap 0.27 and Fly Glide 0.29, the bird's Flap 0.26 and Glide 0.39, Take Off and Land start or end on the floor, Walk 0. Mesh2Motion's flying clips carry their height, `beasts.Target.moved` keeps it, and `creature.let_down` already left clips with wings alone. What stayed low was the clip written in words, "Fly: it flaps its wings": UniMate flaps the wings where the dragon stands, 0.035 off the floor.
+
+**Built.** `creature.settled` lifts a clip whose name or words say that it flies, soars, glides or hovers (`AIRBORNE`; flapping alone is not enough, a bird may flap on the ground) until its lowest point is 0.2 of the model's size off the floor, the whole clip by the same height; `lifted_into_the_air` notes by how much. The clip's name now goes with its words to `fitted`, so "Fly: it flaps its wings" counts. The library clips are above that already and stay as they are.
+
+**Checked.** On the dragon: written Fly lifted by 0.165 to 0.2 off the floor, the library's Fly Flap and Take Off unchanged, Walk on the floor. A test on the test figure.
+
+**Not checked.** A person's clip written in words ("flies like a superhero") goes another way and is not lifted; a written clip that takes off or lands is lifted all through.

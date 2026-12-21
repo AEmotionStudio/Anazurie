@@ -145,3 +145,16 @@ def test_a_walking_creature_comes_down_to_the_floor(figure):
     assert left.min() > -1e-9 and left.max() < 0.05 and left[0] == pytest.approx(left[-1])
     assert np.allclose(down("it jumps"), 0.2)
     assert np.allclose(down("it flies in place"), 0.0)
+
+
+def test_a_clip_that_flies_is_taken_into_the_air(figure):
+    rig = Rig(figure)
+    frames = 4
+    turn = np.tile(np.eye(3), (frames, len(rig.names), 1, 1))
+    at = np.tile(rig.heads, (frames, 1, 1))
+    size = float(np.ptp(rig.positions, axis=0).max())
+    flying = creature.settled(rig, rig.weights, turn.copy(), at.copy(), True, True, [], 0, False, "Fly: it flaps its wings")
+    standing = creature.settled(rig, rig.weights, turn.copy(), at.copy(), True, True, [], 0, False, "Flap: it flaps its wings")
+    assert flying["metrics"]["off_the_floor"] == pytest.approx(creature.AIR, abs=1e-3)
+    assert abs(min(float(s[:, 1].min()) for s in flying["shapes"]) - rig.positions[:, 1].min() - creature.AIR * size) < 1e-6
+    assert standing["metrics"]["off_the_floor"] == 0.0 and standing["metrics"]["lifted_into_the_air"] == 0.0

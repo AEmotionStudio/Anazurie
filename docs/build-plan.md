@@ -1472,3 +1472,28 @@ First step towards a face that moves (plan in `docs/model-catalogue.md`, "Face s
 **So:** people and humanoid faces, realistic or cartoon, are found and placed well (7 of 7 that have a face). Animals are not: none of the four, and one of two beavers wrongly. As OmniFaceRig found, animals need another way to find the eyes, nose and mouth: a segmentation model on the render, or the eyes and mouth found in the texture. A blendshape fit for people can be built on MediaPipe alone.
 
 **Seen on the way:** on the game models of the bouncer, the dancer and the man in the suit, the texture around the eyes is broken: patches smeared or shifted (the man's whole eye band). Found faces still fell in the right place, but a blink would squash those patches. Their detailed models were not checked.
+
+## Broken eyes on the game models: LATO.2 loses small faces (2026-12-21)
+
+**Seen:** on the game models of the benchmark's bouncer, dancer and man in a suit, the texture around the eyes and nose is broken into smeared and shifted patches; the detailed models are clean.
+
+**Traced, step by step (dancer, then the other two):**
+
+- The face is clean after the texture stage and after the detail bake, broken only on the game model: the fault is after the detailed model.
+- Not the UV layout: on the bouncer and the dancer no texel is covered twice and texel density on the face is even (p5–p95 0.58–1.66 of the average). The man in a suit also has 42 % of the triangles on the front of his head with almost no texture space, a second problem.
+- Not the colour matching: the lowbake stage run again without its outermost-layer rule, and again with every lookup shifted by each vertex's own offset to the detailed surface, gave the same patches in the same places.
+- **The mesh itself.** Rendered bare, the game model's face is a set of axis-aligned steps and terraces; LATO.2's raw output (`retopo/lato_raw.glb`) has already lost the eyes, nose and mouth. Its roughly 9,000 triangles are spread over the whole body, and a realistic face is a small part of it: its features (an eye about 0.9 % of the height) are smaller than the gap LATO.2 leaves (99 % of the face within 0.5 %). A cartoon face with large features (the girl, the goblin) survives the same gap.
+
+**Tried on copies of the three jobs** (retopology, unwrap and lowbake run again; the rest kept):
+
+| Character | Way | Faces | Folds | Mean distance (low to detailed, of the size) | Retopology time | Face |
+|---|---|---|---|---|---|---|
+| Dancer | lato2 (as made) | 9,376 | 109 | 0.00158 | 65 s | broken |
+| Dancer | lato2_parts | 6,550 | 2 | 0.00108 | 170 s | **clean**, like the detailed model |
+| Dancer | reduce | 7,890 | 1 | 0.00059 | 4 s | clean, but 109 loose pieces, 153 open and 137 non-manifold edges |
+| Bouncer | lato2 → lato2_parts | 9,226 → 8,050 | 103 → 0 | 0.00095 → 0.00072 | 62 → 191 s | broken → **clean** (small marks at the nostrils) |
+| Man in a suit | lato2 → lato2_parts | 9,072 → 6,692 | 129 → 9 | 0.00263 → 0.00087 | 63 → 205 s | broken → **clean**, glasses with whole frames |
+
+PartLLM's split takes about 65 s of the part-by-part time. Rendered in Blender, flat light, from the front.
+
+**So:** LATO.2 part by part (built 2026-12-20) fixes realistic faces as well as the hands and horns seen before, on all five characters tried so far. Its cost: about two more minutes, PartLLM among the models and about 8 GB of graphics memory. With it as the default, a missing PartLLM should fall back to plain LATO.2 with a warning rather than stop.

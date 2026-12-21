@@ -72,7 +72,7 @@ type = "string"
 default = "auto"
 choices = ["auto", "game", "detailed"]
 label = "Model to export"
-help = "auto: the most finished model the job has (animated, else rigged, else the game model, else the detailed model). game: the low-poly model, with its skeleton and clips if it has them. detailed: the full-detail textured model. STL and 3MF always come from the full-detail mesh, and parts_stl from the Parts step."
+help = "auto: the most finished model the job has (animated, with face shapes when the Face step gave it some, else rigged, else the game model, else the detailed model). game: the low-poly model, with its skeleton and clips if it has them. detailed: the full-detail textured model. STL and 3MF always come from the full-detail mesh, and parts_stl from the Parts step."
 
 [[settings]]
 key = "height_m"

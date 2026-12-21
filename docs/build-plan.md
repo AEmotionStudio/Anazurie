@@ -1598,3 +1598,70 @@ The test set was 15 front renders from the benchmark: 7 people, 4 with no face t
 - **MDFLD stays optional, not a default.** It has the best eyelids on cartoon eyes but jagged ones on realistic eyes. It also needs torch and SAM 3.1, can't reject a non-face, and is licensed for research use only, which is the user's call.
 
 **Next:** the stage. Shapes go into the GLB as morph targets and into FBX as blend shapes, with a blink and some mouth movement in the idle clip, checked in Blender, three.js and Unity. People only at first.
+
+## The face stage (2026-12-21)
+
+`stages/face`, order 10: after Animate, before Parts and Export. It is off by default (**Face shapes**). It takes the animated model, or the rigged one when there is no animation. It follows the prototype above, with the finders measured above. Set up with `scripts/setup-face.sh` (and `parsing` for face parsing); everything is kept in `stages/face/vendor`:
+
+- **The template** is the ICT-FaceKit Light model's face area: 7,813 vertices, 15,166 triangles and 53 expressions, packed by `pack_ict.py` into a 2 MB file. The 143 MB of OBJ files it is packed from are fetched at a pinned commit and deleted afterwards.
+- **MediaPipe**, from yakhyo's ONNX files (5 MB, checksums pinned), needs onnxruntime only. A presence score under 0.5 skips the step, with the reason in the metrics.
+- **Face parsing** (SegFormer-B2, 106 MB) is a model of its own in `models.toml`. It is not in the commercial set because of CelebAMask-HQ's terms. **Finding the eyes: auto** uses it when it is set up, and the white of the eye otherwise.
+
+What the stage writes:
+
+- **faced.glb:** the shapes as glTF morph targets under ARKit's names, with sparse accessors.
+  - Each target stores only the vertices it moves, plus their normal changes when the turn is over about a degree.
+  - Moves under 0.01 % of the model's height are dropped.
+  - A second primitive (glass) gets the same number of empty targets, as glTF requires.
+  - The clips get a `weights` channel on the mesh node.
+- **faces.png:** a sheet of six faces (rest, blink, jaw open, talk, smile, brows up).
+
+Blinks:
+
+- A blink comes every 2.5 to 5 seconds.
+- A looping clip never blinks across its seam.
+- A loop shorter than 2.5 s has no blink at all. It would blink every time round: the 1.67 s run would make 36 blinks a minute, against 15–20 for real eyes.
+
+| | Girl | Goblin |
+|---|---|---|
+| Vertices | 5,829 → 6,893 | 5,693 → 7,943 |
+| Lip line from | face parsing | landmarks |
+| Time | 10 s | 10 s |
+| Model size | 10.5 → 11.3 MB | 10.2 → 11.8 MB |
+| Shapes alone | 0.8 MB (dense would be 4.4 MB) | 1.6 MB |
+
+The size took three fixes:
+
+- The first version stored the three pictures twice, the old ones and the ones with the mouth patch, which made 25 MB.
+- Sparse targets brought it to 12.2 MB.
+- Dropping invisible moves and normal turns brought it to 11.3 MB.
+
+`glblib.accessor` reads sparse accessors now.
+
+**Export** prefers the face stage's model. It takes "animated" or "rigged" from the face stage's metrics.
+
+- `Character` reads the shapes (`morphs`, `morph_normals`) and each clip's shape weights.
+- Resizing scales the moves, not the normal changes.
+- The lighter copies get their own sparse targets, and their nodes get the same `weights` channels.
+- `fbxlib` writes a BlendShape deformer with one BlendShapeChannel and one Shape geometry (indexes, moves, normals) per shape, and a `DeformPercent` curve (0–100) per animated shape per clip, on each mesh that has the shape.
+- The Unity `.meta` asks for blend shapes, their normals as in the file, and DeformPercent curves.
+- Each engine's note says what the shapes are; Unreal's note says to tick Import Morph Targets.
+
+Checked on the girl (FBX, GLB, the three packages, two lighter copies at 1.7 m):
+
+- **three.js:** 53 targets on the model; Idle's blink reaches 1.0 while it plays; the Godot GLB's `Idle-loop` keeps the track.
+- **Blender 5.3, FBX:** 53 shape keys on the model and both lighter copies; Idle carries 7 shape curves (blinks to 1.0, jaw to 0.07); the jaw's largest move is 6.7 cm.
+- **Blender 5.3, GLB:** the same shapes; Idle has 159 shape curves (53 on each of the three meshes).
+- **Unity 6.6, the package's FBX and `.meta` as shipped:**
+  - Blend shapes, their normals and DeformPercent are all on.
+  - 53 blend shapes on LOD0–2.
+  - jawOpen moves at most 8.2 cm and turns 1,027 normals.
+  - Idle has 21 `blendShape.*` curves (7 on each level), the blink at 100.
+  - Sampling Idle closes the left eye fully at 1.13 s; baking that frame moves 813 vertices.
+- Not checked in Unreal or Godot itself.
+
+**Left:**
+
+- Animals and creature faces MediaPipe does not see. Face parsing finds some animal eyes and mouths, so the blink could be built without the template.
+- Teeth and a tongue.
+- Lip sync from speech: the shapes are ready for it.

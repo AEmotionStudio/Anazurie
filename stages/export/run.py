@@ -51,7 +51,7 @@ FORMATS = ("obj", "fbx", "glb", *SHAPES, *ENGINES)
 FILES = {"obj": "model_obj.zip", "fbx": "model.fbx", "glb": "model.glb", "stl": "model.stl", "3mf": "model.3mf", "parts_stl": "parts_stl.zip",
          "godot": "character_godot.zip", "unity": "character_unity.zip", "unreal": "character_unreal.zip"}
 # The stages whose model can be exported, most finished first, and what each adds.
-SOURCES = (("animate", "animated"), ("rig", "rigged"), ("lowbake", "game"), ("bake", "detailed"), ("texture", "detailed"))
+SOURCES = (("face", "face"), ("animate", "animated"), ("rig", "rigged"), ("lowbake", "game"), ("bake", "detailed"), ("texture", "detailed"))
 
 
 def outputs_of(stage: Stage, name: str) -> dict:
@@ -83,14 +83,16 @@ def lines(fmt: str, values: np.ndarray) -> bytes:
 
 
 def chosen_model(stage: Stage) -> tuple[Path, str]:
-    """The model to export and what it is: animated, rigged, game or detailed."""
+    """The model to export and what it is: animated, rigged, game or detailed. An animated or rigged model comes
+    from the face stage when that has given it face shapes."""
     which = str(stage.params["model"])
     for name, kind in SOURCES:
         if (which == "detailed") != (kind == "detailed") and which != "auto":
             continue
         found = existing(stage, outputs_of(stage, name).get("mesh"))
         if found is not None:
-            return found, kind
+            # the face stage's model is the animated or the rigged one with face shapes added
+            return found, metrics_of(stage, name).get("kind", "animated") if kind == "face" else kind
     if which == "game":
         raise SystemExit("export: this job has no game model; turn on the low-poly mesh and run it, or export the detailed model")
     raise SystemExit("export: there is no textured model to export yet")
@@ -165,10 +167,13 @@ def sizing(character: Character, height_m: float) -> tuple[float, np.ndarray]:
 def combined(character: Character) -> dict:
     """The mesh as the FBX writer takes it: the glass, if any, joins it as its second material, its faces after the model's."""
     mesh = {"name": character.name, "positions": character.positions, "faces": character.faces, "normals": character.normals,
-            "tangents": character.tangents, "uv": character.uv, "weights": character.weights if character.bones else None}
+            "tangents": character.tangents, "uv": character.uv, "weights": character.weights if character.bones else None,
+            "morphs": dict(character.morphs), "morph_normals": dict(character.morph_normals)}
     glass = character.glass
     if glass:
         count = len(glass["positions"])
+        for key in ("morphs", "morph_normals"):
+            mesh[key] = {name: np.concatenate([delta, np.zeros((count, 3))]) for name, delta in mesh[key].items()}
         mesh["positions"] = np.concatenate([character.positions, glass["positions"]])
         mesh["faces"] = np.concatenate([character.faces, glass["faces"] + len(character.positions)])
         mesh["normals"] = np.concatenate([character.normals, glass["normals"]]) if character.normals is not None else None
@@ -204,9 +209,12 @@ def fbx_file(character: Character, target: Path, pictures: dict, lighter: list |
     write_fbx(target, positions=main["positions"], faces=main["faces"], normals=main["normals"], tangents=main["tangents"], uv=main["uv"],
               name=main["name"], colour=character.colour, pictures=pictures, bones=bones, clips=character.clips,
               glass={"colour": glass["colour"], "first_face": main["glass"]} if glass else None, more=more,
-              lod_group=character.name if lighter and group else None, material_name=character.name)
+              lod_group=character.name if lighter and group else None, material_name=character.name,
+              morphs=main["morphs"], morph_normals=main["morph_normals"])
     info = {"faces": int(len(character.faces)), "bones": len(character.bones), "clips": [clip["name"] for clip in character.clips],
             "glass": bool(glass)}
+    if character.morphs:
+        info["face_shapes"] = len(character.morphs)
     if lighter:
         info["levels"] = [int(len(copy.faces)) for copy in lighter]
     if shapes:
@@ -293,6 +301,8 @@ def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, hei
         text = "the mesh"
         if character.bones:
             text += f", a skeleton of {len(character.bones)} bones and its skin weights"
+        if character.morphs:
+            text += f", {len(character.morphs)} face shapes with ARKit's names (eyeBlinkLeft, jawOpen, mouthSmileLeft and the rest)"
         if character.clips:
             text += f", and {len(character.clips)} animation clips ({', '.join(clip['name'] for clip in character.clips)})"
         return text
@@ -315,6 +325,9 @@ def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, hei
         if shapes:
             steps.append(f"The {len(shapes)} convex collision shapes (nodes ending in -convcolonly) become a StaticBody3D with a "
                          "CollisionShape3D each, and are not drawn.")
+        if character.morphs:
+            steps.append(f"The {len(character.morphs)} face shapes are blend shapes of the mesh, named as Apple's ARKit names them, so "
+                         "face-capture tools that speak ARKit can drive them. The blinks and mouth movement in the clips play by themselves.")
         if extras.planned:
             steps.append("Godot makes its own levels of detail when it imports a mesh, so none are included.")
     else:
@@ -361,6 +374,10 @@ def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, hei
                 steps.append("On the Rig tab leave Animation Type at Generic. This skeleton is not that of an upright person, so Humanoid does not work.")
             if loops:
                 steps.append(f"On the Animation tab tick Loop Time for the clips that repeat: {', '.join(loops)}.")
+            if character.morphs:
+                steps.append(f"The {len(character.morphs)} face shapes are blend shapes on the Skinned Mesh Renderer, named as Apple's ARKit "
+                             "names them, so face-capture tools that speak ARKit can drive them. The blinks and mouth movement in the clips "
+                             "play by themselves.")
         else:
             if character.bones:
                 info["bones_renamed"] = character.rename(UNREAL_NAMES)
@@ -372,6 +389,9 @@ def package(stage: Stage, engine: str, model: Path, kind: str, target: Path, hei
             if character.bones:
                 step += " For character.fbx tick Skeletal Mesh" + (" and Import Animations." if character.clips else ".")
             step += " Set Normal Import Method to Import Normals and Tangents: the normal map was made for the ones in the file."
+            if character.morphs:
+                step += (f" Tick Import Morph Targets: the face has {len(character.morphs)} shapes, named as Apple's ARKit names them, "
+                         "and the clips' blinks and mouth movement come with them as curves.")
             steps.append(step)
             wiring = ["albedo to Base Color"] if "albedo" in character.pictures else []
             if normal is not None:

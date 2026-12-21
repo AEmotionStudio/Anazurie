@@ -28,7 +28,26 @@ def read_glb(path: Path) -> tuple[dict, bytes]:
 
 
 def accessor(doc: dict, blob: bytes, index: int) -> np.ndarray:
+    """An accessor's values, one row per element. Sparse accessors (as morph targets use) are filled in."""
     acc = doc["accessors"][index]
+    sparse = acc.get("sparse")
+    if sparse is None:
+        return _dense(doc, blob, acc)
+    width = COMPONENTS[acc["type"]]
+    if "bufferView" in acc:
+        values = _dense(doc, blob, {k: v for k, v in acc.items() if k != "sparse"}).copy()
+    else:
+        values = np.zeros((acc["count"], width), DTYPES[acc["componentType"]])
+    n = sparse["count"]
+    rows = _dense(doc, blob, {**sparse["indices"], "count": n, "type": "SCALAR"})[:, 0]
+    given = _dense(doc, blob, {**sparse["values"], "count": n, "type": acc["type"], "componentType": acc["componentType"]})
+    values[rows.astype(np.int64)] = given
+    return values
+
+
+def _dense(doc: dict, blob: bytes, acc: dict) -> np.ndarray:
+    if "bufferView" not in acc:
+        return np.zeros((acc["count"], COMPONENTS[acc["type"]]), DTYPES[acc["componentType"]])
     view = doc["bufferViews"][acc["bufferView"]]
     width = COMPONENTS[acc["type"]]
     dtype = np.dtype(DTYPES[acc["componentType"]])

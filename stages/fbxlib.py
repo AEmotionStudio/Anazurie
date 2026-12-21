@@ -2,7 +2,7 @@
 
 Covers what a game character needs: a mesh with normals, tangents and UVs (and lighter copies of it, or collision shapes), a
 material with its pictures (embedded or beside the file), a skeleton with skin
-weights and a bind pose, and any number of animation clips.
+weights and a bind pose, face shapes (blend shapes), and any number of animation clips.
 
 The file is Y up, right-handed, in centimetres: what Unity and Unreal expect.
 """
@@ -184,18 +184,22 @@ def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: 
               tangents: np.ndarray | None = None, uv: np.ndarray | None = None, name: str = "model",
               colour: tuple = (1.0, 1.0, 1.0), pictures: dict | None = None, bones: dict | None = None,
               clips: list | None = None, fps: int = 30, glass: dict | None = None, more: list | None = None,
-              lod_group: str | None = None, material_name: str | None = None) -> dict:
+              lod_group: str | None = None, material_name: str | None = None, morphs: dict | None = None,
+              morph_normals: dict | None = None) -> dict:
     """Write a mesh, and any more that go with it.
 
     ``uv`` counts V from the top, as glTF does; ``tangents`` are xyz + handedness, as glTF's.
     ``pictures``: {"DiffuseColor" or "NormalMap": (file name, bytes or None)}; bytes are embedded, None means
     the picture lies beside the FBX under that name.
     ``bones``: {"names", "parents", "local" [B,4,4], "bind" [B,4,4] world at bind, "weights" [V,B]}.
-    ``clips``: [{"name", "frames", "tracks": {bone: {"translation": [T,3], "rotation": [T,4] x y z w}}}].
+    ``clips``: [{"name", "frames", "tracks": {bone: {"translation": [T,3], "rotation": [T,4] x y z w}},
+    "morphs": {shape name: [T] weights 0 to 1}}]; "morphs" may be left out.
     ``glass``: {"colour": (r, g, b, a), "first_face": n}: the faces from n on are clear glass, a second material.
     ``more``: further meshes, {"name", "positions", "faces"} and as the first may have "normals", "tangents", "uv",
     "weights" (moved by the same skeleton), "glass" (the first face of glass), "material" (False: none, for a
     collision shape) and "lod" (True: a lighter copy of the first).
+    ``morphs``: the first mesh's blend shapes, {name: [V,3] how far each vertex moves}; ``morph_normals`` the same for
+    its normals, for any of them. A mesh in ``more`` may have its own "morphs" and "morph_normals".
     ``lod_group``: put the first mesh and its lighter copies, in order, under a level-of-detail group of this name.
     """
     ids = Ids()
@@ -266,10 +270,52 @@ def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: 
         geometry.children.append(layer)
         model(model_id, mesh["name"], "Mesh", np.eye(4))
         link(geometry_id, model_id)
+        add_blend_shapes(mesh, geometry_id)
         return model_id, geometry_id
 
+    channels: dict[int, dict[str, Long]] = {}  # for each mesh (by id of its geometry), its blend shape channels by name
+
+    def add_blend_shapes(mesh: dict, geometry_id: Long) -> None:
+        """One BlendShape deformer on the mesh, a channel for each shape, and the shape: the vertices it moves and by
+        how much (and how it turns their normals)."""
+        shapes = mesh.get("morphs") or {}
+        if not shapes:
+            return
+        turns = mesh.get("morph_normals") or {}
+        deformer_id = ids()
+        deformer = objects.add("Deformer", deformer_id, named(mesh["name"], "Deformer"), "BlendShape")
+        deformer.add("Version", 100)
+        deformer.children.append(properties())
+        link(deformer_id, geometry_id)
+        mine = channels.setdefault(geometry_id, {})
+        for label, delta in shapes.items():
+            delta = np.asarray(delta, np.float64)
+            turn = turns.get(label)
+            moving = np.abs(delta).max(axis=1) > 0
+            if turn is not None:
+                moving |= np.abs(np.asarray(turn)).max(axis=1) > 0
+            moved = np.nonzero(moving)[0]
+            if not len(moved):
+                moved = np.zeros(1, np.int64)  # an engine may refuse an empty shape; one vertex that stays put
+            channel_id, shape_id = ids(), ids()
+            channel = objects.add("Deformer", channel_id, named(label, "SubDeformer"), "BlendShapeChannel")
+            channel.add("Version", 100)
+            channel.add("DeformPercent", 0.0)
+            channel.add("FullWeights", np.array([100.0]))
+            channel.children.append(properties(("DeformPercent", "number", 0.0)))
+            shape = objects.add("Geometry", shape_id, named(label, "Geometry"), "Shape")
+            shape.add("Version", 100)
+            shape.add("Indexes", moved.astype(np.int32))
+            shape.add("Vertices", delta[moved].reshape(-1))
+            if turn is not None:
+                shape.add("Normals", np.asarray(turn, np.float64)[moved].reshape(-1))
+            link(channel_id, deformer_id)
+            link(shape_id, channel_id)
+            mine[label] = channel_id
+
     meshes = [{"name": name, "positions": positions, "faces": faces, "normals": normals, "tangents": tangents, "uv": uv,
-               "weights": bones["weights"] if bones else None, "glass": glass["first_face"] if glass else None, "lod": True}]
+               "weights": bones["weights"] if bones else None, "glass": glass["first_face"] if glass else None, "lod": True,
+               "morphs": morphs, "morph_normals": morph_normals}]
     meshes += list(more or [])
     top = Long(0)
     if lod_group:
@@ -440,6 +486,25 @@ def write_fbx(path: Path, *, positions: np.ndarray, faces: np.ndarray, normals: 
                     curve.add("KeyAttrDataFloat", np.array([0.0, 0.0, 9.419963346924634e-30, 0.0], np.float32))
                     curve.add("KeyAttrRefCount", np.array([len(times)], np.int32))
                     link(curve_id, curves_id, f"d|{axis}")
+        for label, weights in (clip.get("morphs") or {}).items():  # blend shapes, in percent, on every mesh that has them
+            percent = np.asarray(weights, np.float64) * 100.0
+            for mine in channels.values():
+                if label not in mine:
+                    continue
+                curves_id, curve_id = ids(), ids()
+                curves = objects.add("AnimationCurveNode", curves_id, named("DeformPercent", "AnimCurveNode"), "")
+                curves.children.append(properties(("d|DeformPercent", "number", float(percent[0]))))
+                link(curves_id, layer_id)
+                link(curves_id, mine[label], "DeformPercent")
+                curve = objects.add("AnimationCurve", curve_id, named("", "AnimCurve"), "")
+                curve.add("Default", float(percent[0]))
+                curve.add("KeyVer", 4008)
+                curve.add("KeyTime", times)
+                curve.add("KeyValueFloat", percent.astype(np.float32))
+                curve.add("KeyAttrFlags", np.array([24836], np.int32))
+                curve.add("KeyAttrDataFloat", np.array([0.0, 0.0, 9.419963346924634e-30, 0.0], np.float32))
+                curve.add("KeyAttrRefCount", np.array([len(times)], np.int32))
+                link(curve_id, curves_id, "d|DeformPercent")
 
     # Everything around the objects.
     header = Node("FBXHeaderExtension")

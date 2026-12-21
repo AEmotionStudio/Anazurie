@@ -47,6 +47,8 @@ def model_meta(key: str, character, human: dict[str, str], file: str = "characte
     """Normals and tangents as the file has them, and, for a person, Humanoid with its bones named. The character must
     already be in centimetres. Unity keeps the names only when the bones' places at rest come with them."""
     body = ["  serializedVersion: 24600", "  tangentSpace:", "    normalImportMode: 0", "    tangentImportMode: 0"]
+    if getattr(character, "morphs", None):  # face shapes: their normals as the file has them, and their curves in the clips
+        body += ["    blendShapeNormalImportMode: 0", "  importBlendShapes: 1", "  importBlendShapeDeformPercent: 1"]
     if human:
         body += ["  humanDescription:", "    serializedVersion: 3", "    human:"]
         for theirs, ours in human.items():

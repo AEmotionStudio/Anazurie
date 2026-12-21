@@ -418,3 +418,43 @@ files = [
   "${STUDIO_PARTLLM_MODELS:-models/partllm}/partllm_int8.safetensors",
 ]
 run = ["scripts/setup-parts.sh"]
+
+[[model]]
+id = "ict-facekit"
+title = "ICT-FaceKit Light"
+use = "The face template whose 53 expression shapes are moved onto a character's face. No graphics card needed"
+size_gb = 0.01
+licence = "MIT"
+url = "https://github.com/ICT-VGL/ICT-FaceKit"
+terms = "open"
+sets = ["commercial", "best"]
+files = ["stages/face/vendor/ict/ict_light.npz", "stages/face/.venv/bin/python"]
+run = ["scripts/setup-face.sh"]
+
+[[model]]
+id = "mediapipe-face"
+title = "MediaPipe Face Landmarker, in ONNX"
+use = "Finds a face and 478 points on it, for the face shapes. No graphics card needed"
+size_gb = 0.01
+licence = "Apache-2.0"
+url = "https://github.com/yakhyo/mediapipe-face-mesh-onnx"
+terms = "open"
+sets = ["commercial", "best"]
+files = [
+  "stages/face/vendor/mediapipe/face_detection_short_range.onnx",
+  "stages/face/vendor/mediapipe/face_landmarker_Nx3x256x256.onnx",
+]
+run = ["scripts/setup-face.sh"]
+
+[[model]]
+id = "face-parsing"
+title = "Face parsing, SegFormer-B2"
+use = "Finds the whole eye and the line between the lips, so cartoon eyes close all the way when they blink. No graphics card needed"
+size_gb = 0.11
+licence = "MIT; trained on CelebAMask-HQ"
+url = "https://github.com/yakhyo/face-parsing"
+terms = "conditions"
+note = "The model is MIT, but it was trained on CelebAMask-HQ, whose terms allow the pictures to be used for non-commercial research only. Whether that reaches a model trained on them has not been settled. Without it, the face stage finds the eye from its white."
+sets = ["best"]
+files = ["stages/face/vendor/face-parsing/segformer_b2.onnx", "stages/face/.venv/bin/python"]
+run = ["scripts/setup-face.sh parsing"]

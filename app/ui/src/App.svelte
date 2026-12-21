@@ -80,6 +80,7 @@
 
   // What the selected job can show, best first: its models, then the images behind them.
   const choices = [
+    { key: "face.mesh", label: "With face" },
     { key: "animate.mesh", label: "Animated" },
     { key: "rig.mesh", label: "Rigged model" },
     { key: "lowbake.mesh", label: "Game model" },
@@ -97,6 +98,7 @@
     { key: "geometry.coarse_mesh_3", label: "Rough 3" },
     { key: "geometry.coarse_mesh_4", label: "Rough 4" },
     { key: "animate.clips", label: "Clips" },
+    { key: "face.faces", label: "Face shapes" },
     { key: "rig.skeleton", label: "Skeleton" },
     { key: "rig.pose_test", label: "Pose test" },
     { key: "rig.tries", label: "All tries" },

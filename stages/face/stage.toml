@@ -1,0 +1,68 @@
+name = "face"
+title = "Face"
+description = "Optional. Gives a rigged character's face 53 expression shapes (ARKit's names: blinks, a jaw that opens, smiles, frowns and more), with the lips cut apart and a mouth inside, and adds blinks and some mouth movement to its clips. For faces MediaPipe recognises: people, and cartoon and creature faces close to them."
+order = 10
+command = [".venv/bin/python", "run.py"]
+
+[[inputs]]
+key = "mesh"
+from = "animate"
+output = "mesh"
+
+[[outputs]]
+key = "mesh"
+file = "faced.glb"
+description = "The model with its face shapes (glTF morph targets), and blinks and mouth movement in its clips"
+
+[[outputs]]
+key = "faces"
+file = "faces.png"
+description = "The face at rest, blinking, with the jaw open, talking, smiling and with the brows up"
+
+[[settings]]
+key = "enabled"
+type = "bool"
+default = false
+label = "Face shapes"
+help = "Needs a rigged model, so switch on the low-poly mesh and the rig as well. Uses the animated model when there is one. Skipped by itself when no face is found, as on animals, masks and helmets."
+
+[[settings]]
+key = "eyes"
+type = "string"
+default = "auto"
+choices = ["auto", "parsing", "white"]
+label = "Finding the eyes"
+help = """
+How the whole eye is found, which a blink has to cover. Painted cartoon eyes are bigger than the outline MediaPipe draws.
+auto: face parsing if you have set it up, otherwise the white of the eye.
+parsing: face parsing (SegFormer-B2). Sees the whole eye on cartoon faces, and finds the line between the lips more surely.
+white: the white of the eye around MediaPipe's outline. Needs nothing more."""
+
+[[settings]]
+key = "blink"
+type = "bool"
+default = true
+label = "Blink in the clips"
+help = "Adds a blink every 2.5 to 5 seconds to every clip. A looping clip never blinks across its seam, and one shorter than 2.5 seconds does not blink at all, as it would blink every time round."
+
+[[settings]]
+key = "idle_mouth"
+type = "bool"
+default = true
+label = "Mouth moves in the idle clip"
+help = "In a clip with idle in its name, the lips part a little and close again with the breath, and the mouth smiles slightly."
+
+[[requires]]
+model = "ict-facekit"
+
+[[requires]]
+model = "mediapipe-face"
+
+[[requires]]
+model = "face-parsing"
+when = "eyes=parsing"
+
+[[requires]]
+name = "Nothing"
+when = "eyes=white"
+files = []

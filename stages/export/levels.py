@@ -99,5 +99,7 @@ def copies(character, planned: list) -> list:
         for key in ("positions", "normals", "tangents", "uv", "weights"):
             value = getattr(character, key)
             setattr(lighter, key, value[used] if value is not None and len(value) == len(character.positions) else value)
+        lighter.morphs = {name: delta[used] for name, delta in character.morphs.items()}
+        lighter.morph_normals = {name: delta[used] for name, delta in character.morph_normals.items()}
         out.append(lighter)
     return out

@@ -2,6 +2,11 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-21: face shapes
+
+- **A new Face step** (off by default) gives a rigged character 53 face shapes under ARKit's names (blinks, jaw, smiles, brows and the rest), copied from the ICT-FaceKit template onto the face MediaPipe finds. The lips are cut apart with a mouth inside, the eyes close fully even when they are painted on, and blinks and a breathing mouth go into the clips. It takes about 10 seconds with no graphics card. Characters with no face MediaPipe recognises are passed over.
+- **The exports carry the shapes**: morph targets in GLB and blend shapes in FBX and the Godot, Unity and Unreal packages, with their curves in the clips, on the lighter copies too. Checked in three.js, Blender and Unity 6.6 on the cartoon girl; not in Unreal or Godot.
+
 ## 2026-12-20: weapons in the exports
 
 - **A held weapon checked in every export.** The swordsman's sword was exported as GLB, FBX and the Godot, Unreal and Unity packages and read back in Blender: in each it hangs on its own bone under the right hand and keeps its grip, unbent, through all four clips. Nothing had to change.

@@ -1,5 +1,5 @@
 """A finished model read from one of the pipeline's GLB files, ready to be written in another format: the mesh,
-its pictures and, when it has them, its skeleton, skin weights and animation clips."""
+its pictures and, when it has them, its skeleton, skin weights, face shapes (morph targets) and animation clips."""
 
 from __future__ import annotations
 
@@ -48,6 +48,16 @@ class Character:
         self.positions = read("POSITION")
         self.normals, self.tangents, self.uv = read("NORMAL"), read("TANGENT"), read("TEXCOORD_0")
         self.faces = accessor(doc, blob, prim["indices"]).reshape(-1, 3).astype(np.int64)
+        # Face shapes (the face stage's morph targets): how far each one moves every vertex, and turns its normal.
+        mesh = doc["meshes"][nodes[holder]["mesh"]]
+        targets = prim.get("targets", [])
+        names = mesh.get("extras", {}).get("targetNames") or [f"shape_{k}" for k in range(len(targets))]
+        self.morphs: dict[str, np.ndarray] = {}
+        self.morph_normals: dict[str, np.ndarray] = {}
+        for name, target in zip(names, targets):
+            self.morphs[name] = accessor(doc, blob, target["POSITION"]).astype(np.float64)
+            if "NORMAL" in target:
+                self.morph_normals[name] = accessor(doc, blob, target["NORMAL"]).astype(np.float64)
 
         material = doc["materials"][prim["material"]] if "material" in prim else {}
         pbr = material.get("pbrMetallicRoughness", {})
@@ -109,7 +119,17 @@ class Character:
             frames = int(round(stop * FPS)) + 1
             at = np.arange(frames) / FPS
             tracks: dict[int, dict[str, np.ndarray]] = {}
+            morphs: dict[str, np.ndarray] = {}
             for channel in animation["channels"]:
+                if channel["target"]["path"] == "weights" and channel["target"].get("node") == holder and names:
+                    sampler = animation["samplers"][channel["sampler"]]
+                    times = accessor(doc, blob, sampler["input"]).reshape(-1).astype(np.float64)
+                    values = accessor(doc, blob, sampler["output"]).astype(np.float64).reshape(len(times), -1)
+                    for k, name in enumerate(names[:values.shape[1]]):
+                        curve = np.interp(at, times, values[:, k])
+                        if np.abs(curve).max() > 1e-6:
+                            morphs[name] = curve
+                    continue
                 bone, what = column.get(channel["target"].get("node")), channel["target"]["path"]
                 if bone is None or what not in ("translation", "rotation"):
                     continue
@@ -127,7 +147,7 @@ class Character:
                     lifted = world(above[joints[bone]]) if joints[bone] in above else np.eye(4)
                     values = values @ lifted[:3, :3].T + lifted[:3, 3]
                 tracks.setdefault(bone, {})[what] = values
-            self.clips.append({"name": animation.get("name", f"clip_{len(self.clips)}"), "frames": frames, "tracks": tracks})
+            self.clips.append({"name": animation.get("name", f"clip_{len(self.clips)}"), "frames": frames, "tracks": tracks, "morphs": morphs})
 
     # -- changes an engine asks for -----------------------------------------
 
@@ -135,6 +155,7 @@ class Character:
         """Every length times ``factor``, after moving the model by ``shift``."""
         shift = np.asarray(shift, np.float64)
         self.positions = (self.positions + shift) * factor
+        self.morphs = {name: delta * factor for name, delta in self.morphs.items()}
         if self.glass:
             self.glass["positions"] = (self.glass["positions"] + shift) * factor
         if not self.bones:
@@ -239,6 +260,20 @@ def resized_glb(source: Path, target: Path, factor: float, shift: np.ndarray, bo
             doc["accessors"].append(made)
             return len(doc["accessors"]) - 1
 
+        def copied_target(index: int, keep: np.ndarray) -> int:
+            """A morph target for a lighter copy: the kept vertices' moves, stored sparse like the face stage's."""
+            values = np.ascontiguousarray(accessor(doc, original, index)[keep], np.float32)
+            moved = np.nonzero(np.abs(values).max(axis=1) > 0)[0]
+            made = {"componentType": 5126, "count": len(values), "type": "VEC3",
+                    "min": [float(x) for x in values.min(axis=0)], "max": [float(x) for x in values.max(axis=0)]}
+            if len(moved):
+                kind = 5123 if len(values) < 65536 else 5125
+                at = add.view(np.ascontiguousarray(moved, np.uint16 if kind == 5123 else np.uint32).tobytes())
+                made["sparse"] = {"count": len(moved), "indices": {"bufferView": at, "componentType": kind},
+                                  "values": {"bufferView": add.view(values[moved].tobytes())}}
+            doc["accessors"].append(made)
+            return len(doc["accessors"]) - 1
+
         def indices(faces: np.ndarray) -> int:
             values = np.ascontiguousarray(faces.reshape(-1), np.uint32)
             doc["accessors"].append({"bufferView": add.view(values.tobytes(), 34963), "componentType": 5125, "count": len(values), "type": "SCALAR"})
@@ -255,12 +290,21 @@ def resized_glb(source: Path, target: Path, factor: float, shift: np.ndarray, bo
             primitive = {key: value for key, value in first.items() if key not in ("attributes", "indices")}
             primitive["attributes"] = {key: copied(index, keep) for key, index in first["attributes"].items()}
             primitive["indices"] = indices(faces)
+            if "targets" in first:
+                primitive["targets"] = [{key: copied_target(index, keep) for key, index in target.items()} for target in first["targets"]]
             rest = doc["meshes"][nodes[holder]["mesh"]]["primitives"][1:]  # glass, shared and not made lighter
             node = {"name": f"{base}_LOD{k}", "mesh": mesh(f"{base}_LOD{k}", [primitive, *rest])}
+            whole = doc["meshes"][nodes[holder]["mesh"]]
+            for key in ("weights", "extras"):
+                if key in whole:
+                    doc["meshes"][node["mesh"]][key] = whole[key]
             if "skin" in nodes[holder]:
                 node["skin"] = nodes[holder]["skin"]
             nodes.append(node)
             lighter.append(len(nodes) - 1)
+        for animation in doc.get("animations", []):  # the face moves on every copy, from the same keys
+            for channel in [c for c in animation["channels"] if c["target"]["path"] == "weights" and c["target"].get("node") == holder]:
+                animation["channels"] += [{"sampler": channel["sampler"], "target": {"node": n, "path": "weights"}} for n in lighter]
         if lighter:
             nodes[holder].setdefault("extensions", {})["MSFT_lod"] = {"ids": lighter}
             doc.setdefault("extensionsUsed", [])
@@ -285,6 +329,22 @@ def resized_glb(source: Path, target: Path, factor: float, shift: np.ndarray, bo
         points[:] = (points.astype(np.float64) + shift) * factor
         acc = doc["accessors"][prim["attributes"]["POSITION"]]
         acc["min"], acc["max"] = [float(x) for x in points.min(axis=0)], [float(x) for x in points.max(axis=0)]
+    for prim in [prim for m in moving for prim in doc["meshes"][m]["primitives"]]:
+        for morph in prim.get("targets", []):  # face shapes: moves, so only longer or shorter
+            index = morph.get("POSITION")
+            if index is None or index in resized:
+                continue
+            resized.add(index)
+            acc = doc["accessors"][index]
+            if "bufferView" in acc:
+                moves = floats(index, 3)
+                moves *= factor
+            if "sparse" in acc:
+                view = doc["bufferViews"][acc["sparse"]["values"]["bufferView"]]
+                start = view.get("byteOffset", 0) + acc["sparse"]["values"].get("byteOffset", 0)
+                moves = np.frombuffer(blob, np.float32, acc["sparse"]["count"] * 3, start)
+                moves *= factor
+            acc["min"], acc["max"] = [float(x) * factor for x in acc["min"]], [float(x) * factor for x in acc["max"]]
 
     if "skin" in nodes[holder]:
         skin = doc["skins"][nodes[holder]["skin"]]

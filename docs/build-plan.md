@@ -1329,3 +1329,19 @@ The paper's topology-adaptive editing runs only the topology flow again on verti
 Distances barely moved, except that the repaired part-by-part mesh stood farther off the surface (low → detailed worst 1 % 0.0105 → 0.019). The model agrees with 57–72 % of the folded edges, nearly as often as with the rest (84–86 %), so it does not see them as wrong. The reason: most counted folds are real. Where the detailed surface nearby also has faces turned both ways (a thin edge, such as the shirt's hem or a lens rim), the fold belongs there: 70 of LATO.2's 103 and 63 of part by part's 79. The real faults are 27 and 13. Not built.
 
 **Fold count fixed (2026-12-20):** the stage's `folded_edges` now counts only folds that the detailed mesh does not have within 0.01 of the model's size; the others are reported as `thin_edges`. On the beaver: LATO.2 32 folds and 71 thin edges, part by part 15 and 64. Fold counts written earlier in this file count both.
+
+## LATO.2 part by part on a second character: the rat samurai (2026-12-20)
+
+Job 6b25fdd5-9282b9 ("a giant rat samurai warrior in a t-pose"; a million triangles before the bridge stage), 4,700 vertices asked, the stage run on a copy of the job. LATO.2: 118 s, 4,555 vertices. Part by part: 419 s (PartLLM 73 s), 4,602 vertices, 3 open edges.
+
+TRELLIS.2 gave this model a flat square ground plate under the feet: 63 % of the prepared surface, within 0.01 of the bottom. PartLLM made it a part ("Platform") and part by part kept it, spending 2,020 of its 9,195 triangles on it; LATO.2 mostly dropped it (397 triangles). The stage's distances are dominated by that plate, so they were measured again on the character alone (everything above 0.012 from the bottom):
+
+| Character only | LATO.2 | Part by part |
+|---|---|---|
+| Triangles on the character | 8,699 | 7,175 |
+| Detailed → low: mean, worst 1 %, max | 0.0021, 0.0086, 0.021 | 0.0019, 0.0082, 0.022 |
+| Low → detailed: mean, worst 1 %, max | 0.0038, 0.061, 0.110 | 0.0024, 0.020, 0.053 |
+| Detailed surface more than 0.01 away | 0.46 % | 0.33 % |
+| Folds (not in the detailed mesh), thin edges | 50, 147 | 32, 111 |
+
+In the pictures, part by part's hand has four separate clean fingers where LATO.2's is torn and spiky, and the helmet's horns are clean where LATO.2's have spikes; the helmet's side flaps are ragged in both, more so part by part. So the gain held on a second character, smaller than on the beaver, with a fifth fewer triangles on the character. Open: the ground plate, which part by part keeps and should not.

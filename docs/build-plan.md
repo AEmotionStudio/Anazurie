@@ -1497,3 +1497,5 @@ First step towards a face that moves (plan in `docs/model-catalogue.md`, "Face s
 PartLLM's split takes about 65 s of the part-by-part time. Rendered in Blender, flat light, from the front.
 
 **So:** LATO.2 part by part (built 2026-12-20) fixes realistic faces as well as the hands and horns seen before, on all five characters tried so far. Its cost: about two more minutes, PartLLM among the models and about 8 GB of graphics memory. With it as the default, a missing PartLLM should fall back to plain LATO.2 with a warning rather than stop.
+
+**Made the default (2026-12-21).** The retopo setting **Way of making it** is now `auto`: the server takes LATO.2 part by part when LATO.2 and PartLLM are both set up and accepted, otherwise plain LATO.2 (the order of the stage's `[[requires]]`). A job made with plain LATO.2 while PartLLM is missing gets a warning saying why its faces may come out rough. Started by hand, the stage makes the same choice itself.

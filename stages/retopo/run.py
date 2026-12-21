@@ -74,6 +74,16 @@ def check_setup(models: Path) -> None:
         raise SystemExit("retopo: not set up (missing " + ", ".join(missing) + "). Run `scripts/studio.sh models`.")
 
 
+def partllm_ready() -> bool:
+    """Whether the parts stage's PartLLM is set up, which part by part needs."""
+    parts = load_parts_stage()
+    try:
+        parts.check_setup(parts.models_dir())
+    except SystemExit:
+        return False
+    return True
+
+
 def load_mesh(path: Path) -> trimesh.Trimesh:
     loaded = trimesh.load(path, process=False)
     if isinstance(loaded, trimesh.Scene):
@@ -490,6 +500,14 @@ def main() -> None:
         stage.finish({}, {"skipped": True})
         return
 
+    warnings = []
+    if p["method"] == "auto":  # the server chooses before it starts the stage; started by hand, choose here
+        p["method"] = "lato2_parts" if partllm_ready() else "lato2"
+    if p["method"] == "lato2" and not partllm_ready():
+        warnings.append("Made with plain LATO.2, because PartLLM is not set up. LATO.2 part by part keeps faces, glasses and "
+                        "fingers much better: on realistic faces plain LATO.2 loses the eyes and nose, and their texture comes "
+                        "out broken. Set up PartLLM with `scripts/studio.sh models`.")
+        stage.log(warnings[-1])
     by_parts = p["method"] == "lato2_parts"
     lato = p["method"] == "lato2" or by_parts
     quads = p["method"] == "autoremesher"
@@ -601,6 +619,7 @@ def main() -> None:
         outputs=outputs,
         metrics={
             "method": p["method"],
+            **({"warnings": warnings} if warnings else {}),
             "faces_in": int(len(prepared.faces)),
             **counts,
             "parts_removed": parts_removed,

@@ -40,12 +40,13 @@ help = "For games and animation."
 [[settings]]
 key = "method"
 type = "string"
-default = "lato2"
-choices = ["lato2", "lato2_parts", "autoremesher", "reduce"]
+default = "auto"
+choices = ["auto", "lato2_parts", "lato2", "autoremesher", "reduce"]
 label = "Way of making it"
 help = """
-lato2: LATO.2 builds new triangles that follow the shape, more even ones. Faces, glasses and other thin parts come out rough. Needs about 8 GB of free graphics memory and takes over a minute.
-lato2_parts: LATO.2 part by part. PartLLM splits the model into parts (head, arms, glasses...), LATO.2 lays out each part on its own, enlarged to full detail, and then joins them all. On a test character the worst places came out about twice as close to the original as with lato2, with the sunglasses, ears and fingers kept, fewer folds and no holes; the front of its shirt came out more ragged, and the split can differ from run to run. Needs PartLLM as well, about 8 GB of free graphics memory, and takes about four minutes.
+auto: LATO.2 part by part when PartLLM is set up, otherwise LATO.2.
+lato2: LATO.2 builds new triangles that follow the shape, more even ones. Faces, glasses and other thin parts come out rough: on realistic faces the eyes and nose are lost, and the texture on them comes out broken. Needs about 8 GB of free graphics memory and takes over a minute.
+lato2_parts: LATO.2 part by part. PartLLM splits the model into parts (head, arms, glasses...), LATO.2 lays out each part on its own, enlarged to full detail, and then joins them all. On five test characters it came out better than lato2: realistic faces whole where lato2 lost them, sunglasses, ears and fingers kept, far fewer folds and no holes; the front of one shirt came out more ragged, and the split can differ from run to run. Needs PartLLM as well, about 8 GB of free graphics memory, and takes about four minutes.
 autoremesher: AutoRemesher lays the surface out in quads, as an artist would, with the edges following the shape; also saves the quads as an OBJ for editing by hand. Thin and open parts suffer: on a test character it lost the fingers, the edges of a shirt and the arms of sunglasses, which LATO.2 kept. Better for solid shapes than for clothes and hands. Needs no graphics card and takes seconds. The number of vertices is only roughly kept.
 reduce: takes triangles away from the detailed mesh. Keeps faces and thin parts much closer to the original. The triangles are less regular. Needs no model and no graphics card, and takes seconds."""
 
@@ -127,10 +128,7 @@ label = "Drop loose parts smaller than"
 help = "Removes loose floating bits with less than this share of all triangles: 0.001 is a tenth of a percent. 0 keeps everything."
 
 # What has to be on disk for this stage to run; the start-up screen checks it.
-[[requires]]
-model = "lato2"
-when = "method=lato2"
-
+# In this order "auto" tries them: part by part first.
 [[requires]]
 model = "lato2"
 when = "method=lato2_parts"
@@ -138,6 +136,10 @@ when = "method=lato2_parts"
 [[requires]]
 model = "partllm"
 when = "method=lato2_parts"
+
+[[requires]]
+model = "lato2"
+when = "method=lato2"
 
 [[requires]]
 model = "autoremesher"

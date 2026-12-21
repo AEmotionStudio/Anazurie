@@ -1291,3 +1291,28 @@ The last row is the one that matters: how much of the detailed model the low-pol
 
 **Not checked.** Other characters; the bend test (rig and animate on the quad mesh); UVs, texture and bake on it; the page in a browser; a machine without a display.
 
+
+## LATO.2 part by part (2026-12-20)
+
+LATO.2's paper describes part-wise generation and topology-adaptive editing; its code (ours and the latest, 19 Nov 2026) has neither. We already run its newest weights (v1.0+rl, 18 Nov 2026), and our runner rebuilds faces itself, so upstream's new hole filling does not matter here. Upstream's new image-to-mesh script starts from TRELLIS 1, so it adds nothing to TRELLIS.2.
+
+**Built:** `method = lato2_parts` in the low-poly stage (`stages/retopo/lato2_parts.py`). PartLLM splits the prepared mesh, with the parts stage's own code (about 10 parts, **Parts** setting). Parts under 0.3 % of the surface join their nearest neighbour. Each part, with 3 % of the model's size of surface around it, is placed alone by LATO.2's vertex flow, enlarged to fill its grid. Each part then keeps only the vertices on its own surface. The topology flow joins the union at once (it takes up to 10,000), conditioned on the whole model, and the runner's surface rebuild makes the faces, filling holes up to 400 edges (the cuts leave cracks a little over the runner's 200). Vertices are shared out by surface, at least 150 per part, allowing for LATO.2 placing more than asked (1.6 times on small parts, 1.08 on large). Up to 8,000 vertices.
+
+**Measured on the beaver (job 6b273046-ab9296), 4,700 asked, the stage's own measurements:**
+
+| | LATO.2 | LATO.2 part by part (2 runs) |
+|---|---|---|
+| Vertices, time | 5,150, 80 s | 4,787 and 4,572, about 4 min (PartLLM 70 s) |
+| Open edges, folds, pieces | 3, 103, 6 | 0 and 0, 87 and 79, 8 and 7 |
+| Detailed → low: mean, worst 1 %, max | 0.0016, 0.0113, 0.016 | 0.0011–0.0012, 0.0052 both, 0.022–0.034 |
+| Low → detailed: mean, worst 1 % | 0.0017, 0.0131 | 0.0012–0.0013, 0.0056–0.0105 |
+
+Before the stage's clean-up, outside it, with two seeds each: mean detailed → low 0.0021 for LATO.2 against 0.0013 part by part, worst 1 % 0.009–0.011 against 0.0044–0.0047. Less of the detailed surface was more than 0.01 away: 0.29 % against 1.5 %. In the pictures, part by part keeps the whole sunglasses frame with its arms, the ears and the teeth, which LATO.2 tears or rounds off, and follows the fingers more closely with fewer triangles. Worse: the shirt front is more ragged, and the largest gap (one patch of the shirt front) is larger.
+
+**Tried and dropped:** cutting parts larger than 20 % of the surface into pieces (k-means). The detailed surface came out closer, but faces stood off it along the new cuts (low → detailed worst 1 % 0.05). A split with the head and shirt merged into one 72 % part did as well as a split with them apart, so the gain comes from the small parts getting their own grid, not from cutting the large ones. Asking for 7,000 vertices was no closer than 4,700.
+
+**Found and fixed:** LATO.2 sometimes wraps a flat patch (the sealed underside of a foot or the tail) in a closed shell of its own, two layers lying on each other. Part by part made up to 8 of them. Closed pieces that are on average thinner than 0.0001 of the model's size are now removed for both LATO.2 methods (measured: such shells under 0.000025, sunglasses arms from 0.0004). An earlier cut-off of 0.002 would have taken sunglasses arms. Also fixed: the 5,000-vertex limit for LATO.2 had stopped being applied (since the AutoRemesher change earlier today).
+
+**Checked:** 95 stage tests (new: part budgets, joining tiny parts, flat pieces, the stage's requirements), 41 server tests; the stage run end to end three times on a copy of the job, and whole-model LATO.2 once.
+
+**Not checked:** other characters; whether the split differs from run to run in ways that matter (PartLLM gave three different splits of the beaver with the same seed, all three fine); UVs, texture, bake and the bend test on the result; the setting in the browser.

@@ -186,3 +186,60 @@ def test_autoremesher_makes_quads_of_about_the_wanted_count(stage_of, tmp_path):
     low = trimesh.load(tmp_path / "job" / result["outputs"]["mesh"], force="mesh")
     low.merge_vertices()
     assert low.is_watertight and result["metrics"]["faces_turned"] == 0
+
+
+def load_by_parts():
+    import importlib.util
+    if "lato2_parts" not in sys.modules:
+        spec = importlib.util.spec_from_file_location("lato2_parts", STAGES / "retopo" / "lato2_parts.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["lato2_parts"] = module
+        spec.loader.exec_module(module)
+    return sys.modules["lato2_parts"]
+
+
+def test_part_budgets_allow_for_lato2_placing_more_than_asked():
+    parts = load_by_parts()
+    labels = np.arange(10)
+    area = np.array([0.0255, 0.0248, 0.0056, 0.011, 0.7161, 0.1478, 0.0109, 0.0064, 0.0251, 0.0269])
+    asked = parts.budgets(labels, area, 4700)
+    # Small parts get the floor, the others share the rest by surface.
+    assert asked[0] == parts.FEWEST and asked[2] == parts.FEWEST
+    assert asked[4] > 3 * asked[5] > 3 * parts.FEWEST
+    small = [k for k, n in asked.items() if n == parts.FEWEST]
+    expected = parts.OVER_SMALL * parts.FEWEST * len(small) + parts.OVER_LARGE * sum(n for k, n in asked.items() if k not in small)
+    assert abs(expected - 4700) < 50
+    # One part never gets more than LATO.2 places in a whole model.
+    assert parts.budgets(np.array([0]), np.array([1.0]), 20000)[0] == parts.MOST_PER_PART
+
+
+def test_tiny_parts_join_their_nearest_neighbour():
+    parts = load_by_parts()
+    middle = np.array([[0.0, 0, 0], [0.1, 0, 0], [0.2, 0, 0], [5.0, 0, 0], [5.1, 0, 0], [0.21, 0, 0]])
+    area = np.array([1.0, 1.0, 1.0, 1.0, 1.0, 0.001])
+    labels = np.array([0, 0, 0, 1, 1, 2])
+    joined = parts.join_small(labels, middle, area)
+    assert joined.tolist() == [0, 0, 0, 1, 1, 0]
+
+
+def test_flat_closed_pieces_are_dropped_and_thin_ones_stay():
+    retopo = load("retopo")
+    body = trimesh.creation.box(extents=(1.0, 1.0, 1.0))
+    temple = trimesh.creation.box(extents=(0.5, 0.01, 0.01))  # a sunglasses arm: thin, but it encloses something
+    temple.apply_translation((2.0, 0, 0))
+    # Two layers of the same square, wound against each other: closed, enclosing nothing.
+    square = np.array([[0, 0, 0], [0.3, 0, 0], [0.3, 0, 0.3], [0, 0, 0.3]], dtype=float) + (0, -2.0, 0)
+    flat = trimesh.Trimesh(square, [[0, 1, 2], [0, 2, 3], [2, 1, 0], [3, 2, 0]], process=False)
+    mesh = trimesh.util.concatenate([body, temple, flat])
+    kept, dropped = retopo.drop_flat_pieces(mesh)
+    assert dropped >= 1  # trimesh may count the two layers as two pieces
+    assert len(kept.faces) == len(body.faces) + len(temple.faces)
+
+
+def test_part_by_part_asks_for_lato2_and_partllm():
+    import tomllib
+    manifest = tomllib.loads((STAGES / "retopo" / "stage.toml").read_text())
+    method = next(s for s in manifest["settings"] if s["key"] == "method")
+    assert "lato2_parts" in method["choices"]
+    needed = {r["model"] for r in manifest["requires"] if r.get("when") == "method=lato2_parts"}
+    assert needed == {"lato2", "partllm"}

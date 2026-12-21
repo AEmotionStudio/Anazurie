@@ -9,6 +9,9 @@ LATO.2 in its normalised frame, rebuilds the faces as one surface and moves the
 result back onto the input, so the low-poly mesh sits exactly where the
 prepared mesh does.
 
+LATO.2 part by part (lato2_parts.py, the paper's part-wise generation): PartLLM splits the mesh first, with the
+parts stage's code, then each part gets its vertices alone and LATO.2 joins them all at once.
+
 AutoRemesher 1.2 (MIT, vendor/autoremesher, unpacked from its AppImage) is a program with a command line: an OBJ goes
 in, quads come out. Its own window library needs a display (X or XWayland), even with no window shown.
 
@@ -36,10 +39,17 @@ from stagelib import Stage  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
 LATO_MOST = 5000  # vertices
+PARTS_MOST = 8000  # vertices, part by part: LATO.2 joins at most 10,000 and places about a tenth more than asked
 ROOT = STAGE_DIR.parent.parent
 PORT = STAGE_DIR / "vendor" / "ComfyUI-LATO2"
 LATO = STAGE_DIR / "vendor" / "LATO.2"
 RUNNER = PORT / "runners" / "lato2_runner.py"
+BY_PARTS = STAGE_DIR / "lato2_parts.py"
+PARTS_STAGE = STAGE_DIR.parent / "parts" / "run.py"
+PARTS_SMALLEST = 0.0005  # the parts stage's default: patches with less of the surface join a neighbour
+# A closed piece thinner on average than this share of the model's size encloses nothing. On the test character
+# such pieces measured under 0.000025; real thin parts, such as the arms of sunglasses, from 0.0004.
+FLAT = 0.0001
 WEIGHTS = ("vflow.pt", "vvae.pt", "offset_head.pt", "tflow.pt", "tvae.pt", "voxel_encoder.pt")
 PROGRESS_PREFIX = "[lato2 progress]"
 SAMPLES = 100_000  # surface points measured from, per mesh
@@ -80,6 +90,30 @@ def drop_small_parts(mesh: trimesh.Trimesh, min_fraction: float) -> tuple[trimes
     kept = trimesh.Trimesh(vertices=np.asarray(mesh.vertices), faces=np.asarray(mesh.faces)[keep], process=False)
     kept.remove_unreferenced_vertices()
     return kept, removed
+
+
+def drop_flat_pieces(mesh: trimesh.Trimesh) -> tuple[trimesh.Trimesh, int]:
+    """Remove closed pieces that enclose next to nothing: two layers of faces lying on each other.
+
+    LATO.2 can wrap a flat patch of the surface, such as the sealed underside of a foot, in a shell of its own as well
+    as covering it with the main mesh. Such a shell is closed, so its volume says how thick it is on average."""
+    labels = trimesh.graph.connected_component_labels(mesh.face_adjacency, node_count=len(mesh.faces))
+    size = float((mesh.bounds[1] - mesh.bounds[0]).max())
+    keep = np.ones(len(mesh.faces), dtype=bool)
+    dropped = 0
+    for k in range(int(labels.max()) + 1 if len(labels) else 0):
+        mine = np.flatnonzero(labels == k)
+        piece = mesh.submesh([mine], append=True)
+        if not piece.is_watertight or piece.area <= 0:
+            continue
+        if abs(float(piece.volume)) / float(piece.area) < FLAT * size:
+            keep[mine] = False
+            dropped += 1
+    if not dropped:
+        return mesh, 0
+    kept = trimesh.Trimesh(vertices=np.asarray(mesh.vertices), faces=np.asarray(mesh.faces)[keep], process=False)
+    kept.remove_unreferenced_vertices()
+    return kept, dropped
 
 
 def fix_winding(mesh: trimesh.Trimesh, reference: trimesh.Trimesh) -> tuple[trimesh.Trimesh, int]:
@@ -332,6 +366,64 @@ def run_lato(stage: Stage, source: Path, raw_out: Path, view_out: Path, models: 
         "--solidify" if p["remove_inner_walls"] else "--no-solidify",
         "--surface" if p["rebuild_surface"] else "--no-surface",
     ]
+    return run_runner(stage, command, raw_out, 0.0, 0.9)
+
+
+def run_lato_by_parts(stage: Stage, labels: Path, source: Path, raw_out: Path, models: Path) -> list[str]:
+    p = stage.params
+    command = [
+        str(STAGE_DIR / ".venv" / "bin" / "python"), "-u", str(BY_PARTS),
+        "--repo", str(LATO), "--ckpt", str(models), "--dino_hub_dir", str(models / "dinov2"),
+        "--input", str(source), "--labels", str(labels), "--output", str(raw_out),
+        "--vert_num", str(int(p["vertex_count"])), "--seed", str(int(p["seed"])),
+        "--vflow_steps", str(int(p["vflow_steps"])), "--tflow_steps", str(int(p["tflow_steps"])),
+        "--cfg", str(float(p["cfg"])), "--renderer", "numpy",
+    ]
+    return run_runner(stage, command, raw_out, 0.3, 0.6)
+
+
+def load_parts_stage():
+    """The parts stage's run.py as a module (both stages use the bridge environment)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("anazurie_parts_stage", PARTS_STAGE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class PartsView:
+    """What the parts stage's functions read from their stage, answered from this one."""
+
+    def __init__(self, stage: Stage) -> None:
+        self.stage, self.out_dir = stage, stage.out_dir
+        self.params = {"seed": int(stage.params["seed"]), "min_part_fraction": PARTS_SMALLEST}
+
+    def progress(self, _name: str, value: float, text: str | None = None) -> None:
+        self.stage.progress("parts", round(0.3 * float(value), 3), text)
+
+    def log(self, line: str) -> None:
+        self.stage.log(line)
+
+
+def split_into_parts(stage: Stage, source: Path, target: Path) -> dict:
+    """PartLLM's split of the prepared mesh, one part number per face, saved with the mesh it belongs to."""
+    parts = load_parts_stage()
+    models = parts.models_dir()
+    parts.check_setup(models)
+    view = PartsView(stage)
+    wanted = int(stage.params["part_count"])
+    stage.progress("parts", 0.0, f"Finding about {wanted} parts")
+    model = parts.Model(source)
+    points, scores, names = parts.ask_partllm(view, model, models, max(wanted, parts.FEWEST_ASKED))
+    labels, info = parts.detailed_labels(view, model, points, scores, wanted)
+    np.savez(target, labels=labels, positions=model.positions, faces=model.faces)
+    share = np.bincount(labels, weights=model.area) / model.area.sum()
+    stage.log(f"split into {len(np.unique(labels))} parts; PartLLM's names for them: {', '.join(names)}")
+    return {"parts": int(len(np.unique(labels))), "names": names,
+            "shares": [round(float(x), 4) for x in share if x > 0], **info}
+
+
+def run_runner(stage: Stage, command: list[str], raw_out: Path, start: float, span: float) -> list[str]:
     env = os.environ.copy()
     env.setdefault("PYTHONUNBUFFERED", "1")
     env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
@@ -348,7 +440,7 @@ def run_lato(stage: Stage, source: Path, raw_out: Path, view_out: Path, models: 
                 number, _, text = line[len(PROGRESS_PREFIX):].strip().partition(" ")
                 try:
                     # The runner counts 0-100; this stage keeps the last tenth for its own checks.
-                    stage.progress("lato2", round(float(number) / 100.0 * 0.9, 3), text or None)
+                    stage.progress("lato2", round(start + float(number) / 100.0 * span, 3), text or None)
                 except ValueError:
                     pass
             else:
@@ -371,14 +463,20 @@ def main() -> None:
         stage.finish({}, {"skipped": True})
         return
 
-    lato = p["method"] == "lato2"
+    by_parts = p["method"] == "lato2_parts"
+    lato = p["method"] == "lato2" or by_parts
     quads = p["method"] == "autoremesher"
     models = models_dir()
     if lato:
         check_setup(models)
+        if not BY_PARTS.is_file() and by_parts:
+            raise SystemExit(f"retopo: missing {BY_PARTS}")
+        most = PARTS_MOST if by_parts else LATO_MOST
+        if int(p["vertex_count"]) > most:
+            stage.log(f"{int(p['vertex_count']):,} vertices asked; {p['method']} makes {most:,} at most")
+            p["vertex_count"] = most
     if quads and not AUTOREMESHER.is_file():
         raise SystemExit(f"retopo: AutoRemesher is not set up (missing {AUTOREMESHER}). Run `scripts/studio.sh models`.")
-        p["vertex_count"] = min(int(p["vertex_count"]), LATO_MOST)
     source = stage.job_path(stage.previous_result("bridge")["outputs"]["mesh"])
     if not source.is_file():
         raise SystemExit(f"retopo: prepared mesh not found: {source}")
@@ -390,13 +488,25 @@ def main() -> None:
     view_out = stage.out_dir / "conditioning.png"
     out_path = stage.out_dir / "lowpoly.glb"
     quads_out = stage.out_dir / "lowpoly_quads.obj"
-    for stale in (raw_out, view_out, out_path, quads_out):
+    labels_out = stage.out_dir / "part_labels.npz"
+    for stale in (raw_out, view_out, out_path, quads_out, labels_out):
         stale.unlink(missing_ok=True)
 
     prepared = load_mesh(source)
     t = time.monotonic()
     quad_counts: dict = {}
-    if lato:
+    split: dict = {}
+    if by_parts:
+        split = split_into_parts(stage, source, labels_out)
+        timings["parts"] = time.monotonic() - t
+        if not (p["remove_inner_walls"] and p["rebuild_surface"]):
+            stage.log("part by part always removes inner walls and rebuilds the surface")
+        stage.progress("lato2", 0.3, f"Rebuilding {split['parts']} parts with about {int(p['vertex_count']):,} vertices")
+        t = time.monotonic()
+        run_lato_by_parts(stage, labels_out, source, raw_out, models)
+        raw = load_mesh(raw_out)
+        labels_out.unlink(missing_ok=True)
+    elif lato:
         stage.progress("lato2", 0.0, f"Rebuilding {source.name} with about {int(p['vertex_count']):,} vertices")
         run_lato(stage, source, raw_out, view_out, models)
         raw = load_mesh(raw_out)
@@ -418,6 +528,9 @@ def main() -> None:
     mesh.update_faces(mesh.nondegenerate_faces())
     mesh.update_faces(mesh.unique_faces())
     mesh, parts_removed = drop_small_parts(mesh, float(p["min_part_fraction"]))
+    flat_removed = 0
+    if lato:
+        mesh, flat_removed = drop_flat_pieces(mesh)
     mesh.remove_unreferenced_vertices()
     if len(mesh.faces) == 0:
         raise SystemExit("retopo: nothing was left of the mesh after cleaning")
@@ -464,6 +577,8 @@ def main() -> None:
             "faces_in": int(len(prepared.faces)),
             **counts,
             "parts_removed": parts_removed,
+            "flat_pieces_removed": flat_removed,
+            **({"split": split} if split else {}),
             "faces_turned": faces_turned,
             "vertices_moved_onto_surface": moved,
             "as_returned": raw_counts,

@@ -1316,3 +1316,14 @@ Before the stage's clean-up, outside it, with two seeds each: mean detailed → 
 **Checked:** 95 stage tests (new: part budgets, joining tiny parts, flat pieces, the stage's requirements), 41 server tests; the stage run end to end three times on a copy of the job, and whole-model LATO.2 once.
 
 **Not checked:** other characters; whether the split differs from run to run in ways that matter (PartLLM gave three different splits of the beaver with the same seed, all three fine); UVs, texture, bake and the bend test on the result; the setting in the browser.
+
+## LATO.2's editing as a repair: tried, not built (2026-12-20)
+
+The paper's topology-adaptive editing runs only the topology flow again on vertices that are already placed. Tried as a repair of the beaver's two low-poly meshes from the section above (the stage's output, LATO.2 and part by part): the topology flow scored every vertex pair of the finished mesh; faces on folded edges or more than 0.006 from the detailed surface, grown by one ring of neighbours, were removed and refilled from those scores by the runner's surface rebuild, with every other face kept. Also tried: rebuilding the whole mesh from the scores. Scripts: `tools/tflow_logits.py` and `tools/repair.py` in the session's scratch folder, not kept.
+
+| | Folds before | Repaired | Whole mesh rebuilt |
+|---|---|---|---|
+| LATO.2 | 103 | 114 | 124 |
+| Part by part | 79 | 74 | 100 |
+
+Distances barely moved, except that the repaired part-by-part mesh stood farther off the surface (low → detailed worst 1 % 0.0105 → 0.019). The model agrees with 57–72 % of the folded edges, nearly as often as with the rest (84–86 %), so it does not see them as wrong. The reason: most counted folds are real. Where the detailed surface nearby also has faces turned both ways (a thin edge, such as the shirt's hem or a lens rim), the fold belongs there: 70 of LATO.2's 103 and 63 of part by part's 79. The real faults are 27 and 13. Not built. The stage's fold count therefore overstates the faults on clothes and glasses; it could count only folds that the detailed surface does not have.

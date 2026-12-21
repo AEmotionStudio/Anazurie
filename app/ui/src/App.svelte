@@ -82,6 +82,7 @@
   const choices = [
     { key: "face.mesh", label: "With face" },
     { key: "animate.mesh", label: "Animated" },
+    { key: "hair.mesh", label: "With hair" },
     { key: "rig.mesh", label: "Rigged model" },
     { key: "lowbake.mesh", label: "Game model" },
     { key: "rig.draft", label: "Skeleton to correct" },
@@ -99,6 +100,7 @@
     { key: "geometry.coarse_mesh_4", label: "Rough 4" },
     { key: "animate.clips", label: "Clips" },
     { key: "face.faces", label: "Face shapes" },
+    { key: "hair.sheet", label: "Hair cards" },
     { key: "rig.skeleton", label: "Skeleton" },
     { key: "rig.pose_test", label: "Pose test" },
     { key: "rig.tries", label: "All tries" },
@@ -639,6 +641,12 @@
     {/if}
     {#if shown?.key === "animate.clips"}
       <p class="tip">Six moments of every clip, one clip to a row. The motion is written for a person and fitted to this model, so look for feet through the floor, arms through the body and a cloak or weapon bending where it should not.</p>
+    {/if}
+    {#if shown?.key === "hair.mesh"}
+      <p class="tip">The rigged model with hair cards on chains of bones under the head; the model's own hair is drawn in a little under the cards and moves with them. The Animate step swings these bones after the body. Bones shows the chains.</p>
+    {/if}
+    {#if shown?.key === "hair.sheet"}
+      <p class="tip">Top: the head with its cards from the front, the side, the back and three quarters, each chain of bones drawn in orange. Bottom: the hair found on the model, marked. Cards in the wrong place? Run Hair again with another seed, or more takes to choose from.</p>
     {/if}
     {#if shown?.key === "rig.mesh"}
       <p class="tip">The game model with its skeleton and skin weights inside the file. Bones draws the skeleton over it; the Skeleton and Pose test pictures show how the rig holds up. A joint in the wrong place? Place bones lets you drag it.</p>

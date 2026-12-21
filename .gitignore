@@ -20,6 +20,7 @@ dist/
 /stages/parts/vendor/
 /stages/export/vendor/
 /stages/face/vendor/
+/stages/hair/vendor/
 /stages/texture/ComfyUI/
 
 # Local secrets and editor files

@@ -1,4 +1,4 @@
-"""Mesh work that more than one stage does: fewer triangles, and no loose crumbs."""
+"""Mesh work that more than one stage does: fewer triangles, no loose crumbs, and a free square in the colour picture."""
 
 from __future__ import annotations
 
@@ -41,3 +41,25 @@ def keep_large_parts(faces: np.ndarray, vertex_count: int, min_fraction: float) 
     large = counts >= max(1, int(np.ceil(min_fraction * len(faces))))
     large[np.argmax(counts)] = True
     return large[part], int(((counts > 0) & ~large).sum())
+
+
+def free_patch(uv: np.ndarray, faces: np.ndarray, size: tuple[int, int], want: int = 16) -> tuple[int, int, int] | None:
+    """A free square of the colour picture that no triangle uses (with a margin): x, y and side in pixels."""
+    from PIL import Image, ImageDraw
+    from scipy import ndimage
+
+    w, h = size
+    used = Image.new("L", (w, h))
+    draw = ImageDraw.Draw(used)
+    for tri in uv[faces]:
+        draw.polygon([(float(u) * w, float(v) * h) for u, v in tri], fill=255, outline=255)
+    busy = ndimage.binary_dilation(np.asarray(used) > 0, iterations=4)
+    total = np.pad(busy.cumsum(axis=0).cumsum(axis=1), ((1, 0), (1, 0)))
+    for side in (want, want // 2):
+        block = total[side:, side:] - total[:-side, side:] - total[side:, :-side] + total[:-side, :-side]
+        ys, xs = np.nonzero(block == 0)
+        if len(xs):
+            # the free square nearest a corner, so as not to sit in a gap between islands
+            k = int(np.argmin(np.minimum(xs, w - side - xs) + np.minimum(ys, h - side - ys)))
+            return int(xs[k]), int(ys[k]), side
+    return None

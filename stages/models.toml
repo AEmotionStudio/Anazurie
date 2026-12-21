@@ -458,3 +458,25 @@ note = "The model is MIT, but it was trained on CelebAMask-HQ, whose terms allow
 sets = ["best"]
 files = ["stages/face/vendor/face-parsing/segformer_b2.onnx", "stages/face/.venv/bin/python"]
 run = ["scripts/setup-face.sh parsing"]
+
+[[model]]
+id = "hairdeck"
+title = "HairDeck, point-cloud route, with Dora-VAE 1.1"
+use = "Draws hair cards for the hair found on a rigged model, and chains of spring bones to swing them. About 1.2 GB of graphics memory"
+size_gb = 1.7
+licence = "Apache-2.0 (code and weights); Dora-VAE 1.1 Apache-2.0"
+url = "https://github.com/hyz317/HairDeck"
+terms = "open"
+note = "The hair stage also finds the hair with face parsing, whose training pictures carry non-commercial terms."
+needs = ["mediapipe-face", "face-parsing"]
+sets = ["best"]
+files = [
+  "stages/hair/vendor/HairDeck/hairdeck/encoders/dora.py",
+  "stages/hair/vendor/root/ckpt/pointcloud_model/model.safetensors",
+  "stages/hair/vendor/root/ckpt/chain_model/model.safetensors",
+  "stages/hair/vendor/root/ckpt/card_vae/model.safetensors",
+  "stages/hair/vendor/root/data/spring/chain_stats_head.json",
+  "stages/hair/vendor/root/third_party/weights/dora_vae_1_1/dora_vae_1_1_shape_model.safetensors",
+  "stages/hair/.venv/bin/python",
+]
+run = ["scripts/setup-hair.sh"]

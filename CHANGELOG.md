@@ -2,6 +2,11 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-21: hair cards on spring bones
+
+- **A new Hair step** (off by default) gives a rigged character hair cards on bones that swing when it moves. It finds the hair on the model by face parsing of pictures from all round the head, and HairDeck draws cards and chains of bones for that hair. The model's own hair is drawn in a little under the cards and bound to the same bones. Animate swings the new bones after the body; the face step and every export carry them. About 35 seconds and 1.2 GB of graphics memory; characters with no face MediaPipe recognises are passed over. Tried on four characters (girl with pigtails, dancer, wizard, man in a suit); checked in Blender as GLB and FBX.
+- **Loose bones swing with ready-made clips too.** A bone the clip does not drive (hair, an ear) that only followed the bone above it got a track of its own from rounding in the clip's blended turns, and a bone with a track is never swung: on the girl with two library clips, nothing swung.
+
 ## 2026-12-21: face shapes
 
 - **A new Face step** (off by default) gives a rigged character 53 face shapes under ARKit's names (blinks, jaw, smiles, brows and the rest), copied from the ICT-FaceKit template onto the face MediaPipe finds. The lips are cut apart with a mouth inside, the eyes close fully even when they are painted on, and blinks and a breathing mouth go into the clips. It takes about 10 seconds with no graphics card. Characters with no face MediaPipe recognises are passed over.

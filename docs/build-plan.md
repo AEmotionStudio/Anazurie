@@ -1601,7 +1601,7 @@ The test set was 15 front renders from the benchmark: 7 people, 4 with no face t
 
 ## The face stage (2026-12-21)
 
-`stages/face`, order 10: after Animate, before Parts and Export. It is off by default (**Face shapes**). It takes the animated model, or the rigged one when there is no animation. It follows the prototype above, with the finders measured above. Set up with `scripts/setup-face.sh` (and `parsing` for face parsing); everything is kept in `stages/face/vendor`:
+`stages/face`, order 10 (11 since the hair stage came in before Animate): after Animate, before Parts and Export. It is off by default (**Face shapes**). It takes the animated model, or the rigged one when there is no animation. It follows the prototype above, with the finders measured above. Set up with `scripts/setup-face.sh` (and `parsing` for face parsing); everything is kept in `stages/face/vendor`:
 
 - **The template** is the ICT-FaceKit Light model's face area: 7,813 vertices, 15,166 triangles and 53 expressions, packed by `pack_ict.py` into a 2 MB file. The 143 MB of OBJ files it is packed from are fetched at a pinned commit and deleted afterwards.
 - **MediaPipe**, from yakhyo's ONNX files (5 MB, checksums pinned), needs onnxruntime only. A presence score under 0.5 skips the step, with the reason in the metrics.
@@ -1665,3 +1665,65 @@ Checked on the girl (FBX, GLB, the three packages, two lighter copies at 1.7 m):
 - Animals and creature faces MediaPipe does not see. Face parsing finds some animal eyes and mouths, so the blink could be built without the template.
 - Teeth and a tongue.
 - Lip sync from speech: the shapes are ready for it.
+
+## Hair cards on spring bones (2026-12-21)
+
+Hair is fused into the body and moves only with the head. [HairDeck](https://github.com/hyz317/HairDeck) (Apache-2.0, released 2026-10-30) draws stylised hair cards and chains of spring bones for them. It has two ways in: a picture of the person, or points on a hair surface.
+
+**The trial: picture or model.** On four characters (the girl with pigtails, the dancer, the wizard, the man in a suit):
+
+- **From the picture** the style came out wrong: the girl lost her pigtails, and the cards sat off the head, placed by HairDeck's own guess of it.
+- **From the model's own hair** each style was matched: the pigtails and short bangs, the dancer's long straight hair, the wizard's white hair under his hat brim, the man's short hair. The cards land in place, because they come back through the same change of frame the points went in by.
+
+So the stage takes the point-cloud route. It also leaves out SAM 3 and DINOv3, which the picture route needs.
+
+**Finding the hair on the model** (`stages/hair/hairfind.py`):
+
+- MediaPipe (from the face stage) finds the face on a front picture. The chin, the top of the head above it and the tip of the nose give the head's size and its place in HairDeck's frame; the face width is (top − chin)/1.254 in HairDeck's units.
+- Face parsing (SegFormer-B2, from the face stage) labels 8 close pictures round the head and 4 long ones for hair that hangs below the chin. Each triangle takes a vote weighted by how squarely it faces the camera.
+- The rules that took the work:
+  - The parser calls slicked hair a hat. A hat vote counts as hair only in the hair's own colour, which keeps the wizard's hat out.
+  - The hair's colour is taken only where the vote is strong (70 %) and above the chin, which keeps the wizard's robe out.
+  - Growing the hair by its colour stops where other parts got 30 % of the votes, which keeps the man's face out.
+  - Skin-coloured hair is dropped, and hair must connect to the head (the dancer's dress).
+  - Two rounds of neighbours' majority fill gaps such as the back of the girl's head, where the parser, seeing no face, sees no hair.
+
+**Cards and chains** (`stages/hair/cards.py`):
+
+- 10,000 points with normals on the hair, encoded by Dora-VAE 1.1 (fp32, kept in half), condition HairDeck's point-cloud model: 8 takes in about 2 s, 1.2 GB of graphics memory.
+- Each card is cut where it leaves the hair: two rows in a row whose nearest surface is not hair end it, and so does a row with any corner of its mesh in front of the face below the eyes. Testing only the middle line let the dancer keep a lock over one eye; the corners fixed it.
+- The take closest to the hair both ways is kept, its longest-and-widest cards first, at most 80 and 10 rows each.
+- HairDeck's chain model draws chains for those cards: 2 to 8 joints each.
+
+**Bones and binding** (`stages/hair/run.py`):
+
+- Each chain becomes a line of bones under the head bone, named `hair_CC_JJ`, keeping the head's turn. The last at the tip holds no skin. Each chain's stiffness is kept in its first bone's extras (`spring_stiffness`).
+- A card follows the chain nearest its lower part (within 0.4 face widths), else the head. As HairDeck binds them, a point on a segment follows that bone, blended across joints, and the binding grows from nothing at the root over 0.05 face widths.
+- The model's own hair is drawn in by 0.03 face widths along its normals, so the cards lie over it without the two showing through each other, and bound to the nearest chain within 1.5 face widths. Both grow over three rings of vertices in from where the hair ends, so the scalp's edge does not tear. At 0.4 face widths, as for the cards, only 273 of the dancer's hair vertices followed and the rest stayed behind when the bones turned; at 1.5, 949.
+- The cards are part of the one mesh, as the rig requires. Their colours, sampled from the hair under them, are painted into a free square of the colour picture (`meshlib.free_patch`, moved there from the face stage). Their normals point 70 % away from the middle of the skull, so they shade as one mass; their own normals made them dark and faceted.
+- Animate takes the hair stage's model when there is one, and the face and export stages take Animate's. Nothing in springs.py had to change.
+
+| | Girl | Dancer | Wizard | Man in a suit |
+|---|---|---|---|---|
+| Hair triangles found | 2,074 | 1,564 | 487 | 473 |
+| Cards (cut / dropped) | 26 (10 / 0) | 27 (22 / 0) | 46 (27 / 15) | 34 (27 / 3) |
+| Card vertices / triangles | 1,036 / 2,382 | 1,080 / 2,484 | 1,696 / 3,872 | 1,296 / 2,968 |
+| Chains × joints | 8 × 2 | 3 × 5 | 4 × 2 | 2 × 3 |
+| Own-hair vertices bound | 1,400 | 949 | 480 | 396 |
+| Time: finding / drawing / binding | 18.5 / 7.9 / 6.3 s | 16.2 / 7.9 / 5.8 s | 16.3 / 8.7 / 6.2 s | 15.9 / 8.4 / 5.2 s |
+
+**Checked:**
+
+- In Blender at rest and with the hair bones turned: no patches where the cards and the own hair show through each other, and both follow the bones.
+- **A bug in Animate on the way.** With the girl's two library clips (Walk_Relaxed and Jog) nothing swung: every bone had a track, the ends of the skeleton too. A bone whose turn is exactly its parent's still came out 1.75e-5 off its rest inside it, because a blended turn is not quite a rotation, and a bone with a track is never swung. A bone whose turn equals its parent's now gets no track. After that, the 8 hair bones swung: 0.2 % of the model's size walking, 3.8 % jogging, no jump at the loop's seam.
+- The face stage on the animated, haired girl: 53 shapes, as before.
+- Export of the same girl to GLB, FBX and the Unity package, read back in Blender 5.3: 16 hair bones, 8 swinging tracks in each clip, 1,158 vertices on hair bones and the 54 shape keys (53 and the base). Not opened in Unity, Godot or Unreal.
+
+**Left:**
+
+- The girl's pigtail cards come out darker than her hair from the front.
+- The wizard's chains are short ones by his moustache, so his hair hardly swings.
+- Each chain's stiffness could go out as VRM spring bones.
+- Loose clothes (the dancer's dress, the wizard's robe) still have no bones of their own.
+- HairDeck's files are not in our model mirror yet; setup fetches them from their own pages at fixed versions, with checksums.
+

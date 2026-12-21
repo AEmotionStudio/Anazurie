@@ -1,0 +1,72 @@
+name = "hair"
+title = "Hair"
+description = "Optional. Gives a rigged character hair cards on spring bones that swing when it moves. HairDeck draws the cards from the hair it finds on the model, and chains of bones to swing them; the model's own hair is drawn in under the cards and moves with them. For heads with a face MediaPipe recognises."
+order = 9
+command = [".venv/bin/python", "run.py"]
+
+[[inputs]]
+key = "mesh"
+from = "rig"
+output = "mesh"
+
+[[outputs]]
+key = "mesh"
+file = "haired.glb"
+description = "The rigged model with hair cards and their bones; the animate stage swings them"
+
+[[outputs]]
+key = "sheet"
+file = "hair.png"
+description = "The head with its cards and chains from four sides, and the hair found on the model"
+
+[[settings]]
+key = "enabled"
+type = "bool"
+default = false
+label = "Hair cards"
+help = "Needs a rigged model, so switch on the low-poly mesh and the rig as well. Skipped by itself when no face or no hair is found."
+
+[[settings]]
+key = "samples"
+type = "int"
+default = 8
+min = 1
+max = 16
+label = "Takes to choose from"
+help = "HairDeck draws this many sets of cards and the one closest to the model's hair is kept. Each take adds a fraction of a second."
+
+[[settings]]
+key = "most_cards"
+type = "int"
+default = 80
+min = 10
+max = 192
+label = "Most cards"
+help = "When HairDeck draws more, the shortest and narrowest are left out."
+
+[[settings]]
+key = "rows"
+type = "int"
+default = 10
+min = 4
+max = 40
+label = "Rows per card"
+help = "Each row is four vertices. Fewer rows make lighter, stiffer-looking cards; 10 cards of 10 rows add 400 vertices."
+
+[[settings]]
+key = "seed"
+type = "int"
+default = 0
+min = 0
+max = 2147483647
+label = "Seed"
+help = "The starting number for the randomness. Another number gives other takes."
+
+[[requires]]
+model = "hairdeck"
+
+[[requires]]
+model = "mediapipe-face"
+
+[[requires]]
+model = "face-parsing"

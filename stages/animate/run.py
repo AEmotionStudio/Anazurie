@@ -700,7 +700,14 @@ def tracks(fit: Fit, turn: np.ndarray, at: np.ndarray) -> tuple[dict[int, np.nda
     rest = rig.rest_world[:, :3, :3]
     world = turn @ rest
     out: dict[int, np.ndarray] = {}
+    driven = set(getattr(fit, "joint_of", ()))
     for k, p in enumerate(rig.parents):
+        # A bone the motion does not drive that only follows its parent has no track. Tested on the turns themselves: a
+        # blended turn is not quite a rotation, which leaves such a bone a little off its rest, enough for a track of its
+        # own, and a bone with a track is never left to swing (springs.py). A driven bone, such as a head held in line
+        # with the neck, keeps its track, so that it is not swung.
+        if p >= 0 and k not in driven and np.array_equal(turn[:, k], turn[:, p]):
+            continue
         above = world[:, p] if p >= 0 else np.broadcast_to(rig.above_world[k][:3, :3], world[:, k].shape)
         local = np.swapaxes(above, -1, -2) @ world[:, k]
         at_rest = (rest[p] if p >= 0 else rig.above_world[k][:3, :3]).T @ rest[k]
@@ -886,6 +893,10 @@ def main() -> None:
         return
     rig_out, rig_metrics = outputs_of(stage, "rig"), metrics_of(stage, "rig")
     source = stage.job_path(rig_out["mesh"]) if rig_out.get("mesh") else None
+    # the hair stage's model, when it gave the rigged one hair cards and their bones
+    hair_out = outputs_of(stage, "hair")
+    if hair_out.get("mesh") and stage.job_path(hair_out["mesh"]).is_file():
+        source = stage.job_path(hair_out["mesh"])
     if not source or not source.is_file():
         stage.finish({}, {"skipped": True, "reason": "no rigged model to animate"})
         return

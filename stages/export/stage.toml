@@ -1,7 +1,7 @@
 name = "export"
 title = "Export"
 description = "Writes the finished model in other formats: OBJ, FBX and GLB, ready-made packages for Godot, Unity and Unreal, or STL and 3MF for 3D printing. A rigged or animated model keeps its skeleton and clips in FBX, GLB and the engine packages."
-order = 11
+order = 12
 command = [".venv/bin/python", "run.py"]
 
 [[inputs]]

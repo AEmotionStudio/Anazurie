@@ -2,7 +2,7 @@
 
 import numpy as np
 import pytest
-from conftest import load, write_figure
+from conftest import FIGURE, load, write_figure
 from riglib import Rig
 from scipy.spatial.transform import Rotation
 
@@ -83,6 +83,18 @@ def test_rotations_stay_rotations(figure):
     rotations, place = run.tracks(fit, turn, at)
     assert all(np.allclose(np.linalg.norm(q, axis=1), 1.0) and ((q[1:] * q[:-1]).sum(axis=1) >= 0).all() for q in rotations.values())
     assert len(place) == 1
+
+
+def test_a_bone_the_motion_does_not_drive_gets_no_track_when_it_only_follows(tmp_path):
+    tail = [("Ponytail", "Head", (0, .95, -.05), (0, .80, -.10))]
+    fit, turns, root = fitted(write_figure(tmp_path / "ponytail.glb", FIGURE + tail))
+    result, _ = run.with_room(fit, turns, root, False, True)
+    turn, at = result["fixed"]
+    turn = turn * 1.0001  # blended turns are not quite rotations
+    rotations, _ = run.tracks(fit, turn, at)
+    ponytail, head = fit.rig.names.index("Ponytail"), fit.rig.names.index("Head")
+    assert ponytail not in fit.joint_of and np.array_equal(turn[:, ponytail], turn[:, head])
+    assert ponytail not in rotations  # so the springs swing it
 
 
 def test_inside_a_box_even_with_a_side_missing():

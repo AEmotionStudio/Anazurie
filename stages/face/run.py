@@ -25,6 +25,7 @@ sys.path.insert(0, str(STAGE_DIR))
 
 from bakelib import write_glb  # noqa: E402
 from glblib import COMPONENTS, DTYPES, accessor, image_bytes, read_glb  # noqa: E402
+from meshlib import free_patch  # noqa: E402
 from riglib import Rig  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
@@ -49,8 +50,8 @@ def result_of(stage: Stage, name: str) -> dict:
 
 
 def source_model(stage: Stage) -> tuple[Path | None, str]:
-    """The animated model if there is one, else the rigged one."""
-    for name, kind in (("animate", "animated"), ("rig", "rigged")):
+    """The animated model if there is one, else the rigged one (with hair cards when the hair stage made them)."""
+    for name, kind in (("animate", "animated"), ("hair", "rigged"), ("rig", "rigged")):
         found = result_of(stage, name).get("outputs", {}).get("mesh")
         if found and stage.job_path(found).is_file():
             return stage.job_path(found), kind
@@ -101,27 +102,6 @@ class Model:
 
 
 # -- the pocket's dark patch in the picture -------------------------------------------------
-
-
-def free_patch(uv: np.ndarray, faces: np.ndarray, size: tuple[int, int], want: int = 16) -> tuple[int, int, int] | None:
-    """A free square of the colour picture that no triangle uses (with a margin): x, y and side in pixels."""
-    w, h = size
-    used = Image.new("L", (w, h))
-    draw = ImageDraw.Draw(used)
-    for tri in uv[faces]:
-        draw.polygon([(float(u) * w, float(v) * h) for u, v in tri], fill=255, outline=255)
-    from scipy import ndimage
-
-    busy = ndimage.binary_dilation(np.asarray(used) > 0, iterations=4)
-    total = np.pad(busy.cumsum(axis=0).cumsum(axis=1), ((1, 0), (1, 0)))
-    for side in (want, want // 2):
-        block = total[side:, side:] - total[:-side, side:] - total[side:, :-side] + total[:-side, :-side]
-        ys, xs = np.nonzero(block == 0)
-        if len(xs):
-            # the free square nearest a corner, so as not to sit in a gap between islands
-            k = int(np.argmin(np.minimum(xs, w - side - xs) + np.minimum(ys, h - side - ys)))
-            return int(xs[k]), int(ys[k]), side
-    return None
 
 
 def paint_patch(model: Model, patch: tuple[int, int, int]) -> None:

@@ -174,6 +174,7 @@ Not checked: NaTex (release unconfirmed), Material Anything, TEXGen, UniTEX, Rom
 | [LODTailor Mesh Trimmer](https://github.com/Mstafa-awad/LODTailor-The-Mesh-Trimmer-ComfyuiNode) | Reduction to a target count | GPL-3.0+ | Open (S) |
 | fTetWild | Robust tetrahedral cleanup | MPL-2.0 | Open (S) |
 | PyMeshFix | Hole and self-intersection repair | GPL-3.0 | Open (S) |
+| [CelloCut](https://github.com/rangeryx-66/CelloCut) ([paper](https://arxiv.org/abs/2605.17853)) | Rebuilds a broken mesh (holes, self-intersections, single-layer sheets) as a strictly watertight solid, by labelling tetrahedral cells inside or outside with a graph cut; 512³ distance grid, thin parts thickened by about 1/512 of the size, result reduced. May 2026; needs CUDA and CGAL built. Not tested. Strongest of the watertight repairs here by its own benchmark. Not needed for our generated characters (the prepared beaver had 0 holes and 7 non-manifold edges in 300k triangles; LATO.2's runner already removes the inner wall). **To try** for printing the parts stage's pieces, and for imported meshes with real defects | Apache-2.0; Eigen and libigl inside | Open (V) |
 | trimesh, Open3D, pyfqmr, fast-simplification, meshoptimizer | Utilities and decimators | MIT | Open |
 | PyMeshLab | MeshLab filters | GPL-3.0 | Open (V) |
 
@@ -523,6 +524,8 @@ No controlled quality-loss measurements were found for any of these.
 - https://github.com/hyz317/StdGEN
 - https://github.com/Tencent-Hunyuan/Hunyuan3D-Part
 - https://github.com/nv-tlabs/PartField/blob/main/LICENSE
+- https://github.com/rangeryx-66/CelloCut
+- https://arxiv.org/abs/2605.17853
 - https://github.com/wgsxm/PartCrafter
 - https://github.com/VAST-AI-Research/HoloPart
 - https://github.com/HKU-MMLab/OmniPart

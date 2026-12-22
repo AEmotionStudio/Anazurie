@@ -1971,3 +1971,33 @@ The pass takes 0.4 to 12 seconds a clip where the arms reach the cloth: the most
 - a vertex that counts more is fitted closer;
 - on the block figure, leaning with its arm lowered into its skirt, the cloth is out of the arm afterwards, still while the arm is held, and the skirt's far side stays where it hung;
 - with no arm capsules, nothing changes.
+
+### The wizard's wide sleeves, in NeDO (2026-12-21)
+
+In NeDO's own cloth the wizard's robe went through his forearm's tube in Pick Up, and the earlier guess was that, squatting, the forearm pressed on his knee. It does not: where the robe goes in, the forearm is 7 to 11 cm from the legs' tubes. The tube is the trouble. An arm's capsule is as wide as the median distance of its own skin from the bone, and the wizard's bell sleeves hang 10 cm below his forearms, so his forearms were 68 and 75 mm thick, against 37 for an ordinary forearm at 1.7 m. The skin's distance from the bone, median by side (mm at 1.7 m):
+
+| | above | below | to the sides |
+|---|---|---|---|
+| wizard, forearms | 59 / 65 | 106 / 103 | 39 to 69 |
+| dancer, forearms | 47 / 48 | 75 / 73 | 45 to 53 |
+| pirate, forearms | 55 / 59 | 60 / 57 | 57 to 65 |
+
+Reaching down, he swings that 75 mm tube through the robe at 5 to 6 cm a frame. The cloth comes in over two frames as the tube arrives (20, then 31 mm, at the wrist end) and is out again three frames later.
+
+**What was built.** NeDO's arm tubes are no wider than an arm, as a share of the model's height: upper arm 0.03, forearm 0.022, hand 0.02 (51, 37 and 34 mm at 1.7 m; `ARM_WIDEST` in `drape.py`). The capsules themselves stay as wide as the skin, sleeve and all. So after NeDO, the pass that keeps the cloth off the arms still pushes the robe outside the sleeve in the export.
+
+**Measured** on the wizard's Pick Up alone, NeDO run three times for each setting with the arms kept even when torn, as NeDO does not give the same result twice. The table gives the deepest the cloth goes into an arm's tube, in NeDO's own cloth.
+
+| | Stretch | Fit (mm) | Right forearm (mm) |
+|---|---|---|---|
+| as wide as the skin (five runs) | 1.86, 1.94, 2.31, 3.78, 8.32 | 25 to 42 | 24 to 42 |
+| forearm 0.026 of the height | 1.92, 1.92, 1.95 | 24 to 25 | 14, 14, 15 |
+| forearm 0.022 (used) | 1.91, 1.95, 1.95 | 24 to 25 | 8, 9, 9, at the wrist |
+
+In the stage, all six clips: the wizard's Pick Up kept its arms (stretch 1.91, fit 25.1 mm), and in his Kneel and Dance Reach Hip no cloth went into an arm tube. The dancer's fits are within 0.6 mm of before (17 to 20 mm), with 7 mm at a fingertip as before. Two clips went back to the springs in this run, neither because of this change:
+- *The wizard's jog* tore on the run without arms (5.3). Rerun three times with the arms: 2.28, 2.44 and 2.97 with the cap; 2.8, 2.22 and 127 without it.
+- *The pirate's Pick Up*, not tried with NeDO before, tears either way: 3.9, 4.4 and 7.0 with the cap; 2.1, 4.8 and 5.7 without; and 5.3, 7.0 and 3.7 with no arm tubes at all (TODO).
+
+**Seen** in Blender: close-ups of the wizard's Pick Up and Kneel, with NeDO, before and after: the robe is outside the sleeves in both, and the folds differ little.
+
+**Test:** an arm's tube is no wider than an arm for the model's height, the legs and a narrow upper arm keep their width, and with no height given nothing is capped.

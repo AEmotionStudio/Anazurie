@@ -58,6 +58,9 @@ SWEEPS = 4  # rounds of fitting the bones
 ARM_ROOM = 0.02  # metres an arm's tube keeps clear of the legs' tubes and the floor, for the cloth between them
 NARROWEST = 0.1  # of its radius: the narrowest an arm's tube becomes to keep that room
 TUBE_INSET = 0.85  # a tube reaches no further than this share of the cloth's nearest approach at rest
+# of the model's height: an arm's tube is no wider than an arm. The capsules are as wide as the arm's skin, sleeve and
+# all; the wizard's bell sleeves made his forearms' 7.5 cm, and NeDO's cloth went 4 cm through them or tore.
+ARM_WIDEST = (("ForeArm", 0.022), ("Arm", 0.03), ("Hand", 0.02))
 ATTACH = 0.75  # of the edge length: remeshed vertices this near an attached one are attached too
 FEET_OUT = 0.15  # metres: with no legs under the cloth, feet this far from it in a frame stand there on their own
 TORN = 3.0  # an edge stretched further than this (99th percentile) means the simulation failed
@@ -130,14 +133,16 @@ def tube(a: np.ndarray, b: np.ndarray, r: float, around: int = 16, rows: int = 8
     return v, np.array(f)
 
 
-def body_tubes(heads: np.ndarray, names: list[str], colliders: list[tuple[int, int, float]], cloth_rest: np.ndarray):
+def body_tubes(heads: np.ndarray, names: list[str], colliders: list[tuple[int, int, float]], cloth_rest: np.ndarray,
+               height: float = np.inf):
     """Tubes for the thighs, shins, upper arms, forearms and hands: [(bone, vertices, triangles)], no wider than the
-    capsules nor than the cloth's nearest approach at rest. A thigh's tube starts a fifth of the way down, clear of
-    the hips."""
+    capsules nor than the cloth's nearest approach at rest, and the arms' no wider than an arm of a model this
+    `height`. A thigh's tube starts a fifth of the way down, clear of the hips."""
     out = []
     for a, b, r in colliders:
         if not names[a].endswith(("Leg", "Arm", "Hand")):
             continue
+        r = min(r, next((share * height for part, share in ARM_WIDEST if names[a].endswith(part)), r))
         pa, pb = heads[a], heads[b]
         rel = cloth_rest - pa
         u = rel @ (pb - pa) / max(float((pb - pa) @ (pb - pa)), 1e-12)
@@ -427,7 +432,7 @@ def main() -> None:
     started = time.time()
     first, g_of, g_tris = garment_of(pos, faces, garment_mask)
     g_rest = pos[first]
-    tubes = body_tubes(heads, names, colliders, g_rest)
+    tubes = body_tubes(heads, names, colliders, g_rest, float(np.ptp(pos[:, 1])))
     new_v, new_f = even(to_m(g_rest), g_tris, EDGE_M)
     embed_t, embed_b, off = closest_on_triangles(to_m(g_rest), new_v, new_f)
     embed_t = new_f[embed_t]  # the corners of the remeshed triangle each garment vertex sits on

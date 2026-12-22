@@ -326,6 +326,21 @@ def test_the_arms_get_tubes_too_and_the_feet_none():
     assert [names[k] for k, _, _ in tubes] == ["LeftUpLeg", "LeftLeg", "LeftArm", "LeftForeArm", "LeftHand"]
 
 
+def test_an_arm_tube_is_no_wider_than_an_arm_whatever_the_sleeve():
+    names = ["LeftUpLeg", "LeftLeg", "LeftArm", "LeftForeArm", "LeftHand", "LeftHandIndex4"]
+    heads = np.array([[.1, .9, 0], [.1, .5, 0], [.2, 1.4, 0], [.45, 1.4, 0], [.7, 1.4, 0], [.85, 1.4, 0]])
+    # a bell sleeve made the forearm's capsule 7.5 cm; the legs, and the arms within an arm's width, keep theirs
+    colliders = [(0, 1, .09), (2, 3, .045), (3, 4, .075), (4, 5, .05)]
+
+    def radius(v):
+        return np.linalg.norm(v[0] - v[-2])
+
+    tubes = drape.body_tubes(heads, names, colliders, np.array([[5.0, 5.0, 5.0]]), height=1.7)
+    assert np.allclose([radius(v) for _, v, _ in tubes], [.09, .045, .022 * 1.7, .02 * 1.7])
+    unknown = drape.body_tubes(heads, names, colliders, np.array([[5.0, 5.0, 5.0]]))
+    assert np.allclose([radius(v) for _, v, _ in unknown], [.09, .045, .075, .05])
+
+
 def test_an_arm_tube_narrows_where_it_comes_near_a_leg_or_the_floor():
     leg = drape.tube(np.array([0, .5, 0.]), np.array([0, .1, 0.]), .05)[0]
     arm = drape.tube(np.array([.08, .3, 0.]), np.array([.3, .3, 0.]), .03)[0]

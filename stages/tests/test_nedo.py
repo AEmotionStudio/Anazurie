@@ -285,3 +285,61 @@ def test_every_clip_keys_every_bone_any_clip_keys():
     assert np.allclose(jog["place"][2], [[0, 0, 0]] * 2) and np.allclose(jog["tracks"][1], [[0, 0, 0.6, 0.8]] * 2)
     assert np.allclose(walk["tracks"][2], [[0, 0, 0, 1]] * 3) and np.allclose(jog["place"][0], 1)
     assert set(walk["place"]) == set(jog["place"]) and set(walk["tracks"]) == set(jog["tracks"])
+
+
+# -- the arms ----------------------------------------------------------------------------------------------------------
+
+
+def test_the_arms_are_capsules_as_wide_as_their_own_skin():
+    from types import SimpleNamespace
+
+    names = ["LeftArm", "LeftForeArm", "LeftHand", "LeftHandMiddle1", "LeftHandMiddle4"]
+    heads = np.array([[.1, 1, 0], [.35, 1, 0], [.6, 1, 0], [.7, 1, 0], [.78, 1, 0]])
+    t = np.linspace(0, 2 * np.pi, 12, endpoint=False)
+    pos, owner = [], []
+    for k, (r, a, b) in enumerate([(.03, .1, .35), (.025, .35, .6), (.015, .6, .78)]):
+        for x in np.linspace(a, b, 10):
+            pos += [[x, 1 + r * np.cos(s), r * np.sin(s)] for s in t]
+            owner += [k] * len(t)
+    # a wide cuff of cloth round the forearm, which is no part of the arm
+    cuff = [[x, 1 + .09 * np.cos(s), .09 * np.sin(s)] for x in np.linspace(.4, .55, 5) for s in t]
+    pos, owner = np.array(pos + cuff), np.array(owner + [1] * len(cuff))
+    weights = np.zeros((len(pos), len(names)))
+    weights[np.arange(len(pos)), owner] = 1
+    cloth = np.r_[np.zeros(len(pos) - len(cuff), bool), np.ones(len(cuff), bool)]
+    rig = SimpleNamespace(names=names, heads=heads, positions=pos, weights=weights)
+    made = clothes.arm_capsules(rig, cloth)
+    # the hand reaches to the fingertip; the right arm is not there and gets none
+    assert [(a, b) for a, b, _ in made] == [("LeftArm", "LeftForeArm"), ("LeftForeArm", "LeftHand"),
+                                            ("LeftHand", "LeftHandMiddle4")]
+    assert np.allclose([r for _, _, r in made], [.03, .025, .015], atol=1e-3)
+
+
+def test_the_arms_get_tubes_too_and_the_feet_none():
+    names = ["LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase", "LeftArm", "LeftForeArm", "LeftHand", "LeftHandIndex4"]
+    heads = np.array([[.1, .9, 0], [.1, .5, 0], [.1, .1, 0], [.1, 0, .1],
+                      [.2, 1.4, 0], [.45, 1.4, 0], [.7, 1.4, 0], [.85, 1.4, 0]])
+    colliders = [(0, 1, .06), (1, 2, .05), (2, 3, .04), (4, 5, .03), (5, 6, .03), (6, 7, .02)]
+    tubes = drape.body_tubes(heads, names, colliders, np.array([[5.0, 5.0, 5.0]]))
+    assert [names[k] for k, _, _ in tubes] == ["LeftUpLeg", "LeftLeg", "LeftArm", "LeftForeArm", "LeftHand"]
+
+
+def test_an_arm_tube_narrows_where_it_comes_near_a_leg_or_the_floor():
+    leg = drape.tube(np.array([0, .5, 0.]), np.array([0, .1, 0.]), .05)[0]
+    arm = drape.tube(np.array([.08, .3, 0.]), np.array([.3, .3, 0.]), .03)[0]
+    low = drape.tube(np.array([1, .03, 0.]), np.array([1.2, .03, 0.]), .03)[0]
+    out = drape.narrowed([leg, arm, low], [False, True, True], floor=0.0, room=.02)
+    assert out[0] is leg  # the legs stay as they are
+
+    def widths(v):
+        rings = v[:-2].reshape(-1, 16, 3)
+        return np.linalg.norm(rings - rings.mean(axis=1, keepdims=True), axis=2).mean(axis=1)
+
+    # next to the leg, 8 cm from its middle: 1 cm is left between the leg and the room; far from it, the whole arm
+    w = widths(out[1])
+    assert np.isclose(w[0], .01, atol=1e-4) and np.isclose(w[-1], .03) and (np.diff(w) >= -1e-9).all()
+    assert np.allclose(out[1][-2:], arm[-2:])  # the ends' middles stay where they are
+    # 3 cm off the floor all along it: narrowed to a third, no less
+    assert np.allclose(widths(out[2]), .01, atol=1e-4)
+    deep = drape.narrowed([leg, drape.tube(np.array([.04, .3, 0.]), np.array([.3, .3, 0.]), .03)[0]], [False, True], 0.0, .02)
+    assert np.isclose(widths(deep[1])[0], drape.NARROWEST * .03)

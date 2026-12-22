@@ -148,8 +148,8 @@ def swing(rig: Rig, clip: dict, bones: list[int], looped: bool, looseness: float
         return world[a, k] * (1.0 - share) + world[b, k] * share
 
     # What the clothes stage writes for cloth bones, in the glTF extras of their nodes:
-    # - on a chain's first bone, "colliders": capsules the chain keeps out of (the legs), [bone, bone at its far end,
-    #   radius], and "max_angle": how far, in degrees, its bones may swing from where they would be carried;
+    # - on a chain's first bone, "colliders": capsules the chain keeps out of (the legs and arms), [bone, bone at its
+    #   far end, radius], and "max_angle": how far, in degrees, its bones may swing from where they would be carried;
     # - on each bone, "carried": the bones that would carry its end, and how much ([bone, weight]).
     # Bones without them (hair, tails) swing freely, from their parent's pose.
     def extras(k: int) -> dict:

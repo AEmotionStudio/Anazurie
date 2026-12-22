@@ -33,7 +33,7 @@ def cloth_bones(rig: Rig) -> list[int]:
 
 
 def colliders(rig: Rig, cloth: list[int]) -> list[tuple[int, int, float]]:
-    """The legs' capsules the clothes stage wrote on its chains' first bones."""
+    """The legs' and arms' capsules the clothes stage wrote on its chains' first bones."""
     for k in cloth:
         named = rig.doc["nodes"][rig.joint_nodes[k]].get("extras", {}).get("colliders")
         if named:

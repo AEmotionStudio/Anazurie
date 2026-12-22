@@ -7,7 +7,7 @@ cut, so that the cloth comes away from the ankles instead of stretching a sheet 
 
 The animate stage swings these bones like any other loose bone, with three things written on them for it:
 
-- the legs as capsules the cloth is kept out of (on each chain's first bone, "colliders");
+- the legs and arms as capsules the cloth is kept out of (on each chain's first bone, "colliders");
 - how far a bone may swing from where the hips and legs would carry it (on each chain's first bone, "max_angle");
 - where the old weights would carry each bone's end ("carried"): the swing starts from there, so cloth follows the legs
   as before and the springs add the sway.
@@ -80,6 +80,31 @@ def leg_capsules(rig, pos: np.ndarray, idx: np.ndarray, cloth: np.ndarray, wides
             if own.sum() >= OWN_SKIN:
                 r = min(r, 1.1 * float(np.percentile(from_axis(rig.positions[own]), 90)))
             r = min(r, widest)
+            colliders.append([rig.names[ka], rig.names[kb], round(r, 5)])
+    return colliders
+
+
+def arm_capsules(rig, cloth: np.ndarray) -> list[list]:
+    """The arms as capsules [from bone, to bone, radius]: upper arm, forearm and hand (to the fingertips),
+    each as wide as the middle of its own skin's distances from the bone, so a sleeve counts but not all of a wide one.
+    Reaching down, the hands went up to 7 cm into the wizard's robe."""
+    colliders = []
+    weights = rig.weights / np.maximum(rig.weights.sum(axis=1, keepdims=True), 1e-12)
+    for side in ("Left", "Right"):
+        # the hand reaches to the middle finger's tip, or the index finger's, or the furthest joint before it
+        tips = [bone(rig, f"{side}Hand{f}{n}") for f in ("Middle", "Index") for n in (4, 3, 2, 1)]
+        finger = next((k for k in tips if k is not None), None)
+        for ka, kb in ((bone(rig, f"{side}Arm"), bone(rig, f"{side}ForeArm")),
+                       (bone(rig, f"{side}ForeArm"), bone(rig, f"{side}Hand")), (bone(rig, f"{side}Hand"), finger)):
+            if ka is None or kb is None:
+                continue
+            a, b = rig.heads[ka], rig.heads[kb]
+            rel = rig.positions[(weights[:, ka] > 0.6) & ~cloth[:len(rig.positions)]] - a
+            u = rel @ (b - a) / max(float((b - a) @ (b - a)), 1e-12)
+            along = (u > 0.1) & (u < 0.9)
+            if along.sum() < OWN_SKIN:
+                continue
+            r = float(np.median(np.linalg.norm(rel[along] - u[along, None] * (b - a), axis=1)))
             colliders.append([rig.names[ka], rig.names[kb], round(r, 5)])
     return colliders
 
@@ -235,7 +260,7 @@ def dress(model: Model, sectors: int) -> dict:
     hips = bone(rig, "Hips")
     columns = add_bones(model, hips, chains, prefix="cloth")
     bind(model, idx, theta, chains, angles, columns, RAMP * leg_len, sectors)
-    colliders = leg_capsules(rig, pos, idx, cloth, found.sep / 2)
+    colliders = leg_capsules(rig, pos, idx, cloth, found.sep / 2) + arm_capsules(rig, cloth)
 
     # where the old weights would carry each bone's end: the cloth's old weights around it, mostly; the rest the hips
     from scipy.spatial import cKDTree

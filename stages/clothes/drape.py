@@ -10,9 +10,11 @@ For each clip:
 - **The garment** is the cloth surface the clothes stage found, welded across UV seams, its triangles turned to agree
   with their neighbours and remeshed evenly at 2 cm (at a height of 1.7 m). As modelled, with edges from millimetres to
   centimetres and thin triangles, NeDO tore it apart within a tenth of a second.
-- **The body** is closed tubes round the thighs and shins, as wide as the stage's leg capsules but inside the cloth at
-  rest, and a floor. The model's own mesh is open where the cloth joins it, and NeDO, made for closed bodies, blew up
-  against it. The cloth's top edge is attached to the body where the mesh joins it, above the knees.
+- **The body** is closed tubes round the thighs, shins, arms and hands, as wide as the stage's capsules but inside the
+  cloth at rest, and a floor. The model's own mesh is open where the cloth joins it, and NeDO, made for closed bodies,
+  blew up against it. In each frame an arm's tube narrows where it would come within 2 cm of a leg's tube or the
+  floor, as cloth pinched between a forearm and a thigh tears; a clip that tears all the same is simulated again
+  without the arms. The cloth's top edge is attached to the body where the mesh joins it, above the knees.
 - **The timeline:** the body stands still, then moves into the clip's first pose, then plays the clip, four times when
   it loops. The cloth starts at rest: in the clip's first pose the old weights stretch a long dress between the legs.
 - **The loop:** cloth in a jog never comes round to quite the same place twice, so a loop cannot just be one time
@@ -35,6 +37,7 @@ that failed, and `metrics` (JSON) for all.
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -52,7 +55,9 @@ LOOPS = 4  # times round a looping clip; the loop is taken from the last three
 BLEND = 10  # frames before a loop's seam blended across it, at most a third of the loop
 SUBSTEPS = 10  # solver steps per frame
 SWEEPS = 4  # rounds of fitting the bones
-TUBE_INSET = 0.85  # a leg tube reaches no further than this share of the cloth's nearest approach at rest
+ARM_ROOM = 0.02  # metres an arm's tube keeps clear of the legs' tubes and the floor, for the cloth between them
+NARROWEST = 0.1  # of its radius: the narrowest an arm's tube becomes to keep that room
+TUBE_INSET = 0.85  # a tube reaches no further than this share of the cloth's nearest approach at rest
 ATTACH = 0.75  # of the edge length: remeshed vertices this near an attached one are attached too
 FEET_OUT = 0.15  # metres: with no legs under the cloth, feet this far from it in a frame stand there on their own
 TORN = 3.0  # an edge stretched further than this (99th percentile) means the simulation failed
@@ -125,12 +130,13 @@ def tube(a: np.ndarray, b: np.ndarray, r: float, around: int = 16, rows: int = 8
     return v, np.array(f)
 
 
-def leg_tubes(heads: np.ndarray, names: list[str], colliders: list[tuple[int, int, float]], cloth_rest: np.ndarray):
-    """Tubes for the thighs and shins: [(bone, vertices, triangles)], no wider than the capsules nor than the cloth's
-    nearest approach at rest. A thigh's tube starts a fifth of the way down, clear of the hips."""
+def body_tubes(heads: np.ndarray, names: list[str], colliders: list[tuple[int, int, float]], cloth_rest: np.ndarray):
+    """Tubes for the thighs, shins, upper arms, forearms and hands: [(bone, vertices, triangles)], no wider than the
+    capsules nor than the cloth's nearest approach at rest. A thigh's tube starts a fifth of the way down, clear of
+    the hips."""
     out = []
     for a, b, r in colliders:
-        if "UpLeg" not in names[a] and not names[a].endswith("Leg"):
+        if not names[a].endswith(("Leg", "Arm", "Hand")):
             continue
         pa, pb = heads[a], heads[b]
         rel = cloth_rest - pa
@@ -142,6 +148,37 @@ def leg_tubes(heads: np.ndarray, names: list[str], colliders: list[tuple[int, in
         start = pa + (0.2 if "UpLeg" in names[a] else 0.0) * (pb - pa)
         v, f = tube(start, pb, r)
         out.append((a, v, f))
+    return out
+
+
+def narrowed(tubes: list[np.ndarray], arm: list[bool], floor: float, room: float, around: int = 16) -> list[np.ndarray]:
+    """The posed tubes, each arm tube's rings narrowed so that it stays `room` clear of the leg tubes and of the floor:
+    reaching down, the forearms lie on the thighs, and cloth caught between two tubes has nowhere to go. Where an arm
+    leaves the room, the cloth goes with the leg."""
+    def axis(v):
+        return v[-2], v[-1]
+
+    legs = []
+    for v, is_arm in zip(tubes, arm):
+        if not is_arm:
+            a, b = axis(v)
+            legs.append((a, b, float(np.linalg.norm(np.cross(v[0] - a, b - a)) / np.linalg.norm(b - a))))
+    out = []
+    for v, is_arm in zip(tubes, arm):
+        if not is_arm:
+            out.append(v)
+            continue
+        a, b = axis(v)
+        rings = v[:-2].reshape(-1, around, 3)
+        centres = a + np.linspace(0.0, 1.0, len(rings))[:, None] * (b - a)
+        free = centres[:, 1] - floor - room
+        for la, lb, lr in legs:
+            u = np.clip((centres - la) @ (lb - la) / max(float((lb - la) @ (lb - la)), 1e-12), 0.0, 1.0)
+            free = np.minimum(free, np.linalg.norm(centres - la - u[:, None] * (lb - la), axis=1) - lr - room)
+        r = np.linalg.norm(rings[:, 0] - centres, axis=1)
+        share = np.clip(free / np.maximum(r, 1e-12), NARROWEST, 1.0)
+        rings = centres[:, None] + (rings - centres[:, None]) * share[:, None, None]
+        out.append(np.concatenate([rings.reshape(-1, 3), v[-2:]]))
     return out
 
 
@@ -364,6 +401,7 @@ def simulate(work: Path, garment: dict, bodies: np.ndarray, body_tris: np.ndarra
         f"base_config: {NEDO / 'config.yaml'}\nsequence: .\nphysics:\n  dt: {1.0 / (fps * SUBSTEPS)!r}\n  damping_rate: {DAMPING!r}\n"
         f"attachment_stiffness: {ATTACH_STIFFNESS}\nsave_stride: {SUBSTEPS}\ncheck_stride: {3 * SUBSTEPS}\n")
     out = work / "run"
+    shutil.rmtree(out, ignore_errors=True)  # a clip may run twice, and NeDO will not write over a run
     run_rollout(scene / "plan.yaml", CHECKPOINT, out)
     rows = [json.loads(line) for line in (out / "metrics.jsonl").read_text().splitlines() if line.strip()]
     return dict(np.load(out / "rollout.npz")), rows
@@ -388,7 +426,7 @@ def main() -> None:
     started = time.time()
     first, g_of, g_tris = garment_of(pos, faces, garment_mask)
     g_rest = pos[first]
-    tubes = leg_tubes(heads, names, colliders, g_rest)
+    tubes = body_tubes(heads, names, colliders, g_rest)
     new_v, new_f = even(to_m(g_rest), g_tris, EDGE_M)
     embed_t, embed_b, off = closest_on_triangles(to_m(g_rest), new_v, new_f)
     embed_t = new_f[embed_t]  # the corners of the remeshed triangle each garment vertex sits on
@@ -421,6 +459,8 @@ def main() -> None:
                    component_id=np.zeros(len(new_v), np.int64), cloth_vertex_ids=pick.astype(np.int64),
                    body_vertex_ids=att_tri, barycentric=att_bary.astype(np.float32), local_offset=offset.astype(np.float32))
     tube_v = np.concatenate([v for _, v, _ in tubes]) if tubes else np.zeros((0, 3))
+    tube_sizes = [len(v) for _, v, _ in tubes]
+    tube_arm = [names[a].endswith(("Arm", "Hand")) for a, _, _ in tubes]
     tube_owner = np.concatenate([np.full(len(v), a) for a, v, _ in tubes]) if tubes else np.zeros(0, int)
     tube_f, count = [], len(pos)
     for _, v, f in tubes:
@@ -459,26 +499,39 @@ def main() -> None:
         moved = world @ np.linalg.inv(rest_world)[None]
         order = timeline(frames, looped)
 
-        def body_at(f):
+        def body_at(f, arms):
             if f < 0:
-                return np.concatenate([body_rest, to_m(tube_v), ground_v])
-            blend = np.einsum("vb,bij->vij", w, moved[f])
-            mesh = np.einsum("vij,vj->vi", blend[:, :3, :3], pos) + blend[:, :3, 3]
-            tubes_now = np.einsum("vij,vj->vi", moved[f][tube_owner][:, :3, :3], tube_v) + moved[f][tube_owner][:, :3, 3]
-            return np.concatenate([to_m(mesh), to_m(tubes_now), ground_v])
+                tubes_now = tube_v.copy()
+            else:
+                blend = np.einsum("vb,bij->vij", w, moved[f])
+                mesh = np.einsum("vij,vj->vi", blend[:, :3, :3], pos) + blend[:, :3, 3]
+                tubes_now = np.einsum("vij,vj->vi", moved[f][tube_owner][:, :3, :3], tube_v) + moved[f][tube_owner][:, :3, 3]
+                if tubes:
+                    tubes_now = np.concatenate(narrowed(np.split(tubes_now, np.cumsum(tube_sizes)[:-1]), tube_arm, floor,
+                                                        ARM_ROOM / scale))
+            if not arms:  # out of the way, far below the floor
+                tubes_now[np.repeat(tube_arm, tube_sizes)] -= [0.0, 100.0 / scale, 0.0]
+            return np.concatenate([body_rest if f < 0 else to_m(mesh), to_m(tubes_now), ground_v])
 
-        clip_bodies = {f: body_at(f) for f in np.unique(order)}
-        still, start = clip_bodies[-1], clip_bodies[int(order[STILL + RAMP])]
-        bodies = [still] * STILL + [still + (start - still) * (k + 1) / RAMP for k in range(RAMP)]
-        bodies += [clip_bodies[int(f)] for f in order[STILL + RAMP:]]
-        try:
-            rollout, rows = simulate(work / f"clip_{i}", garment, np.stack(bodies), body_tris, fps)
-        except Exception as error:  # noqa: BLE001 - one clip failing leaves the others
-            report.append({"clip": i, "failed": f"{type(error).__name__}: {error}"})
-            continue
-        stretch = max(r["edge_p99"] for r in rows)
-        if stretch > TORN:
-            report.append({"clip": i, "failed": f"the cloth tore: edges stretched {stretch:.1f} times", "stretch_p99": round(stretch, 2)})
+        # with the arms first; cloth caught between a hand and a leg can tear, and then without them
+        for arms in (True, False) if any(tube_arm) else (False,):
+            clip_bodies = {f: body_at(f, arms) for f in np.unique(order)}
+            still, start = clip_bodies[-1], clip_bodies[int(order[STILL + RAMP])]
+            bodies = [still] * STILL + [still + (start - still) * (k + 1) / RAMP for k in range(RAMP)]
+            bodies += [clip_bodies[int(f)] for f in order[STILL + RAMP:]]
+            try:
+                rollout, rows = simulate(work / f"clip_{i}", garment, np.stack(bodies), body_tris, fps)
+            except Exception as error:  # noqa: BLE001 - one clip failing leaves the others
+                failed = {"clip": i, "failed": f"{type(error).__name__}: {error}"}
+                continue
+            stretch = max(r["edge_p99"] for r in rows)
+            failed = {"clip": i, "failed": f"the cloth tore: edges stretched {stretch:.1f} times",
+                      "stretch_p99": round(stretch, 2)}
+            if stretch <= TORN:
+                failed = None
+                break
+        if failed:
+            report.append(failed)
             continue
         steps = list(rollout["saved_steps"])
         states = np.stack([rollout["positions"][steps.index(f * SUBSTEPS)] for f in range(len(order))]).astype(np.float64)
@@ -518,7 +571,8 @@ def main() -> None:
             continue
         results[f"cloth_world_{i}"] = fitted
         e = np.concatenate(errors) * scale * 1000
-        report.append({"clip": i, "stretch_p99": round(stretch, 2), "loop_seam_mm": [round(float(seam.mean()) * 1000, 1), round(float(seam.max()) * 1000, 1)],
+        report.append({"clip": i, "arms": arms, "stretch_p99": round(stretch, 2),
+                       "loop_seam_mm": [round(float(seam.mean()) * 1000, 1), round(float(seam.max()) * 1000, 1)],
                        "fit_mean_mm": round(float(e.mean()), 1), "fit_p95_mm": round(float(np.percentile(e, 95)), 1),
                        "feet_out_mm": round(feet_out * 1000) if len(feet) else None,
                        "carried_fit_mean_mm": round(float(np.concatenate(carried).mean() * scale * 1000), 1) if len(others) else 0.0,

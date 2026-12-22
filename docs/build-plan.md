@@ -1895,3 +1895,29 @@ The red lump at the dancer's shoes in her NeDO jog was taken for stubs of leg un
 | pirate walk / jog | 13 / 20 | (none) | (legs under) | 24 / 81 |
 
 **Seen** in Blender: the dancer's walk is whole, with no lump at the shoes, and her jog swings on springs as it does with springs alone; the wizard and the pirate are as before (the pirate's shins still come apart, TODO).
+
+### The arms as colliders (2026-12-21)
+
+Only the legs and the floor were colliders. In the walk and the jog that did not matter: measured on the exported clips, the cloth never comes within 4 cm of the arms. So the arms were measured in four library clips where the hands come down to the cloth (Dance Reach Hip, Pick Up, Kneel, Sitting_Idle). The measure: in each frame of the exported clip, how deep the skinned cloth comes into capsules round the upper arm, forearm and hand (as wide as the middle of the arm's own skin's distances from its bone), counting only cloth beside a bone, not past its ends. Largest depth in mm, and the frames deeper than 1 cm:
+
+| | Springs before / after | NeDO before / after |
+|---|---|---|
+| dancer, Dance Reach Hip | 28 (12) / 28 (13) | 28 (2) / 27 (2) |
+| dancer, Pick Up | 44 (23) / 44 (23) | 52 (22) / 25 (7) |
+| dancer, Kneel | 10 (0) / 10 (0) | 0 / 0 |
+| dancer, Sitting_Idle | 24 (all 62) / 24 (all 62) | 0 / 0 |
+| wizard, Dance Reach Hip | 18 (6) / 23 (4) | 0 / 0 |
+| wizard, Pick Up | 73 (21) / 69 (20) | 63 (18) / 63 (17) |
+| wizard, Kneel | 43 (45) / 43 (45) | 0 / 0 |
+| wizard, Sitting_Idle | 43 (all 62) / 43 (all 62) | 0 / 0 |
+
+**What was built.** The Clothes step writes capsules for the upper arms, forearms and hands, to the middle (or index) finger's tip, beside the legs' (`arm_capsules`). NeDO gets closed tubes round them like the legs' (`body_tubes`).
+
+**What was tried on the way.**
+- *Hands to the finger's first joint:* NeDO's cloth sat against the tube's flat end and the fingers went through it; in the dancer's Pick Up the cloth was 27 mm into the arms in 23 frames. To the fingertips, 25 mm in 7.
+- *Pinching:* the wizard's Pick Up tore (stretch 6.7) where he squats with his hand between his knees and his forearm on his shin: the tubes came within 6 mm of each other on the dancer and overlapped by 19 mm on the wizard, and cloth caught between has nowhere to go. In each frame each ring of an arm's tube now narrows (to a tenth of its width at most) to stay 2 cm clear of the legs' tubes and the floor (`narrowed`). Without it the wizard's Pick Up stretched 2.72, just under the 3.0 at which a clip counts as torn, and fitted to 29.6 mm; with it, 1.95 and 24.4. A clip that tears all the same is simulated once more without the arms (their tubes moved far below the floor), so it is never worse than before; none of the runs needed it.
+- *Wider capsules for the springs:* the springs keep the chains' joints out of the capsules, and the cloth hangs a little outside the joints. 3 cm wider arm capsules changed nothing worth having (dancer's Pick Up 44 to 51 mm, wizard's Kneel 43 to 34): a long dress's bones swing at most 15° from where the legs carry them and cannot get out of the hands' way. The springs keep the true-width capsules, which change nothing measurable (TODO).
+
+**What is left with NeDO.** In NeDO's own cloth, nothing comes into the dancer's arm tubes beside them, apart from 7 mm at a fingertip in Pick Up; the 25 mm in the export is the fit of the cloth bones, which cannot follow a dent the hand makes. On the wizard the robe goes 5 cm through his forearm's tube in Pick Up: the tube is as wide as his sleeve (44 mm against the dancer's 31), and squatting it presses on his knee (TODO).
+
+**Measured** on the walk and the jog, NeDO, with Clothes, Animate and the renders run again: fits within run-to-run differences of before (dancer walk 20 mm; wizard 26 / 40; pirate 12 / 22), no cloth in the arms, the same seconds a clip (7 to 13). The dancer's jog keeps the springs as before (shoes 34 cm out). **Seen** in Blender: all three as before.

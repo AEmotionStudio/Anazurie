@@ -36,6 +36,31 @@ What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No ve
 - **A new Face step** (off by default) gives a rigged character 53 face shapes under ARKit's names (blinks, jaw, smiles, brows and the rest), copied from the ICT-FaceKit template onto the face MediaPipe finds. The lips are cut apart with a mouth inside, the eyes close fully even when they are painted on, and blinks and a breathing mouth go into the clips. It takes about 10 seconds with no graphics card. Characters with no face MediaPipe recognises are passed over.
 - **The exports carry the shapes**: morph targets in GLB and blend shapes in FBX and the Godot, Unity and Unreal packages, with their curves in the clips, on the lighter copies too. Checked in three.js, Blender and Unity 6.6 on the cartoon girl; not in Unreal or Godot.
 
+## 2026-12-21: the game mesh made part by part
+
+- **LATO.2 part by part is now the default way to make the game mesh**, whenever PartLLM is set up beside LATO.2. Plain LATO.2 loses a realistic face: on the bouncer, the dancer and the man in a suit its mesh had already lost the eyes, nose and mouth, so the texture there came out in smeared patches. Made part by part, all three faces came out clean, with far fewer folds (103 to 129 down to 0 to 9) and the glasses' frames whole. It takes about two minutes more and about 8 GB of graphics memory. Without PartLLM the job uses plain LATO.2 and warns that faces may come out rough.
+
+## 2026-12-21: loose ears, tails and wings swing
+
+- **Parts that no clip moves swing after the body** (Animate settings: **Swing loose parts**, on by default, and **Looseness**, 0 to 1). An animal's ears, tail or wings lag behind, swing and settle. The swing is baked into the clips as ordinary turns, so every engine plays it without physics of its own. A loop still runs smoothly into its start, and a still pose stays still. Fingers, toes, hands, feet and weapons are left alone, and so is a body without limbs. Tried on the beaver (ears and tail) and the dragon (tail, wings and neck): the tails trail and stay above the floor, with no torn skin. Under 2 seconds a run.
+
+## 2026-12-21: levels of detail and collision shapes
+
+- **Levels of detail** (Export settings, 0 to 3) add lighter copies of the model, each with half the triangles of the one before, for an engine to show from further away. They keep the model's own UVs, textures and skin weights, so they move with the skeleton in every clip. FBX and the Unreal package hold them in a LOD group. The Unity package names them `_LOD1` and on, and Unity made a LOD Group from them by itself. GLB keeps them with `MSFT_lod`, which viewers that do not know it ignore. Godot makes its own, so its package has none. `scripts/setup-bridge.sh` now builds meshoptimizer for this, which needs a C++ compiler.
+- **Collision shapes** for a model without a skeleton, made by Hullyeah: **Convex parts** (at most 8 by default) or **One hull**. When the job was split into parts, each part gets its own shapes, which fit much better. FBX and the Unreal package get them as `UCX_` meshes, the Godot package as `-convcolonly` nodes, and the Unity package as `collision.fbx`, with a note on making Mesh Colliders. A rigged model gets none, since engines give a moving character a capsule of their own. Needs Hullyeah among your models (`scripts/setup-hullyeah.sh`). Checked in Blender, three.js and Unity 6.6; not in Unreal or Godot.
+
+## 2026-12-20: ground plates removed
+
+- **A generated ground plate is cut away.** TRELLIS.2 sometimes puts a flat slab under a character's feet, as wide as the model: 3 of 9 models looked at had one, taking up to 47 % of the raw triangles. The mesh preparation step now cuts it off just above its top and closes the soles flat (**Remove a ground plate**, on by default; turn it off for a statue that should stand on a base). Models without one are left alone. Under 5 seconds, even on 4 million triangles.
+- Fixed: part by part ran the machine out of memory (22 GB) on a large character without its plate. The same run now peaks at 6.4 GB.
+
+## 2026-12-20: two more ways to make the low-poly mesh
+
+- **LATO.2 part by part** (Low-poly mesh settings, **Way of making it**: lato2_parts) works as LATO.2's paper describes, which its code does not include. PartLLM splits the model into about ten parts, each part's vertices are placed on a grid of their own, and LATO.2 joins them all. On the beaver it kept the whole sunglasses frame, the ears, the teeth and the fingers, which plain LATO.2 tears or rounds off, and left no open edges; the shirt front came out more ragged. Up to 8,000 vertices, about 4 minutes; needs PartLLM as well as LATO.2.
+- **AutoRemesher** (**Way of making it**: autoremesher) lays the model out in quads and also saves them as `lowpoly_quads.obj`, for editing by hand. It needs no graphics card and takes about 10 seconds. On the beaver it lost the fingers, the shirt's edges and the sunglasses' arms that LATO.2 kept, and it left more small holes, so it suits solid shapes better than clothes and hands. `scripts/setup-autoremesher.sh` sets it up; it needs a display, or `xvfb-run`.
+- **Folds counted right.** The low-poly step's count of folded edges no longer includes places where the detailed model folds too, at a thin edge such as a shirt's hem or a lens rim. These are now reported separately as thin edges. On the beaver, LATO.2's 103 folds turned out to be 32 real folds and 71 thin edges.
+- Fixed: LATO.2 sometimes wrapped a flat patch, such as a sealed sole, in a thin closed shell of its own; such shells are now removed. The 5,000-vertex limit for plain LATO.2 is applied again.
+
 ## 2026-12-20: weapons in the exports
 
 - **A held weapon checked in every export.** The swordsman's sword was exported as GLB, FBX and the Godot, Unreal and Unity packages and read back in Blender: in each it hangs on its own bone under the right hand and keeps its grip, unbent, through all four clips. Nothing had to change.

@@ -1,10 +1,13 @@
 <script lang="ts">
+  import { getContext } from "svelte";
   import type { Manifest, Params, Setting } from "./api";
 
   // `values` holds only what the user changed; everything else uses the stage's default.
   // `ownShape`: the user supplied a rough mesh, so no rough-shape model runs.
   // `prefix` keeps the ids apart when the page shows this form more than once.
   let { stages, values = $bindable(), ownShape = false, prefix = "", cannot = $bindable("") }: { stages: Manifest[]; values: Params; ownShape?: boolean; prefix?: string; cannot?: string } = $props();
+
+  const chooseModels = getContext<() => void>("models");
 
   const shown = (m: Manifest) => m.settings.filter((s) => s.type !== "path" && !s.hidden);
 
@@ -52,7 +55,7 @@
     return null;
   });
 
-  // Choices whose model was not chosen or downloaded; `studio models` changes that.
+  // Choices whose model was not chosen or downloaded; the Models window changes that.
   const blocked = (m: Manifest, s: Setting, value: unknown) => m.unavailable?.[`${s.key}=${value}`];
   const runs = (m: Manifest) => {
     const s = m.settings.find((s) => s.key === "enabled");
@@ -143,7 +146,7 @@
     <ul>
       {#each gaps as gap}<li><strong>{gap.title}:</strong> {gap.why}</li>{/each}
     </ul>
-    <p>Choose and download models with <code>scripts/studio.sh models</code> in a terminal, then reload this page.</p>
+    <button type="button" onclick={chooseModels}>Choose models</button>
   </div>
 {/if}
 

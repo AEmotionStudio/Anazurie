@@ -22,6 +22,7 @@ if [ "$(uname -m)" != x86_64 ]; then
 fi
 if [ -x "$OUT/hullyeah" ] && [ "$(cat "$OUT/version.txt" 2>/dev/null)" = "$VERSION" ]; then
   echo "Hullyeah $VERSION already set up"
+  "$ROOT/scripts/setup-done.sh" "$0" "$@"
   exit 0
 fi
 
@@ -37,3 +38,4 @@ install -m 755 "$WORK/$NAME/hullyeah" "$OUT/hullyeah"
 cp "$WORK/$NAME/LICENSE" "$OUT/LICENSE"
 echo "$VERSION" > "$OUT/version.txt"
 "$OUT/hullyeah" --version
+"$ROOT/scripts/setup-done.sh" "$0" "$@"

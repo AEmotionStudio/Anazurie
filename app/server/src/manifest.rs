@@ -72,7 +72,7 @@ pub struct Requirement {
     /// Filled in from the model's title when left out.
     #[serde(default)]
     pub name: String,
-    /// Id of a model in `stages/models.toml`; its files are needed as well, and its licence must be accepted.
+    /// Id of a model in `stages/models.toml`; its files are needed as well, and it must be chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default)]
@@ -313,7 +313,7 @@ impl Manifest {
                 Installed {
                     name: r.name.clone(),
                     problem: shelf.problem(r),
-                    setup: if r.model.is_some() { Some("studio models".into()) } else { r.setup.clone() },
+                    setup: if r.model.is_some() { Some("Models in the page".into()) } else { r.setup.clone() },
                     by_default: on && matches_default,
                     when_on: matches_default,
                     when: r.when.clone(),

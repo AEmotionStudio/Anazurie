@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, setContext } from "svelte";
   import {
     createJob,
     fileUrl,
     formatBytes,
     getDisk,
+    getDownload,
     getJobs,
+    getModels,
     getPresets,
     getStages,
     listen,
@@ -13,8 +15,10 @@
     slimAll,
     VIEWS,
     type Disk,
+    type Download,
     type Job,
     type Manifest,
+    type ModelList,
     type Params,
     type Preset,
   } from "./lib/api";
@@ -26,6 +30,7 @@
   import WeaponPanel from "./lib/WeaponPanel.svelte";
   import type { Grip } from "./lib/api";
   import Settings from "./lib/Settings.svelte";
+  import Models from "./lib/Models.svelte";
   import Viewer, { type Light, type Mode } from "./lib/Viewer.svelte";
   import { preview } from "./lib/preview";
 
@@ -321,8 +326,48 @@
     }
   }
 
+  // The window in which models are chosen. It opens by itself until that was done once.
+  let modelList = $state.raw<ModelList | null>(null);
+  let choosing = $state(false);
+  let download = $state.raw<Download | null>(null);
+
+  async function readModels() {
+    try {
+      modelList = await getModels();
+    } catch (error) {
+      problem = error instanceof Error ? error.message : String(error);
+    }
+  }
+  async function openModels() {
+    await readModels();
+    choosing = modelList !== null;
+  }
+  setContext("models", openModels);
+
+  /** After a choice, or when a model has arrived: what can be used has changed. */
+  function modelsChanged() {
+    getStages().then((s) => (stages = s), () => {});
+    readModels();
+  }
+  async function followDownload() {
+    try {
+      const before = download;
+      download = await getDownload();
+      if (before?.running && (!download.running || download.done !== before.done)) modelsChanged();
+    } catch {
+      // The line at the top of the page says that the server is gone.
+    }
+  }
+  $effect(() => {
+    if (!download?.running) return;
+    const timer = setInterval(followDownload, 1000);
+    return () => clearInterval(timer);
+  });
+
   onMount(() => {
     getStages().then((s) => (stages = s), (e) => (problem = e.message));
+    readModels().then(() => (choosing = modelList?.answered === false));
+    followDownload();
     getPresets().then((p) => (presets = p), () => {});
     refreshDisk();
     refresh();
@@ -435,9 +480,28 @@
 
 {#if lost}<p class="lost" role="alert">{lost}</p>{/if}
 
+{#if choosing && modelList}
+  <Models
+    list={modelList}
+    {download}
+    onsaved={(d) => {
+      download = d;
+      modelsChanged();
+    }}
+    onclose={() => (choosing = false)}
+  />
+{/if}
+
 <div class="layout">
   <section class="left">
-    <h1><img src={logo} alt="" />Anazurie</h1>
+    <h1><img src={logo} alt="" />Anazurie <button type="button" class="models" onclick={openModels}>Models</button></h1>
+    {#if download?.running}
+      <p class="tip" role="status">
+        Setting up {download.title}{download.waiting ? ", after the running job" : download.fraction != null ? `, ${Math.round(download.fraction * 100)} % of this file` : ""}. {download.left} left.
+      </p>
+    {:else if download?.failed.length}
+      <p class="problem">{download.failed.map((f) => f.title).join(", ")} could not be set up. <button type="button" class="link" onclick={openModels}>See why</button></p>
+    {/if}
 
     {#if canDescribe}
       <div class="group source" role="group" aria-label="Start from">
@@ -459,7 +523,7 @@
           }}
         ></textarea>
       </label>
-      <p class="tip">A picture is drawn from this first, with Qwen-Image 2.1, and the model is built from the picture. Say what it is, what it is made of and its colours. One object works best. Tick the check box below to see the picture before the model is made.</p>
+      <p class="tip">A picture is drawn from this first, and the model is built from the picture. Say what it is, what it is made of and its colours. One object works best. Tick the check box below to see the picture before the model is made.</p>
     {:else}
     <label
       class="drop"
@@ -808,6 +872,11 @@
     gap: 0.5rem;
     margin: 0 0 0.75rem;
     font-size: 1.25rem;
+  }
+  h1 .models {
+    margin-left: auto;
+    font-size: 0.86rem;
+    font-weight: 500;
   }
   h1 img {
     width: 2rem;

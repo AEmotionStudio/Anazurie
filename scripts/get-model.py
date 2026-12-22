@@ -1,9 +1,9 @@
-"""Download one model from stages/models.toml. Started by `studio models`.
+"""Download one model from stages/models.toml. Started by the page's Models window and by `studio models`.
 
     stages/texture/.venv/bin/python scripts/get-model.py <model id>
 
-Refuses a model whose licence has not been accepted (models/accepted.json,
-written by `studio models`). Files that are already in one of the ComfyUI model
+Refuses a non-commercial model whose licence has not been accepted (models/accepted.json,
+written by the two above). Files that are already in one of the ComfyUI model
 folders are not fetched again, and a stopped download goes on where it was.
 scripts/fetch.py does the downloading, from our mirror, or from the original when the mirror fails.
 """
@@ -59,9 +59,10 @@ def main() -> None:
         sys.exit(f"no model {wanted!r} in stages/models.toml")
     record = ROOT / "models" / "accepted.json"
     accepted = json.loads(record.read_text()).get("accepted", {}) if record.is_file() else {}
-    missing = [m for m in (wanted, *listed[wanted].get("needs", [])) if m not in accepted]
+    missing = [m for m in (wanted, *listed[wanted].get("needs", []))
+               if listed[m]["terms"] == "noncommercial" and accepted.get(m, {}).get("licence") != listed[m]["licence"]]
     if missing:
-        sys.exit(f"the licence of {', '.join(listed[m]['title'] for m in missing)} has not been accepted; run `scripts/studio.sh models`")
+        sys.exit(f"the licence of {', '.join(listed[m]['title'] for m in missing)} has not been accepted; do that under Models in the page, or with `scripts/studio.sh models`")
     for item in listed[wanted].get("downloads", []):
         fetch(item)
     for command in listed[wanted].get("run", []):

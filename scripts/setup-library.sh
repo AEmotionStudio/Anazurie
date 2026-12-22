@@ -61,3 +61,4 @@ for animal in fox horse bird dragon kaiju shark snake spider; do
   uv run --no-project --python 3.12 --with "$MESHOPT" --with numpy python -I "$STAGE/library.py" "$OUT/glb/$animal" "$OUT/clips/$animal" --animal
 done
 echo "The clip library is ready: $(find "$OUT/clips" -name '*.npz' | wc -l) clips in $OUT"
+"$ROOT/scripts/setup-done.sh" "$0" "$@"

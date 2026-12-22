@@ -160,8 +160,8 @@ fn stage_rows(root: &Path, manifests: &[Manifest], models: &[Model], warnings: &
         };
         let mut parts = Vec::new();
         if !env_ok {
-            // Not the setup script itself: some of those download models, and only this command asks about licences.
-            parts.push(term::red("environment missing → scripts/studio.sh models"));
+            // Not the setup script itself: some of those download models, and only the page and `studio models` ask about licences.
+            parts.push(term::red("environment missing → Models in the page"));
         }
         for f in &found {
             let option = !f.by_default && m.on_by_default();

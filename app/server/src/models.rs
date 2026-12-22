@@ -1,6 +1,8 @@
 //! The models Anazurie can use (`stages/models.toml`), which of them the user
-//! accepted the licence of (`models/accepted.json`), and the questions that
-//! ask for it. Nothing is downloaded before its licence has been accepted.
+//! chose, and which non-commercial licences they accepted (both in
+//! `models/accepted.json`). Models that may be used commercially are only
+//! chosen; a non-commercial one is not downloaded before its licence has been
+//! accepted. The page asks through `overview` and `save_choice`, the terminal through `choose`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, IsTerminal, Write};
@@ -30,6 +32,9 @@ pub struct Model {
     pub title: String,
     #[serde(rename = "use")]
     pub purpose: String,
+    /// The part of the pipeline it is for.
+    #[serde(default)]
+    pub step: String,
     /// A job needs at least one model of each group.
     #[serde(default)]
     pub group: Option<String>,
@@ -37,6 +42,9 @@ pub struct Model {
     pub licence: String,
     pub url: String,
     pub terms: Terms,
+    /// For a non-commercial model: what does the same job commercially.
+    #[serde(default)]
+    pub instead: Option<String>,
     #[serde(default)]
     pub note: Option<String>,
     #[serde(default)]
@@ -51,6 +59,11 @@ pub struct Model {
 }
 
 impl Model {
+    /// Only non-commercial licences have to be accepted.
+    pub fn asks(&self) -> bool {
+        self.terms == Terms::NonCommercial
+    }
+
     pub fn installed(&self, root: &Path) -> bool {
         self.files.iter().all(|f| present(root, f)) && self.run.iter().all(|c| setup(root, c) != Setup::Unfinished)
     }
@@ -122,7 +135,7 @@ pub struct Acceptance {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Accepted {
-    /// The models chosen last. Only these are used; an accepted licence alone is not enough.
+    /// The models chosen last. Only these are used.
     #[serde(default)]
     pub using: BTreeSet<String>,
     #[serde(default)]
@@ -149,10 +162,10 @@ impl Accepted {
             .map_err(|e| format!("could not save your answers in {}: {e}", dir.display()))
     }
 
-    /// True when this model's licence, as it is listed now, was accepted.
-    /// A model whose licence changed in the list has to be accepted again.
+    /// True when nothing is left to accept for this model.
+    /// A non-commercial model whose licence changed in the list has to be accepted again.
     pub fn has(&self, model: &Model) -> bool {
-        self.accepted.get(&model.id).is_some_and(|a| a.licence == model.licence)
+        !model.asks() || self.accepted.get(&model.id).is_some_and(|a| a.licence == model.licence)
     }
 
     fn add(&mut self, model: &Model) {
@@ -160,6 +173,9 @@ impl Accepted {
         self.accepted.insert(model.id.clone(), Acceptance { licence: model.licence.clone(), url: model.url.clone(), at });
     }
 }
+
+/// Where models are chosen, for messages.
+const HOW: &str = "Choose it under Models in the page, or with `scripts/studio.sh models`";
 
 // -- what a job may use ------------------------------------------------------
 
@@ -222,13 +238,13 @@ impl<'a> Shelf<'a> {
         for s in &m.settings {
             let value = params.get(&s.key).or(s.default.as_ref()).and_then(Value::as_str);
             if value == Some("auto") && m.requires.iter().any(|r| r.when_value(&s.key).is_some()) {
-                let picked = self.automatic(m, &s.key).map_err(|e| format!("{}: {e}. Run `scripts/studio.sh models` to choose one", m.title))?;
+                let picked = self.automatic(m, &s.key).map_err(|e| format!("{}: {e}. {HOW}", m.title))?;
                 params.insert(s.key.clone(), Value::String(picked));
             }
         }
         for r in m.requires.iter().filter(|r| r.applies(m, &params)) {
             if let Some(problem) = self.problem(r) {
-                let how = if r.model.is_some() { "Run `scripts/studio.sh models`".to_string() } else { format!("Run {}", r.setup.as_deref().unwrap_or("its setup script")) };
+                let how = if r.model.is_some() { HOW.to_string() } else { format!("Run {}", r.setup.as_deref().unwrap_or("its setup script")) };
                 return Err(format!("{}: {problem}. {how}", m.title));
             }
         }
@@ -338,6 +354,63 @@ pub fn missing_groups(models: &[Model], picked: &[Model]) -> Vec<String> {
     out
 }
 
+/// What the page's Models window shows: every model with its state on this computer.
+pub fn overview(root: &Path, models: &[Model]) -> Result<Value, String> {
+    let record = Accepted::read(root)?;
+    let answered = record.is_some();
+    let accepted = record.unwrap_or_default();
+    let list: Vec<Value> = models
+        .iter()
+        .map(|m| {
+            let mut v = serde_json::json!(m);
+            v["installed"] = m.installed(root).into();
+            v["outdated"] = m.outdated(root).into();
+            v["using"] = accepted.using.contains(&m.id).into();
+            v["asks"] = m.asks().into();
+            v["accepted"] = accepted.accepted.get(&m.id).filter(|_| m.asks() && accepted.has(m)).map(|a| a.at).into();
+            // Python programs that would come with it; several models can share one folder.
+            v["programs"] = serde_json::json!(own_environment(root, m).map(|(folder, gb)| serde_json::json!({ "folder": folder, "gb": gb })));
+            v
+        })
+        .collect();
+    let scripts = unfinished(root);
+    Ok(serde_json::json!({
+        "answered": answered,
+        "models": list,
+        "programs_waiting": !scripts.is_empty(),
+        "programs_gb": programs_gb(root, &[], &scripts),
+        "free_gb": sysinfo::free_space(root).map(|b| b as f64 / 1e9),
+        "computer": too_small(&sysinfo::gpus(), sysinfo::memory().map(|m| m.total)),
+    }))
+}
+
+/// Keep a choice made in the page: `ids` and what they need are used from now on. `accept` names the non-commercial
+/// models whose licence was accepted just now; a choice with one that never was is refused as a whole.
+pub fn save_choice(root: &Path, models: &[Model], ids: &BTreeSet<String>, accept: &BTreeSet<String>) -> Result<(), String> {
+    if let Some(unknown) = ids.iter().chain(accept).find(|id| !models.iter().any(|m| &m.id == *id)) {
+        return Err(format!("there is no model {unknown:?}"));
+    }
+    let picked = with_needs(models, ids);
+    let mut accepted = Accepted::read(root)?.unwrap_or_default();
+    for m in picked.iter().filter(|m| m.asks() && accept.contains(&m.id)) {
+        if !accepted.has(m) {
+            accepted.add(m);
+        }
+    }
+    let open: Vec<&str> = picked.iter().filter(|m| !accepted.has(m)).map(|m| m.title.as_str()).collect();
+    if !open.is_empty() {
+        return Err(format!("The licence of {} has to be accepted first.", open.join(", ")));
+    }
+    accepted.using = picked.into_iter().map(|m| m.id).collect();
+    accepted.write(root)
+}
+
+/// The models chosen on this computer.
+pub fn chosen(root: &Path, models: &[Model]) -> Vec<Model> {
+    let using = Accepted::read(root).ok().flatten().unwrap_or_default().using;
+    models.iter().filter(|m| using.contains(&m.id)).cloned().collect()
+}
+
 fn to_download(root: &Path, picked: &[Model]) -> f64 {
     picked.iter().filter(|m| !m.installed(root)).map(|m| m.size_gb).sum()
 }
@@ -356,28 +429,42 @@ fn model_lines(root: &Path, accepted: &Accepted, m: &Model, lead: &str) -> Vec<S
         (_, true) => term::green("on this computer"),
         _ => format!("{:.1} GB", m.size_gb),
     };
-    let tick = match (accepted.has(m), accepted.using.contains(&m.id)) {
-        (true, true) => term::green(" · in use"),
-        (true, false) => term::dim(" · accepted before"),
-        _ => String::new(),
+    let tick = if accepted.using.contains(&m.id) && accepted.has(m) {
+        term::green(" · in use")
+    } else if m.asks() && accepted.has(m) {
+        term::dim(" · licence accepted before")
+    } else {
+        String::new()
     };
     let pad = " ".repeat(term::visible_len(lead));
     let mut out = vec![
         format!("{lead}{} {}  {state}{tick}", term::bold(&m.title), term::dim(&format!("({})", m.id))),
-        format!("{pad}{}", m.purpose),
+        format!("{pad}{}{}", if m.step.is_empty() { String::new() } else { format!("{}: ", m.step) }, m.purpose),
         format!("{pad}{} · {}", m.licence, terms_label(m.terms)),
     ];
     if let Some(note) = &m.note {
         out.push(format!("{pad}{}", term::yellow(note)));
     }
+    if let Some(instead) = &m.instead {
+        out.push(format!("{pad}Commercial instead: {instead}"));
+    }
     out.push(format!("{pad}{}", term::dim(&m.url)));
     out
 }
 
+/// Those that may be used commercially, then those that may not, each with a heading.
+fn by_side<'a>(models: impl Iterator<Item = &'a Model>) -> [(String, Vec<&'a Model>); 2] {
+    let (not, commercial) = models.partition(|m| m.asks());
+    [(term::green("For commercial use: nothing to accept"), commercial), (term::red("Non-commercial or research only: each licence has to be accepted"), not)]
+}
+
 pub fn print_list(root: &Path, models: &[Model]) -> Result<(), String> {
     let accepted = Accepted::read(root)?.unwrap_or_default();
-    for m in models {
-        println!("{}\n", model_lines(root, &accepted, m, "  ").join("\n"));
+    for (heading, side) in by_side(models.iter()) {
+        println!("{heading}\n");
+        for m in side {
+            println!("{}\n", model_lines(root, &accepted, m, "  ").join("\n"));
+        }
     }
     Ok(())
 }
@@ -403,33 +490,20 @@ fn yes(question: &str) -> bool {
     }
 }
 
-/// Show the licences that still need an answer and record each one accepted.
+/// Ask about each non-commercial licence that was not accepted yet, and record the choice.
 /// Returns the models that may be used; declining one leaves out what needs it.
 /// They become the models in use, next to the earlier ones when `adding`.
 fn accept(root: &Path, picked: Vec<Model>, adding: bool) -> Result<Vec<Model>, String> {
     let mut accepted = Accepted::read(root)?.unwrap_or_default();
-    let open: Vec<&Model> = picked.iter().filter(|m| m.terms == Terms::Open && !accepted.has(m)).collect();
-    let special: Vec<&Model> = picked.iter().filter(|m| m.terms != Terms::Open && !accepted.has(m)).collect();
-    if !open.is_empty() || !special.is_empty() {
-        println!("\n{}", term::accent("Licences"));
-        println!("  These models are made by others and are not part of Anazurie. They are downloaded from");
-        println!("  our mirror, or from their publishers when the mirror cannot be reached. Either way the publishers'");
-        println!("  terms apply, and you are the one who has to keep to them.");
+    println!("\n  These models are made by others and are not part of Anazurie. Their publishers' terms apply to you;");
+    println!("  `scripts/studio.sh models list` shows each licence, its limits and a link.");
+    let open: Vec<&Model> = picked.iter().filter(|m| !accepted.has(m)).collect();
+    if !open.is_empty() {
+        println!("\n{}", term::accent("Non-commercial licences"));
         println!("  The lines below are short summaries, not legal advice: read the licences at the links.");
     }
     let mut declined: BTreeSet<String> = BTreeSet::new();
-    if !open.is_empty() {
-        println!("\n  Open licences, which allow commercial use:");
-        for m in &open {
-            println!("    {} {} {}", term::pad(&term::bold(&m.title), 34), term::pad(&m.licence, 24), term::dim(&m.url));
-        }
-        if yes(&format!("\n  Do you accept {}?", if open.len() == 1 { "this licence" } else { "these licences" })) {
-            open.iter().for_each(|m| accepted.add(m));
-        } else {
-            declined.extend(open.iter().map(|m| m.id.clone()));
-        }
-    }
-    for m in special {
+    for m in open {
         println!("\n{}", model_lines(root, &accepted, m, "  ").join("\n"));
         if yes(&format!("\n  Do you accept the {} for {}?", m.licence, m.title)) {
             accepted.add(m);
@@ -459,14 +533,24 @@ const ENVIRONMENTS: [(&str, &str, f64); 3] = [
     ("stages/texture/ComfyUI/main.py", "scripts/setup-texture.sh", 7.0),
 ];
 
+/// Environments that come with a model: the folder, the scripts that make it, and GB. The three motion models share one.
+const OWN_ENVIRONMENTS: [(&str, &[&str], f64); 3] = [
+    ("stages/retopo/.venv", &["setup-retopo"], 7.0),
+    ("stages/animate/.venv", &["setup-animate", "setup-kimodo", "setup-unimate"], 7.0),
+    ("stages/parts/vendor/.venv", &["setup-parts"], 7.0),
+];
+
+/// The environment still to be made for this model, with its size in GB.
+fn own_environment(root: &Path, m: &Model) -> Option<(&'static str, f64)> {
+    let needs = |names: &[&str]| m.run.iter().any(|c| names.iter().any(|n| c.contains(n)));
+    OWN_ENVIRONMENTS.iter().find(|(folder, names, _)| needs(names) && !root.join(folder).exists()).map(|(folder, _, gb)| (*folder, *gb))
+}
+
 /// Space for the Python environments that are still to be made, in GB.
 fn programs_gb(root: &Path, wanted: &[&Model], scripts: &[&str]) -> f64 {
     let basic: f64 = ENVIRONMENTS.iter().filter(|(_, script, _)| scripts.contains(script)).map(|(_, _, gb)| gb).sum();
-    // The three motion models share one.
-    let own = [("stages/retopo/.venv", vec!["setup-retopo"], 7.0), ("stages/animate/.venv", vec!["setup-animate", "setup-kimodo", "setup-unimate"], 7.0),
-        ("stages/parts/vendor/.venv", vec!["setup-parts"], 7.0)];
-    let needed = |names: &[&str]| wanted.iter().any(|m| m.run.iter().any(|c| names.iter().any(|n| c.contains(n))));
-    basic + own.iter().filter(|(folder, names, _)| !root.join(folder).exists() && needed(names)).map(|(_, _, gb)| gb).sum::<f64>()
+    let own: BTreeMap<&str, f64> = wanted.iter().filter_map(|m| own_environment(root, m)).collect();
+    basic + own.values().sum::<f64>()
 }
 
 /// What this computer is too small for, said before anything is downloaded.
@@ -492,15 +576,45 @@ fn unfinished(root: &Path) -> Vec<&'static str> {
 
 /// What to tell the user at the start when a setup broke off, or when an update brought newer programs.
 pub fn setup_notice(root: &Path, models: &[Model]) -> Option<String> {
-    let using = Accepted::read(root).ok().flatten()?.using;
+    let Some(Accepted { using, .. }) = Accepted::read(root).ok()? else {
+        return Some("no models chosen yet; the page asks for them, or run `scripts/studio.sh models`".into());
+    };
     let old = models.iter().filter(|m| using.contains(&m.id) && m.outdated(root)).count();
     if old == 0 && unfinished(root).is_empty() {
         return None;
     }
-    Some("some programs are not fully set up, or there are newer ones; run `scripts/studio.sh models` and keep your choice".into())
+    Some("some programs are not fully set up, or there are newer ones; press Update under Models in the page, or run `scripts/studio.sh models` and keep your choice".into())
 }
 
-fn run_script(root: &Path, program: &str, args: &[&str]) -> Result<(), String> {
+/// One program to run on the way to a complete set-up.
+#[derive(Debug, Clone)]
+pub struct Step {
+    pub title: String,
+    pub program: &'static str,
+    pub args: Vec<String>,
+    /// The model it fetches; none for the programs that every model needs.
+    pub model: Option<String>,
+    /// It changes programs that a job may be using.
+    pub changes_programs: bool,
+}
+
+/// What is left to do before all of `picked` can be used.
+pub fn steps(root: &Path, picked: &[Model]) -> Vec<Step> {
+    if picked.is_empty() {
+        return Vec::new();
+    }
+    let basic = unfinished(root).into_iter().map(|script| Step { title: format!("Programs ({script})"), program: script, args: Vec::new(), model: None, changes_programs: true });
+    let models = picked.iter().filter(|m| !m.installed(root) || m.outdated(root)).map(|m| Step {
+        title: m.title.clone(),
+        program: "stages/texture/.venv/bin/python",
+        args: vec!["scripts/get-model.py".into(), m.id.clone()],
+        model: Some(m.id.clone()),
+        changes_programs: !m.run.is_empty(),
+    });
+    basic.chain(models).collect()
+}
+
+fn run_script(root: &Path, program: &str, args: &[String]) -> Result<(), String> {
     let status = Command::new(root.join(program)).args(args).current_dir(root).status().map_err(|e| format!("could not start {program}: {e}"))?;
     if status.success() { Ok(()) } else { Err(format!("{program} {} did not finish", args.join(" "))) }
 }
@@ -534,15 +648,11 @@ fn download(root: &Path, picked: &[Model]) -> Result<(), String> {
         println!("  Nothing downloaded. Run `scripts/studio.sh models` when you are ready.");
         return Ok(());
     }
-    for script in scripts {
-        println!("\n{}", term::accent(&format!("━━ {script}")));
-        run_script(root, script, &[])?;
-    }
-    for m in wanted.iter().chain(&updates) {
-        println!("\n{}", term::accent(&format!("━━ {}", m.title)));
-        run_script(root, "stages/texture/.venv/bin/python", &["scripts/get-model.py", &m.id])?;
-        if !m.installed(root) {
-            return Err(format!("{} was downloaded, but not every file is where it should be", m.title));
+    for step in steps(root, picked) {
+        println!("\n{}", term::accent(&format!("━━ {}", step.title)));
+        run_script(root, step.program, &step.args)?;
+        if picked.iter().any(|m| Some(&m.id) == step.model.as_ref() && !m.installed(root)) {
+            return Err(format!("{} was downloaded, but not every file is where it should be", step.title));
         }
     }
     println!("\n  {} All done.", term::green("✓"));
@@ -552,10 +662,13 @@ fn download(root: &Path, picked: &[Model]) -> Result<(), String> {
 fn pick_own(root: &Path, models: &[Model]) -> Option<BTreeSet<String>> {
     let accepted = Accepted::read(root).ok().flatten().unwrap_or_default();
     // Models that only come along with others are not offered by themselves.
-    let offered: Vec<&Model> = models.iter().filter(|m| !m.files.is_empty()).collect();
-    println!();
-    for (i, m) in offered.iter().enumerate() {
-        println!("{}\n", model_lines(root, &accepted, m, &format!("  {:>2}  ", i + 1)).join("\n"));
+    let mut offered: Vec<&Model> = Vec::new();
+    for (heading, side) in by_side(models.iter().filter(|m| !m.files.is_empty())) {
+        println!("\n{heading}\n");
+        for m in side {
+            offered.push(m);
+            println!("{}\n", model_lines(root, &accepted, m, &format!("  {:>2}  ", offered.len())).join("\n"));
+        }
     }
     println!("  A job needs at least one model each for the cut-out, the rough shape, the detail and the texture.");
     println!("  Models that a choice depends on are added for you.");
@@ -589,13 +702,13 @@ pub fn choose(root: &Path, models: &[Model]) -> Result<(), String> {
         println!("\n  {}", term::yellow(&why));
     }
     println!("\n{}", term::accent("Which models should Anazurie use?"));
-    println!("  Anazurie comes without models. Choose the ones you want; nothing is downloaded until you have");
-    println!("  accepted the licences, and you can change your mind later with `scripts/studio.sh models`.");
+    println!("  Anazurie comes without models. Choose the ones you want; you can change your mind later here or");
+    println!("  under Models in the page. Only non-commercial models ask you to accept their licence first.");
     println!("  Jobs use only what you choose here. Models left out later stay on the disk, unused.");
-    println!("\n  {}  {} {}", term::bold("1"), term::bold("Commercial-friendly"), term::dim(&format!("· {}", size(&commercial))));
-    println!("     Only models whose licences allow commercial use. The texture is clearly softer, and sometimes wrong in places.");
+    println!("\n  {}  {} {}", term::bold("1"), term::bold("Commercial set"), term::dim(&format!("· {}", size(&commercial))));
+    println!("     Only models whose licences allow commercial use, some within limits; nothing to accept. The texture is clearly softer, and sometimes wrong in places.");
     println!("\n  {}  {} {}", term::bold("2"), term::bold("Best quality"), term::dim(&format!("· {}", size(&best))));
-    println!("     {}", term::yellow("Some of these models may not be used commercially, or not in every country."));
+    println!("     {}", term::yellow("Adds non-commercial models, whose licences you are asked to accept, and one that is not for every country."));
     println!("\n  {}  {}", term::bold("3"), term::bold("Pick your own"));
     println!("\n  {}  {}", term::bold("4"), term::bold("Decide later"));
     println!("     Anazurie starts, but cannot run jobs yet.");
@@ -745,16 +858,14 @@ mod tests {
         let stage = Manifest::parse(STAGE, Path::new("/x/texture")).unwrap();
         let root = folder("auto", &["open", "base", "sharp"]);
         let painter = |root: &Path| Shelf::open(root, &models).resolve(&stage, &Map::new()).map(|p| p["painter"].as_str().unwrap().to_string());
-        // On disk is not enough.
-        assert!(painter(&root).unwrap_err().contains("has not been accepted"));
-        let mut accepted = Accepted::default();
-        accepted.add(&models[0]);
-        accepted.add(&models[2]);
-        accepted.using = models.iter().map(|m| m.id.clone()).collect();
+        // On disk is not enough: "sharp" is not accepted, "open" not chosen.
+        let error = painter(&root).unwrap_err();
+        assert!(error.contains("Sharp has not been accepted") && error.contains("Open is not among"), "{error}");
+        let mut accepted = Accepted { using: models.iter().map(|m| m.id.clone()).collect(), ..Default::default() };
         accepted.write(&root).unwrap();
-        // "sharp" needs "base", which was not accepted.
+        // Chosen, but its non-commercial licence was not accepted. The two others need no answer.
         assert_eq!(painter(&root).unwrap(), "open");
-        accepted.add(&models[1]);
+        accepted.add(&models[2]);
         accepted.write(&root).unwrap();
         assert_eq!(painter(&root).unwrap(), "sharp");
         // Accepted once, but left out of the latest choice.
@@ -776,10 +887,31 @@ mod tests {
     fn a_changed_licence_is_asked_again() {
         let mut models = parse(LIST).unwrap();
         let mut accepted = Accepted::default();
-        accepted.add(&models[0]);
-        assert!(accepted.has(&models[0]));
-        models[0].licence = "Another".into();
-        assert!(!accepted.has(&models[0]));
+        assert!(!accepted.has(&models[2]));
+        accepted.add(&models[2]);
+        assert!(accepted.has(&models[2]));
+        models[2].licence = "Another".into();
+        assert!(!accepted.has(&models[2]));
+        // Models that may be used commercially are never asked about.
+        assert!(accepted.has(&models[0]) && accepted.has(&models[1]));
+    }
+
+    #[test]
+    fn the_page_cannot_choose_a_non_commercial_model_without_accepting_it() {
+        let models = parse(LIST).unwrap();
+        let root = folder("choice", &[]);
+        let ids = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
+        assert!(save_choice(&root, &models, &ids(&["open", "sharp"]), &ids(&[])).unwrap_err().contains("Sharp"));
+        assert!(Accepted::read(&root).unwrap().is_none(), "a refused choice leaves no trace");
+        assert!(save_choice(&root, &models, &ids(&["nothing"]), &ids(&[])).is_err());
+        save_choice(&root, &models, &ids(&["open"]), &ids(&["sharp"])).unwrap();
+        assert!(Accepted::read(&root).unwrap().unwrap().accepted.is_empty(), "only a chosen model is accepted");
+        save_choice(&root, &models, &ids(&["sharp"]), &ids(&["sharp"])).unwrap();
+        assert_eq!(chosen(&root, &models).iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["base", "sharp"]);
+        // Accepted once, it can be left out and come back.
+        save_choice(&root, &models, &ids(&["open"]), &ids(&[])).unwrap();
+        save_choice(&root, &models, &ids(&["sharp"]), &ids(&[])).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -799,6 +931,18 @@ mod tests {
             for r in &m.requires {
                 assert!(r.model.as_ref().is_none_or(|id| models.iter().any(|m| &m.id == id)), "{}: unknown model {:?}", m.name, r.model);
             }
+        }
+        for m in &models {
+            assert!(!m.step.is_empty(), "{} has no step", m.id);
+            for script in m.run.iter().filter_map(|c| c.split_whitespace().next()).filter(|s| s.starts_with("scripts/setup-")) {
+                // Without its note in stages/.setup a model never counts as installed.
+                let text = std::fs::read_to_string(root.join(script)).unwrap();
+                let ways_out = text.lines().filter(|l| l.trim() == "exit 0").count() + 1;
+                assert!(text.contains("stages/.setup") || text.matches("setup-done.sh\" \"$0\"").count() == ways_out, "{script} can end without leaving its note");
+            }
+            assert_eq!(m.instead.is_some(), m.asks(), "{}: `instead` is for non-commercial models", m.id);
+            let family = with_needs(&models, &BTreeSet::from([m.id.clone()]));
+            assert!(m.asks() || !family.iter().any(Model::asks), "{} is listed as commercial but needs a non-commercial model", m.id);
         }
         for set in ["commercial", "best"] {
             let picked = with_needs(&models, &models.iter().filter(|m| m.sets.iter().any(|s| s == set)).map(|m| m.id.clone()).collect());

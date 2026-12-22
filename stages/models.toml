@@ -1,11 +1,15 @@
 # Every model Anazurie can use: what it is for, its licence, its size and where
-# it comes from. Anazurie ships none of them. `studio models` (and the first
-# start) shows this list, and downloads a model only after its licence has been
-# accepted; the answers are kept in models/accepted.json on this computer.
+# it comes from, in the order of the pipeline. Anazurie ships none of them. The
+# page's Models window (it opens by itself at the first start) and `studio models`
+# show this list and download what is chosen. Only the licence of a noncommercial
+# model has to be accepted first. The choice and those answers are kept in
+# models/accepted.json on this computer.
 #
 #   terms      open: may be used commercially
 #              conditions: may be used commercially, within limits (see `note`)
 #              noncommercial: not for commercial use
+#   step       the part of the pipeline it is for; the list is grouped by it
+#   instead    noncommercial only: what does the same job commercially
 #   sets       the ready-made choices that include it
 #   group      a job needs at least one model of each group: cutout, shape, detail, texture
 #   needs      other models it works with
@@ -17,9 +21,77 @@
 # Licences read on 2026-12-19. They can change; the publisher's page is what counts.
 
 [[model]]
+id = "qwen-image"
+title = "Qwen-Image 2.1"
+use = "Draws pictures, turnarounds and detail references"
+step = "Drawing"
+size_gb = 17.3
+licence = "Qwen Research License"
+url = "https://huggingface.co/Qwen/Qwen-Image-2.1"
+terms = "noncommercial"
+instead = "FLUX.2 klein 4B for every drawing step, or MOSS-Image for pictures from a description."
+note = "For research or evaluation only. Commercial use needs a licence from Qwen."
+sets = ["best"]
+needs = ["birefnet"]
+files = [
+  "comfy:diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors | comfy:diffusion_models/qwen_image_2.1_int8_convrot.safetensors + comfy:loras/qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors",
+  "comfy:text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+  "comfy:vae/qwen_image_2.1_vae_bf16.safetensors",
+]
+downloads = [
+  { repo = "Comfy-Org/Qwen-Image-2.1", revision = "aacf31a6d48e707f352ecba714cee0680da3479b", file = "diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors", to = "diffusion_models", instead_of = ["diffusion_models/qwen_image_2.1_int8_convrot.safetensors", "loras/qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors"] },
+  { repo = "Comfy-Org/Qwen-Image-2.1", revision = "aacf31a6d48e707f352ecba714cee0680da3479b", file = "text_encoders/qwen3vl_8b_int8_convrot.safetensors", to = "text_encoders" },
+  { repo = "Comfy-Org/Qwen-Image-2.1", revision = "aacf31a6d48e707f352ecba714cee0680da3479b", file = "vae/qwen_image_2.1_vae_bf16.safetensors", to = "vae" },
+]
+
+[[model]]
+id = "flux-klein-4b"
+title = "FLUX.2 klein 4B"
+use = "Draws turnarounds, detail references and pictures; small and fast"
+step = "Drawing"
+size_gb = 8.3
+licence = "Apache-2.0"
+url = "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B"
+terms = "open"
+sets = ["commercial"]
+needs = ["birefnet"]
+files = [
+  "comfy:diffusion_models/flux-2-klein-4b-fp8.safetensors",
+  "comfy:text_encoders/qwen_3_4b_fp4_flux2.safetensors",
+  "comfy:vae/flux2-vae.safetensors",
+]
+downloads = [
+  { repo = "black-forest-labs/FLUX.2-klein-4b-fp8", revision = "5b4408e59397a4a37ccb46afe426d8ed86379441", file = "flux-2-klein-4b-fp8.safetensors", to = "diffusion_models" },
+  { repo = "Comfy-Org/Flux-2-Klein-4B", revision = "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965", file = "split_files/text_encoders/qwen_3_4b_fp4_flux2.safetensors", to = "text_encoders" },
+  { repo = "Comfy-Org/Flux-2-Klein-4B", revision = "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965", file = "split_files/vae/flux2-vae.safetensors", to = "vae" },
+]
+
+[[model]]
+id = "moss-image"
+title = "MOSS-Image"
+use = "Draws pictures from a description; the best open one here for that"
+step = "Drawing"
+size_gb = 15.5
+licence = "Apache-2.0"
+url = "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT"
+terms = "open"
+sets = ["commercial"]
+files = [
+  "comfy:diffusion_models/moss_image_sft_int8_convrot.safetensors",
+  "comfy:text_encoders/qwen3.5_9b_int8_convrot.safetensors",
+  "comfy:vae/flux2-vae.safetensors",
+]
+downloads = [
+  { repo = "Comfy-Org/MOSS-Image", revision = "2929efe3cdd506c0a430bcfca70a9a8d805cc095", file = "diffusion_models/moss_image_sft_int8_convrot.safetensors", to = "diffusion_models" },
+  { repo = "Comfy-Org/MOSS-Image", revision = "2929efe3cdd506c0a430bcfca70a9a8d805cc095", file = "text_encoders/qwen3.5_9b_int8_convrot.safetensors", to = "text_encoders" },
+  { repo = "Comfy-Org/MOSS-Image", revision = "2929efe3cdd506c0a430bcfca70a9a8d805cc095", file = "vae/flux2-vae.safetensors", to = "vae" },
+]
+
+[[model]]
 id = "ben3"
 title = "BEN3"
 use = "Cuts the object out of its background; the better one for hair and fur"
+step = "Cut-out"
 group = "cutout"
 size_gb = 0.5
 licence = "MIT, with DINOv3 inside under the DINOv3 License"
@@ -35,6 +107,7 @@ run = ["scripts/setup-ben3.sh"]
 id = "birefnet"
 title = "BiRefNet"
 use = "Cuts the object out of its background; the turnaround, detail and texture stages need it too"
+step = "Cut-out"
 group = "cutout"
 size_gb = 0.9
 licence = "MIT"
@@ -51,6 +124,7 @@ downloads = [
 id = "dinov3"
 title = "DINOv3"
 use = "Reads the picture for BEN3, TRELLIS.2, Pixal3D and Direct3D-V3; downloaded with them"
+step = "Cut-out"
 size_gb = 0
 licence = "DINOv3 License"
 url = "https://ai.meta.com/resources/models-and-libraries/dinov3-license/"
@@ -62,6 +136,7 @@ sets = ["commercial", "best"]
 id = "trellis2"
 title = "TRELLIS.2"
 use = "Builds the rough shape from one picture"
+step = "Rough shape"
 group = "shape"
 size_gb = 7.6
 licence = "MIT"
@@ -80,6 +155,7 @@ run = ["scripts/setup-trellis.sh"]
 id = "pixal3d"
 title = "Pixal3D multi-view"
 use = "Builds the rough shape from four drawn views (needs a turnaround model as well)"
+step = "Rough shape"
 size_gb = 6.8
 licence = "MIT"
 url = "https://huggingface.co/TencentARC/Pixal3D"
@@ -96,6 +172,7 @@ run = ["scripts/setup-pixal3d.sh"]
 id = "vecshape"
 title = "VecShape"
 use = "An older rough-shape model"
+step = "Rough shape"
 size_gb = 17.3
 licence = "MIT, with parts under Tencent's FlashVDM licence"
 url = "https://github.com/DreamTechAI/VecShape"
@@ -110,6 +187,7 @@ run = ["scripts/setup-geometry.sh --vecshape"]
 id = "direct3d-v3"
 title = "Direct3D-V3 1.1"
 use = "Adds the fine surface detail"
+step = "Detail"
 group = "detail"
 size_gb = 13.2
 licence = "MIT"
@@ -129,6 +207,7 @@ run = ["stages/geometry/.venv/bin/python scripts/convert-dinov3.py"]
 id = "direct3d-v3-1536"
 title = "Direct3D-V3 1.1, 1536 pass"
 use = "An optional, slower pass with the finest detail"
+step = "Detail"
 size_gb = 5.7
 licence = "MIT"
 url = "https://huggingface.co/wushuang98/Direct3D-V3-1.1"
@@ -142,6 +221,7 @@ downloads = [{ repo = "wushuang98/Direct3D-V3-1.1", to = "cache", patterns = ["*
 id = "hi3d"
 title = "Hi3D 1.0"
 use = "Another model for the fine surface detail"
+step = "Detail"
 group = "detail"
 size_gb = 7.3
 licence = "Hi3D Open License 1.0"
@@ -160,11 +240,13 @@ run = ["scripts/setup-hi3d.sh"]
 id = "ultratex"
 title = "UltraTex, on FLUX.2 klein 9B"
 use = "Paints the texture; the sharpest one here"
+step = "Texture"
 group = "texture"
 size_gb = 12.7
 licence = "FLUX Non-Commercial License"
 url = "https://huggingface.co/black-forest-labs/FLUX.2-klein-base-9B"
 terms = "noncommercial"
+instead = "TRELLIS.2 texture. Its colours are clearly softer, and sometimes wrong in places."
 note = "Treat what it makes as not for sale unless you have a licence from Black Forest Labs: one paragraph of the licence allows commercial use of results, another forbids it, and the publisher's site asks for a paid licence. It also asks for content filtering, or a review of results before they are shared."
 sets = ["best"]
 needs = ["birefnet"]
@@ -189,6 +271,7 @@ downloads = [
 id = "trellis2-texture"
 title = "TRELLIS.2 texture"
 use = "Colours the model with TRELLIS.2; softer than UltraTex, free to use commercially"
+step = "Texture"
 group = "texture"
 size_gb = 0.9
 licence = "MIT"
@@ -200,72 +283,10 @@ files = ["comfy:vae/trellis_2_texture_vae_bf16.safetensors"]
 downloads = [{ repo = "Comfy-Org/TRELLIS.2", revision = "430a9d09b2416687018c8fe8edced2ad4858a439", file = "vae/trellis_2_texture_vae_bf16.safetensors", to = "vae" }]
 
 [[model]]
-id = "qwen-image"
-title = "Qwen-Image 2.1"
-use = "Draws pictures, turnarounds and detail references"
-size_gb = 17.3
-licence = "Qwen Research License"
-url = "https://huggingface.co/Qwen/Qwen-Image-2.1"
-terms = "noncommercial"
-note = "For research or evaluation only. Commercial use needs a licence from Qwen."
-sets = ["best"]
-needs = ["birefnet"]
-files = [
-  "comfy:diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors | comfy:diffusion_models/qwen_image_2.1_int8_convrot.safetensors + comfy:loras/qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors",
-  "comfy:text_encoders/qwen3vl_8b_int8_convrot.safetensors",
-  "comfy:vae/qwen_image_2.1_vae_bf16.safetensors",
-]
-downloads = [
-  { repo = "Comfy-Org/Qwen-Image-2.1", revision = "aacf31a6d48e707f352ecba714cee0680da3479b", file = "diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors", to = "diffusion_models", instead_of = ["diffusion_models/qwen_image_2.1_int8_convrot.safetensors", "loras/qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors"] },
-  { repo = "Comfy-Org/Qwen-Image-2.1", revision = "aacf31a6d48e707f352ecba714cee0680da3479b", file = "text_encoders/qwen3vl_8b_int8_convrot.safetensors", to = "text_encoders" },
-  { repo = "Comfy-Org/Qwen-Image-2.1", revision = "aacf31a6d48e707f352ecba714cee0680da3479b", file = "vae/qwen_image_2.1_vae_bf16.safetensors", to = "vae" },
-]
-
-[[model]]
-id = "flux-klein-4b"
-title = "FLUX.2 klein 4B"
-use = "Draws turnarounds, detail references and pictures; small and fast"
-size_gb = 8.3
-licence = "Apache-2.0"
-url = "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B"
-terms = "open"
-sets = ["commercial"]
-needs = ["birefnet"]
-files = [
-  "comfy:diffusion_models/flux-2-klein-4b-fp8.safetensors",
-  "comfy:text_encoders/qwen_3_4b_fp4_flux2.safetensors",
-  "comfy:vae/flux2-vae.safetensors",
-]
-downloads = [
-  { repo = "black-forest-labs/FLUX.2-klein-4b-fp8", revision = "5b4408e59397a4a37ccb46afe426d8ed86379441", file = "flux-2-klein-4b-fp8.safetensors", to = "diffusion_models" },
-  { repo = "Comfy-Org/Flux-2-Klein-4B", revision = "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965", file = "split_files/text_encoders/qwen_3_4b_fp4_flux2.safetensors", to = "text_encoders" },
-  { repo = "Comfy-Org/Flux-2-Klein-4B", revision = "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965", file = "split_files/vae/flux2-vae.safetensors", to = "vae" },
-]
-
-[[model]]
-id = "moss-image"
-title = "MOSS-Image"
-use = "Draws pictures from a description; the best open one here for that"
-size_gb = 15.5
-licence = "Apache-2.0"
-url = "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT"
-terms = "open"
-sets = ["commercial"]
-files = [
-  "comfy:diffusion_models/moss_image_sft_int8_convrot.safetensors",
-  "comfy:text_encoders/qwen3.5_9b_int8_convrot.safetensors",
-  "comfy:vae/flux2-vae.safetensors",
-]
-downloads = [
-  { repo = "Comfy-Org/MOSS-Image", revision = "2929efe3cdd506c0a430bcfca70a9a8d805cc095", file = "diffusion_models/moss_image_sft_int8_convrot.safetensors", to = "diffusion_models" },
-  { repo = "Comfy-Org/MOSS-Image", revision = "2929efe3cdd506c0a430bcfca70a9a8d805cc095", file = "text_encoders/qwen3.5_9b_int8_convrot.safetensors", to = "text_encoders" },
-  { repo = "Comfy-Org/MOSS-Image", revision = "2929efe3cdd506c0a430bcfca70a9a8d805cc095", file = "vae/flux2-vae.safetensors", to = "vae" },
-]
-
-[[model]]
 id = "lato2"
 title = "LATO.2, with DINOv2"
 use = "Builds the low-poly game mesh"
+step = "Low-poly mesh"
 size_gb = 4.7
 licence = "MIT; DINOv2 Apache-2.0"
 url = "https://github.com/LoHhhha/LATO.2"
@@ -286,6 +307,7 @@ run = ["scripts/setup-retopo.sh"]
 id = "autoremesher"
 title = "AutoRemesher"
 use = "Builds the low-poly game mesh in quads, another way than LATO.2. No graphics card needed"
+step = "Low-poly mesh"
 size_gb = 0.1
 licence = "MIT; its Qt libraries LGPL-3.0"
 url = "https://github.com/huxingyi/autoremesher"
@@ -295,21 +317,10 @@ files = ["stages/retopo/vendor/autoremesher/AppRun"]
 run = ["scripts/setup-autoremesher.sh"]
 
 [[model]]
-id = "hullyeah"
-title = "Hullyeah"
-use = "Makes convex collision shapes for the export, for game engines' physics. No graphics card needed"
-size_gb = 0.01
-licence = "MIT or Apache-2.0"
-url = "https://github.com/wrong-nebula/hullyeah"
-terms = "open"
-sets = ["commercial", "best"]
-files = ["stages/export/vendor/hullyeah/hullyeah"]
-run = ["scripts/setup-hullyeah.sh"]
-
-[[model]]
 id = "skintokens"
 title = "SkinTokens"
 use = "Gives the game mesh a skeleton"
+step = "Skeleton"
 size_gb = 1.1
 licence = "MIT"
 url = "https://huggingface.co/VAST-AI/SkinTokens"
@@ -325,6 +336,7 @@ run = ["scripts/setup-rig.sh"]
 id = "skintokens-int8"
 title = "SkinTokens, small version"
 use = "The same with less graphics memory"
+step = "Skeleton"
 size_gb = 0.7
 licence = "MIT"
 url = "https://huggingface.co/VAST-AI/SkinTokens"
@@ -340,6 +352,7 @@ run = ["scripts/setup-rig.sh --int8"]
 id = "hy-motion"
 title = "HY-Motion 1.0"
 use = "Writes animation clips from a description"
+step = "Motion"
 size_gb = 15.5
 licence = "Tencent HY-Motion Community License"
 url = "https://huggingface.co/tencent/HY-Motion-1.0"
@@ -358,6 +371,7 @@ run = ["scripts/setup-animate.sh"]
 id = "kimodo"
 title = "Kimodo"
 use = "Writes animation clips from a description; small and fast"
+step = "Motion"
 size_gb = 2.5
 licence = "NVIDIA Open Model License; its text reader Apache-2.0"
 url = "https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2"
@@ -375,10 +389,12 @@ run = ["scripts/setup-kimodo.sh"]
 id = "unimate"
 title = "UniMate"
 use = "Writes animation clips for birds, snakes and other creatures"
+step = "Motion"
 size_gb = 3.0
 licence = "CC BY-NC 4.0; its text reader Apache-2.0"
 url = "https://huggingface.co/Linzhan/UniMate"
 terms = "noncommercial"
+instead = "The Mesh2Motion clips: ready-made ones for animals, instead of clips written in words."
 sets = ["best"]
 files = [
   "stages/animate/vendor/unimate/unimate/models/denoiser/graph_adaln.py",
@@ -394,6 +410,7 @@ run = ["scripts/setup-unimate.sh"]
 id = "mesh2motion"
 title = "Mesh2Motion clips"
 use = "334 ready-made animation clips: 250 for people (walks, runs, fights, dances, work) and 84 for animals: four-legged ones, birds, dragons, kaiju, fish, snakes and spiders. No graphics card needed"
+step = "Motion"
 size_gb = 0.05
 licence = "CC0 1.0"
 url = "https://github.com/Mesh2Motion/mesh2motion-app"
@@ -406,10 +423,12 @@ run = ["scripts/setup-library.sh"]
 id = "partllm"
 title = "PartLLM"
 use = "Splits a finished model into parts"
+step = "Parts"
 size_gb = 4.8
 licence = "Its page names none; the code is Apache-2.0"
 url = "https://huggingface.co/Czvvd/PartLLM"
 terms = "noncommercial"
+instead = "None for splitting a model into parts. The low-poly mesh is then made in one go instead of part by part."
 note = "The publisher has not said how the model may be used, so treat it as not for commercial use. The download is 9.8 GB, of which 4.8 GB is kept; its own copy of PyTorch takes about 7 GB more."
 sets = ["best"]
 files = [
@@ -423,6 +442,7 @@ run = ["scripts/setup-parts.sh"]
 id = "ict-facekit"
 title = "ICT-FaceKit Light"
 use = "The face template whose 53 expression shapes are moved onto a character's face. No graphics card needed"
+step = "Face"
 size_gb = 0.01
 licence = "MIT"
 url = "https://github.com/ICT-VGL/ICT-FaceKit"
@@ -435,6 +455,7 @@ run = ["scripts/setup-face.sh"]
 id = "mediapipe-face"
 title = "MediaPipe Face Landmarker, in ONNX"
 use = "Finds a face and 478 points on it, for the face shapes. No graphics card needed"
+step = "Face"
 size_gb = 0.01
 licence = "Apache-2.0"
 url = "https://github.com/yakhyo/mediapipe-face-mesh-onnx"
@@ -450,6 +471,7 @@ run = ["scripts/setup-face.sh"]
 id = "face-parsing"
 title = "Face parsing, SegFormer-B2"
 use = "Finds the whole eye and the line between the lips, so cartoon eyes close all the way when they blink. No graphics card needed"
+step = "Face"
 size_gb = 0.11
 licence = "MIT; trained on CelebAMask-HQ"
 url = "https://github.com/yakhyo/face-parsing"
@@ -463,6 +485,7 @@ run = ["scripts/setup-face.sh parsing"]
 id = "hairdeck"
 title = "HairDeck, point-cloud route, with Dora-VAE 1.1"
 use = "Draws hair cards for the hair found on a rigged model, and chains of spring bones to swing them. About 1.2 GB of graphics memory"
+step = "Hair"
 size_gb = 1.7
 licence = "Apache-2.0 (code and weights); Dora-VAE 1.1 Apache-2.0"
 url = "https://github.com/hyz317/HairDeck"
@@ -485,6 +508,7 @@ run = ["scripts/setup-hair.sh"]
 id = "nedo"
 title = "NeDO, learned cloth solver"
 use = "Simulates loose cloth against the legs through each clip, for the clothes stage's NeDO motion; put back on the cloth bones. A few seconds a clip and under 1 GB of graphics memory"
+step = "Loose cloth"
 size_gb = 0.01
 licence = "Apache-2.0 (code, and the checkpoint shipped in the same repository)"
 url = "https://github.com/zhojyu/nedo"
@@ -497,3 +521,16 @@ files = [
   "stages/clothes/vendor/venv/bin/python",
 ]
 run = ["scripts/setup-nedo.sh"]
+
+[[model]]
+id = "hullyeah"
+title = "Hullyeah"
+use = "Makes convex collision shapes for the export, for game engines' physics. No graphics card needed"
+step = "Export"
+size_gb = 0.01
+licence = "MIT or Apache-2.0"
+url = "https://github.com/wrong-nebula/hullyeah"
+terms = "open"
+sets = ["commercial", "best"]
+files = ["stages/export/vendor/hullyeah/hullyeah"]
+run = ["scripts/setup-hullyeah.sh"]

@@ -20,6 +20,7 @@ SHA256=7696394466412abef3eb06f1877bf28e7a670b99f241b384591ca04d2808e625
 
 if [ -x "$OUT/AppRun" ] && [ "$(cat "$OUT/version.txt" 2>/dev/null)" = "$VERSION" ]; then
   echo "AutoRemesher $VERSION already set up"
+  "$ROOT/scripts/setup-done.sh" "$0" "$@"
   exit 0
 fi
 
@@ -35,3 +36,4 @@ mkdir -p "$(dirname "$OUT")"
 mv "$WORK/squashfs-root" "$OUT"
 echo "$VERSION" > "$OUT/version.txt"
 "$OUT/AppRun" --version 2>/dev/null || true
+"$ROOT/scripts/setup-done.sh" "$0" "$@"

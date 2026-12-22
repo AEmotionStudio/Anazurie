@@ -2,6 +2,14 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-22: choosing models in the page
+
+- **A Models window.** The button at the top of the page opens it at any time, and it opens by itself at the first start, which no longer asks in the terminal. Models for commercial use are on one side, non-commercial and research ones on the other, both by step of the pipeline, and each non-commercial one says what to use instead for commercial work.
+- **Only non-commercial licences have to be accepted:** Qwen-Image 2.1, UltraTex, UniMate and PartLLM. Models for commercial use are just ticked; limits, such as countries, are shown beside them. `scripts/studio.sh models` follows the same rule.
+- **Downloads run from the page,** with their progress, and can be stopped and taken up again. One that fails no longer keeps the others from being fetched. What was printed is in `models/setup.log`.
+- **Models added by an update can be chosen without a terminal.** Until now the page only said that their licence had not been accepted. This includes those whose files are already there.
+- **Fixed: AutoRemesher, Hullyeah and the Mesh2Motion clips never counted as installed,** because their setup scripts did not note that they had finished. Both ready-made choices stopped at AutoRemesher, and what came after it was never fetched.
+
 ## 2026-12-21: NeDO for loose cloth
 
 - **NeDO's cloth no longer goes through a wide sleeve's arm.** The arms' tubes were as wide as the skin round the arm bones, and the wizard's bell sleeves made his forearms 7.5 cm thick. Picking something up, he swung them down through his robe faster than the cloth could get out of the way: it went up to 4 cm through them, and the clip sometimes tore (stretch up to 8.3 in reruns) and was simulated again without the arms. NeDO's tubes are now no wider than an arm: 3.7 cm at the forearm for a model 1.7 m tall. In three reruns, the robe went 8 to 9 mm into the forearm, only at the wrist, and the clip never came near tearing (stretch 1.91 to 1.95). The sleeves still keep the robe out in the export, through the pass after NeDO. The dancer is unchanged.

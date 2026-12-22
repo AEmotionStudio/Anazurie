@@ -1,6 +1,7 @@
 //! `studio`: runs the Anazurie pipeline from the command line or serves the local UI.
 
 mod console;
+mod downloads;
 mod fbx;
 mod http;
 mod jobs;
@@ -44,7 +45,7 @@ enum Cmd {
     Uv,
     /// List the presets and what each one changes.
     Presets,
-    /// Choose which models to use, accept their licences and download them.
+    /// Choose which models to use and download them (also under Models in the page).
     Models {
         #[command(subcommand)]
         action: Option<ModelsCmd>,
@@ -300,9 +301,10 @@ async fn serve(hub: Arc<Hub>, port: u16) -> Result<(), String> {
             let _ = tokio::signal::ctrl_c().await;
             term::log(&term::yellow("Stopping…"));
             hub.cancel_all();
+            hub.downloads.stop();
             // Give a running stage a moment to shut its processes down.
             for _ in 0..150 {
-                if hub.is_idle() {
+                if hub.is_idle() && !hub.downloads.running() {
                     break;
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -371,14 +373,11 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
         let list = models::load(&root)?;
         match action {
             Some(ModelsCmd::List) => models::print_list(&root, &list)?,
-            _ if !models::can_ask() => return Err("the licences have to be accepted by a person; run this in a terminal".into()),
+            _ if !models::can_ask() => return Err("this asks questions that a person has to answer; run it in a terminal, or use Models in the page".into()),
             Some(ModelsCmd::Add { ids }) => models::add(&root, &list, ids)?,
             None => models::choose(&root, &list)?,
         }
         return Ok(ExitCode::SUCCESS);
-    }
-    if matches!(cli.command, Cmd::Serve { .. }) && models::can_ask() && models::Accepted::read(&root)?.is_none() {
-        models::choose(&root, &models::load(&root)?)?;
     }
     let hub = Hub::open(root)?;
     match cli.command {

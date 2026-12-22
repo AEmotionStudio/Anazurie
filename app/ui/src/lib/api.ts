@@ -58,6 +58,59 @@ export interface Job {
   previous?: { from: string; status: Status; stages: Record<string, StageState> };
 }
 
+/** A model Anazurie can use (stages/models.toml), and how things stand with it on this computer. */
+export interface Model {
+  id: string;
+  title: string;
+  use: string;
+  /** The part of the pipeline it is for. */
+  step: string;
+  /** A job needs one model of each group. */
+  group: string | null;
+  size_gb: number;
+  licence: string;
+  url: string;
+  terms: "open" | "conditions" | "noncommercial";
+  /** For a non-commercial model: what does the same job commercially. */
+  instead: string | null;
+  note: string | null;
+  sets: string[];
+  needs: string[];
+  /** Empty when it only comes along with other models. */
+  files: string[];
+  installed: boolean;
+  /** The program that sets it up has changed since. */
+  outdated: boolean;
+  using: boolean;
+  /** Its licence has to be accepted (non-commercial ones only), and when that was done (seconds since 1970). */
+  asks: boolean;
+  accepted: number | null;
+  /** Programs still to be installed with it; models with the same folder share them. */
+  programs: { folder: string; gb: number } | null;
+}
+export interface ModelList {
+  /** False until models were chosen for the first time. */
+  answered: boolean;
+  models: Model[];
+  /** Programs that every model needs are missing or have changed, and what they take. */
+  programs_waiting: boolean;
+  programs_gb: number;
+  free_gb: number | null;
+  /** What this computer is too small for. */
+  computer: string[];
+}
+export interface Download {
+  running: boolean;
+  title: string;
+  model: string | null;
+  fraction: number | null;
+  line: string;
+  waiting: boolean;
+  done: number;
+  left: number;
+  failed: { title: string; why: string }[];
+}
+
 export type Params = Record<string, Record<string, unknown>>;
 
 /** A named set of setting changes (stages/presets.toml). */
@@ -85,6 +138,12 @@ const json = (method: string, body: unknown): RequestInit => ({
   headers: { "content-type": "application/json" },
   body: JSON.stringify(body),
 });
+
+export const getModels = () => call<ModelList>("/api/models");
+/** Use these models from now on, and fetch what is missing. `accept`: non-commercial ones whose licence was accepted just now. */
+export const chooseModels = (using: string[], accept: string[]) => call<Download>("/api/models", json("POST", { using, accept }));
+export const getDownload = () => call<Download>("/api/models/progress");
+export const stopDownload = () => call<void>("/api/models/stop", { method: "POST" });
 
 /** Go on after a check; `params` carries a choice made while checking (which rough shape to use). */
 export const continueJob = (id: string, params?: Params) => call<Job>(`/api/jobs/${id}/continue`, json("POST", { params }));

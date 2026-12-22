@@ -4,6 +4,7 @@
 //! DNS-rebinding, (2) come from this server's own pages if it carries an
 //! Origin, and (3) present the session token, as a cookie or a Bearer header.
 
+use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
@@ -26,7 +27,8 @@ use tokio_util::io::ReaderStream;
 
 use crate::jobs::{self, Hub, Job, Upload};
 use crate::manifest::is_safe_relative;
-use crate::models::Shelf;
+use crate::models::{self, Shelf};
+use crate::downloads;
 
 pub struct App {
     pub hub: Arc<Hub>,
@@ -46,6 +48,9 @@ pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/api/stages", get(stages))
         .route("/api/presets", get(presets))
+        .route("/api/models", get(list_models).post(choose_models))
+        .route("/api/models/progress", get(download_progress))
+        .route("/api/models/stop", post(stop_download))
         .route("/api/events", get(events))
         .route("/api/jobs", get(list_jobs).post(create_job).layer(DefaultBodyLimit::max(700 * 1024 * 1024)))
         .route("/api/disk", get(disk))
@@ -152,6 +157,41 @@ async fn stages(State(app): Shared) -> Json<Value> {
         v["unavailable"] = json!(shelf.unavailable(m));
         v
     }).collect())
+}
+
+/// Every model, with what is chosen, accepted and on this computer.
+async fn list_models(State(app): Shared) -> Result<Json<Value>, ApiError> {
+    let hub = app.hub.clone();
+    let list = tokio::task::spawn_blocking(move || models::overview(&hub.root, &hub.models)).await.map_err(|e| bad(e.to_string()))?;
+    list.map(Json).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
+}
+
+#[derive(Deserialize)]
+struct Choice {
+    /// Ids of the models to use from now on.
+    using: BTreeSet<String>,
+    /// Ids of the non-commercial models whose licence the user accepted just now.
+    #[serde(default)]
+    accept: BTreeSet<String>,
+}
+
+/// Keep the choice, and fetch what is missing of it.
+async fn choose_models(State(app): Shared, Json(body): Json<Choice>) -> Result<Json<Value>, ApiError> {
+    if app.hub.downloads.stopping() {
+        return Err((StatusCode::CONFLICT, "The download is just being stopped. Try again in a moment.".into()));
+    }
+    models::save_choice(&app.hub.root, &app.hub.models, &body.using, &body.accept).map_err(bad)?;
+    downloads::start(&app.hub);
+    Ok(Json(json!(app.hub.downloads.state())))
+}
+
+async fn download_progress(State(app): Shared) -> Json<Value> {
+    Json(json!(app.hub.downloads.state()))
+}
+
+async fn stop_download(State(app): Shared) -> StatusCode {
+    app.hub.downloads.stop();
+    StatusCode::NO_CONTENT
 }
 
 async fn presets(State(app): Shared) -> Json<Value> {

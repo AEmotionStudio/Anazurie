@@ -17,6 +17,7 @@ use tokio::process::Command;
 use tokio::sync::{Notify, broadcast};
 
 use crate::console::runs_in;
+use crate::downloads::Downloads;
 use crate::manifest::{self, Manifest};
 use crate::models::{self, Model, Shelf, UsedModel};
 
@@ -169,6 +170,10 @@ pub struct Hub {
     inner: Mutex<Inner>,
     wake: Notify,
     events: broadcast::Sender<String>,
+    /// Models being fetched for the page.
+    pub downloads: Downloads,
+    /// Held while a job runs, and while a setup script changes the programs that jobs use.
+    pub programs: tokio::sync::Mutex<()>,
 }
 
 fn now() -> u64 {
@@ -366,6 +371,8 @@ impl Hub {
             inner: Mutex::new(Inner { jobs, queue: VecDeque::new(), running: None }),
             wake: Notify::new(),
             events,
+            downloads: Downloads::default(),
+            programs: tokio::sync::Mutex::new(()),
         };
         let ids: Vec<String> = hub.lock().jobs.keys().cloned().collect();
         for id in ids {
@@ -937,6 +944,12 @@ impl Hub {
         let hub = self.clone();
         tokio::spawn(async move {
             loop {
+                if hub.queue_len() == 0 {
+                    hub.wake.notified().await;
+                    continue;
+                }
+                // The job stays in the queue, and can be cancelled, while a setup script is busy.
+                let _programs = hub.programs.lock().await;
                 let next = {
                     let mut inner = hub.lock();
                     let next = inner.queue.pop_front();
@@ -946,12 +959,9 @@ impl Hub {
                     }
                     next
                 };
-                match next {
-                    Some(turn) => {
-                        hub.run_job(&turn).await;
-                        hub.lock().running = None;
-                    }
-                    None => hub.wake.notified().await,
+                if let Some(turn) = next {
+                    hub.run_job(&turn).await;
+                    hub.lock().running = None;
                 }
             }
         });
@@ -1367,6 +1377,20 @@ mod tests {
 
     fn seed(stage: &str, seed: u64) -> Map<String, Value> {
         serde_json::json!({ stage: { "seed": seed } }).as_object().unwrap().clone()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_job_waits_while_a_setup_script_changes_programs() {
+        let hub = hub("programs");
+        hub.spawn_worker();
+        let busy = hub.programs.lock().await;
+        let id = job(&hub);
+        hub.enqueue(&id, None, false).unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(hub.get(&id).unwrap().status, Status::Queued);
+        drop(busy);
+        until(&hub, &id, |j| j.status == Status::Done).await;
+        let _ = std::fs::remove_dir_all(&hub.root);
     }
 
     #[tokio::test(flavor = "multi_thread")]

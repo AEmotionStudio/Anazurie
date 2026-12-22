@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getContext } from "svelte";
   import { onMount } from "svelte";
   import { addOwnClips, fileUrl, getLibrary, getOwnClips, libraryVideo, removeOwnClip, type LibraryClip, type OwnClipFile } from "./api";
 
@@ -20,6 +21,7 @@
     busy?: boolean;
     onapply: (names: string[], wordsToo: boolean, own: string[]) => void;
   } = $props();
+  const chooseModels = getContext<() => void>("models");
 
   let clips = $state<LibraryClip[] | null>(null);
   let search = $state("");
@@ -145,7 +147,7 @@
   {#if clips === null}
     <p class="note">Loading…</p>
   {:else if !clips.length}
-    <p class="note">The clip library is not set up. Run <code>scripts/studio.sh models</code> and choose the Mesh2Motion clips: 334 ready-made clips for people and animals, about 50 MB, free for any use.</p>
+    <p class="note">The clip library is not set up. <button type="button" class="link" onclick={chooseModels}>Choose the Mesh2Motion clips</button> under Models: 334 ready-made clips for people and animals, about 50 MB, free for any use.</p>
   {:else}
     <p class="note">Ready-made clips from Mesh2Motion (CC0, free for any use), for upright two-legged characters and for animals: four-legged ones, birds, dragons, kaiju, fish, snakes and spiders. An animal's clips are fitted to any body by its shape, so a dragon's clips also move a bat, and a fox's a cat. The video shows a clip on Mesh2Motion's own figure; tick the ones you want, then Apply to fit them to yours, in a few seconds each.</p>
     <div class="bar">

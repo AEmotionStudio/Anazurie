@@ -2001,3 +2001,31 @@ In the stage, all six clips: the wizard's Pick Up kept its arms (stretch 1.91, f
 **Seen** in Blender: close-ups of the wizard's Pick Up and Kneel, with NeDO, before and after: the robe is outside the sleeves in both, and the folds differ little.
 
 **Test:** an arm's tube is no wider than an arm for the model's height, the legs and a narrow upper arm keep their width, and with no height given nothing is capped.
+
+### The pirate's coat in Pick Up (2026-12-21)
+
+The pirate's Pick Up kept the springs, because NeDO tore his coat, and it tore with or without the arm tubes:
+
+| Setting | Stretch over runs (tears at 3.0) |
+|---|---|
+| with the arm tubes | 2.1, 3.9, 4.4, 4.8, 5.7, 7.0 |
+| without arm tubes | 3.7, 5.3, 7.0 |
+
+The tear came as he stood up out of the squat, about frames 41 to 56, on the coat's left side. Torn strands were thrown up to his head.
+
+**What it was not.**
+- *The knees:* at most about 20 cloth vertices ever lay against both a thigh tube and a shin tube.
+- *The shins' width:* his right shin bone holds skin up to 74 cm away (the rig weights of the TODO about his shins), so its capsule fell back to half his hips, 106 mm. With the shin tubes capped at 0.03 of the height, 3 of 8 runs held.
+- *The solver:* a time step of 1/600 s tore in 4 of 4 runs, and 60 iterations a step instead of 30 tore in 3 of 4.
+
+**What it was.** In NeDO's own metrics, the attachment energy rose from 0.6 to 57 as he stood, while the cloth's contact with the tubes stayed at zero. NeDO pins the cloth's top edge to triangles of the body where the mesh joins it, posed each frame. On the pirate and the wizard, the Clothes step had bound some of those body vertices to the cloth bones (up to fully; on the dancer, 4 % at most). NeDO runs after the springs, so those pins swung with the springs' cloth bones while their neighbours went with the thigh. Neighbouring pins came apart up to 7.6 times their distance at rest, and pulled the coat's top apart. NeDO's body is now posed with the weights from before the Clothes step, which Animate already passes on. The pins then stretch at most 1.7 times, as skin does in a squat.
+
+**Measured.**
+- *The pirate's Pick Up alone,* five runs: stretch 1.16, 1.21, 1.26, 1.67 and 1.73, fit 13 to 14 mm (17 to 27 before).
+- *In the stage, all six clips on each character:*
+  - The pirate keeps NeDO in every clip, for the first time in Pick Up (stretch 1.64). His fits are closer (walk 12.7 to 10.0 mm, jog 20.5 to 16.0, the rest 13 to 14).
+  - The wizard's fits are within 1.4 mm of before.
+  - The dancer's fits are within 0.9 mm of before.
+- *The wizard's jog with the arm tubes,* still borderline as before (TODO): 2.44, 3.63 and 2.62 in three reruns, against 2.28 to 2.97 before this change. When it tears, it runs again without them (2.48).
+
+**Seen** in Blender: the pirate's Pick Up, Kneel, Jog and Walk with NeDO. The coat is whole through the squat and as he stands. The loose bits of shin and foot bone are the rig's (TODO), as with the springs.

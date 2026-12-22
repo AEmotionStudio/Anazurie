@@ -485,6 +485,7 @@ def main() -> None:
     o_anchor = (new_v[o_tri] * o_bary[..., None]).sum(1)
     o_offset = np.einsum("nji,nj->ni", triangle_basis(new_v[o_tri]), to_m(pos[others]) - o_anchor)
     w = weights / np.maximum(weights.sum(axis=1, keepdims=True), 1e-12)
+    body_w = old_weights / np.maximum(old_weights.sum(axis=1, keepdims=True), 1e-12)
     rides = np.isin(fit_idx, others)
     # with no legs under the cloth, the feet it covers at rest must stay under it
     feet = np.zeros(0, int)
@@ -509,7 +510,10 @@ def main() -> None:
             if f < 0:
                 tubes_now = tube_v.copy()
             else:
-                blend = np.einsum("vb,bij->vij", w, moved[f])
+                # the body as it was bound before the clothes stage: the cloth is attached where the mesh joins it,
+                # and the clothes stage gave some of the body there to the cloth bones, which would carry the
+                # attachments with the springs' swing and pull them apart (7 times on the pirate, squatting)
+                blend = np.einsum("vb,bij->vij", body_w, moved[f])
                 mesh = np.einsum("vij,vj->vi", blend[:, :3, :3], pos) + blend[:, :3, 3]
                 tubes_now = np.einsum("vij,vj->vi", moved[f][tube_owner][:, :3, :3], tube_v) + moved[f][tube_owner][:, :3, 3]
                 if tubes:

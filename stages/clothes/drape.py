@@ -363,10 +363,11 @@ def kabsch(p: np.ndarray, q: np.ndarray, s: np.ndarray) -> np.ndarray:
 
 
 def fit_bones(pos: np.ndarray, weights: np.ndarray, moved: np.ndarray, cloth: list[int], idx: np.ndarray,
-              target: np.ndarray, sweeps: int = SWEEPS) -> np.ndarray:
+              target: np.ndarray, sweeps: int = SWEEPS, importance: np.ndarray | None = None) -> np.ndarray:
     """The cloth bones' motions (world @ inverse rest, [bones, 4, 4] with the rest as given in `moved`) that bring the
-    vertices `idx` skinned closest to `target`, one bone at a time."""
+    vertices `idx` skinned closest to `target`, one bone at a time; each vertex counting `importance` times (1)."""
     m = moved.copy()
+    importance = np.ones(len(pos)) if importance is None else importance
 
     def skin(ms, rows):
         blend = np.einsum("vb,bij->vij", weights[rows], ms)
@@ -380,7 +381,7 @@ def fit_bones(pos: np.ndarray, weights: np.ndarray, moved: np.ndarray, cloth: li
             others = m.copy()
             others[c] = 0.0
             q = (target[own] - skin(others, own)) / weights[own, c][:, None]
-            m[c] = kabsch(pos[own], q, weights[own, c] ** 2)
+            m[c] = kabsch(pos[own], q, weights[own, c] ** 2 * importance[own])
     return m
 
 

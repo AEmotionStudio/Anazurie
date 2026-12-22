@@ -48,6 +48,7 @@ from riglib import BONES, Rig, draw, edges_of, humanoid, rotation, shortest_turn
 from stagelib import Stage  # noqa: E402
 
 import beasts  # noqa: E402
+import clearance  # noqa: E402
 import cloth as nedo_cloth  # noqa: E402
 import creature  # noqa: E402
 import library  # noqa: E402
@@ -1141,6 +1142,18 @@ def main() -> None:
     draped = drape_cloth(stage, rig, clips, weights, doubts)
     if draped:
         lap("cloth")
+
+    # Last, the cloth kept off the arms where a hand went into it, with springs and NeDO alike (clearance.py).
+    if nedo_cloth.cloth_bones(rig) and clearance.arm_capsules(rig, nedo_cloth.cloth_bones(rig)):
+        stage.progress("cloth", 0.92, "Keeping the cloth off the arms")
+        for clip in clips:
+            kept = clearance.keep_off_arms(rig, clip, bool(clip["metrics"].get("looped")))
+            clip["metrics"]["arms"] = kept
+            if kept.get("frames_kept_off"):
+                clip["shapes"] = springs.shapes(rig, clip, weights)
+                clip["metrics"]["below_floor"], clip["metrics"]["below_floor_part"] = below_floor(
+                    rig, weights, clip["shapes"], float(rig.positions[:, 1].min()))
+        lap("arms")
 
     stage.progress("write", 0.93, "Writing the animated model")
     out = stage.out_dir / "animated.glb"

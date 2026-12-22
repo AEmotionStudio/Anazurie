@@ -39,7 +39,7 @@ choices = ["springs", "nedo"]
 label = "Motion"
 help = """
 How the cloth moves in the clips.
-springs: the chains swing after the legs. Quick, on any computer.
+springs: the chains swing after the legs, and where a hand or an arm reaches into the cloth, the cloth is put back outside it. Quick, on any computer.
 nedo: NeDO simulates the cloth against the legs, the arms and the floor on the graphics card (about 10 seconds a clip) and puts the result back on the same bones, so the exports are the same kind of file. It hangs and folds more naturally, most of all on long dresses, and the hands push the cloth aside instead of going into it. Where NeDO fails on a clip, the springs' swing stays.
 """
 

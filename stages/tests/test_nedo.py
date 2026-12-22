@@ -1,6 +1,7 @@
 """The NeDO motion for loose cloth, without NeDO: what the clothes stage hands over, the garment's mesh made ready for the
 solver (welded, its joins found, short edges collapsed, unheld pieces left out), the clip's timeline and loop seam, the fit of
-the cloth bones to the simulated cloth, and its tracks turned back into the same bones' places."""
+the cloth bones to the simulated cloth, and its tracks turned back into the same bones' places; and the cloth kept off the
+arms afterwards, with the springs as with NeDO."""
 
 import sys
 
@@ -13,6 +14,7 @@ clothes = load("clothes")
 import drape  # noqa: E402
 
 animate = load("animate")
+import clearance  # noqa: E402
 import cloth  # noqa: E402
 import springs  # noqa: E402
 from riglib import Rig  # noqa: E402
@@ -343,3 +345,106 @@ def test_an_arm_tube_narrows_where_it_comes_near_a_leg_or_the_floor():
     assert np.allclose(widths(out[2]), .01, atol=1e-4)
     deep = drape.narrowed([leg, drape.tube(np.array([.04, .3, 0.]), np.array([.3, .3, 0.]), .03)[0]], [False, True], 0.0, .02)
     assert np.isclose(widths(deep[1])[0], drape.NARROWEST * .03)
+
+
+# -- the cloth kept off the arms ---------------------------------------------------------------------------------------
+
+
+def test_cloth_inside_an_arm_goes_straight_out_from_its_bone():
+    world = np.tile(np.eye(4), (2, 1, 1))
+    world[1, :3, 3] = [1, 0, 0]  # an arm along x, 5 cm thick
+    v = np.array([[.5, .02, 0], [.5, 0, .049], [.5, .052, 0], [.5, .06, 0], [-.01, 0, 0], [.5, .01, 0]])
+    on_cloth = np.array([True, True, True, True, True, False])
+    out, deepest, went, share = clearance.pushed_out(v, world, [(0, 1, .05)], on_cloth, .005)
+    # inside, and in the room beyond, out to the room's edge; further out, past the shoulder, or skin: left be
+    assert went.tolist() == [True, True, True, False, False, False]
+    assert np.allclose(out[:3], [[.5, .055, 0], [.5, 0, .055], [.5, .055, 0]]) and np.allclose(out[3:], v[3:])
+    assert np.isclose(deepest, .03)
+    assert np.allclose(share[:3], [1, 1, .6])
+    assert clearance.pushed_out(v[3:5], world, [(0, 1, .05)], on_cloth[3:5], .005)[1] == -np.inf
+
+
+def test_a_steady_correction_stays_and_a_loop_is_smoothed_round_its_seam():
+    frames = 13
+    delta = np.tile(np.eye(4), (frames, 2, 1, 1))
+    delta[:, 0] = turn([0, 0, 1], 20)
+    delta[:, 0, :3, 3] = [.01, 0, 0]
+    delta[1, 1] = turn([1, 0, 0], 30)  # one bone corrected in one frame, by the loop's seam
+    out = clearance.smoothed(delta, looped=False)
+    assert np.allclose(out[:, 0], delta[:, 0])
+    assert 0 < np.degrees(np.arccos((np.trace(out[1, 1, :3, :3]) - 1) / 2)) < 30
+    assert np.allclose(out[-3, 1], np.eye(4))
+    # looped, the last frame is the first again: the correction reaches round to the end
+    assert not np.allclose(clearance.smoothed(delta, looped=True)[-3, 1], np.eye(4))
+
+
+def test_a_vertex_that_counts_more_is_fitted_closer():
+    pos = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1.]])
+    weights = np.ones((len(pos), 1))
+    target = pos.copy()
+    target[4] += [0, 0, .3]  # one vertex wanted elsewhere, the rest where they are
+
+    def miss(importance):
+        m = drape.fit_bones(pos, weights, np.eye(4)[None], [0], np.arange(len(pos)), target, importance=importance)
+        return np.linalg.norm(pos[4] @ m[0, :3, :3].T + m[0, :3, 3] - target[4])
+
+    assert miss(np.array([1, 1, 1, 1, 100.])) < miss(None) / 5
+
+
+def reaching_into_the_skirt(tmp_path, held=6):
+    """The dressed figure leaning left, its left arm lowered into the skirt over 6 frames and held there."""
+    from scipy.spatial.transform import Rotation
+    from test_clothes import clothes as clothes_stage
+
+    model = skinlib.Model(dressed(tmp_path, hem=.25))
+    clothes_stage.dress(model, 8)
+    skinlib.write(model, tmp_path / "clothed.glb")
+    rig = Rig(tmp_path / "clothed.glb")
+    bones = cloth.cloth_bones(rig)
+    # the block figure has no skin on its arms to measure: capsules as the clothes stage would write them
+    rig.doc["nodes"][rig.joint_nodes[bones[0]]]["extras"]["colliders"] += [["LeftArm", "LeftForeArm", .03],
+                                                                           ["LeftForeArm", "LeftHand", .03]]
+    ramp = np.r_[np.linspace(0, 1, 6), np.ones(held)][:, None]
+    turns = {"Spine": Rotation.from_euler("z", -25 * ramp, degrees=True).as_quat(),
+             "LeftArm": Rotation.from_euler("z", -60 * ramp, degrees=True).as_quat()}
+    return rig, still_clip(rig, np.tile([0, .5, 0], (len(ramp), 1)), turns)
+
+
+def in_the_arms(rig, clip):
+    """How deep the cloth goes into the arms in each frame (0 when it is out)."""
+    bones = cloth.cloth_bones(rig)
+    on = rig.weights[:, bones].sum(axis=1) > .5
+    deep = []
+    for posed in springs._posed(rig, clip):
+        moved = posed @ np.linalg.inv(rig.rest_world)
+        v = springs.skinned(rig, rig.weights, moved[:, :3, :3], posed[:, :3, 3])
+        deep.append(max(clearance.pushed_out(v, posed, clearance.arm_capsules(rig, bones), on, 0.0)[1], 0.0))
+    return np.array(deep)
+
+
+def test_a_hand_in_the_skirt_is_kept_out_and_the_cloth_held_still_while_it_stays(tmp_path):
+    rig, clip = reaching_into_the_skirt(tmp_path)
+    bones = cloth.cloth_bones(rig)
+    assert clearance.arm_capsules(rig, bones) == [(rig.names.index("LeftArm"), rig.names.index("LeftForeArm"), .03),
+                                                  (rig.names.index("LeftForeArm"), rig.names.index("LeftHand"), .03)]
+    before = springs._posed(rig, clip)
+    deep = in_the_arms(rig, clip)
+    assert deep.max() > .01 and (deep > .01).sum() == 7
+    kept = clearance.keep_off_arms(rig, clip, looped=False)
+    assert kept["frames_kept_off"] >= 7 and kept["arms_in_mm"][0] > 15 and kept["arms_in_mm"][1] < 1
+    assert in_the_arms(rig, clip).max() < .001
+    # only the cloth bones get new tracks; while the arm is held still, so is the cloth
+    assert set(clip["place"]) - {rig.names.index("Hips")} <= set(bones)
+    world = springs._posed(rig, clip)[:, bones]
+    assert np.abs(world[-1] - world[-3]).max() < 1e-3
+    # the skirt's far side, nowhere near the arm, stays where it hung
+    right = [k for k in bones if rig.rest_world[k, 0, 3] < -.05]
+    assert len(right) >= 8 and np.abs(springs._posed(rig, clip)[:, right, :3, 3] - before[:, right, :3, 3]).max() < .01
+
+
+def test_no_arms_nothing_to_keep_off(tmp_path):
+    rig, clip = reaching_into_the_skirt(tmp_path)
+    rig.doc["nodes"][rig.joint_nodes[cloth.cloth_bones(rig)[0]]]["extras"]["colliders"] = [["LeftUpLeg", "LeftLeg", .04]]
+    tracks = {k: q.copy() for k, q in clip["tracks"].items()}
+    assert clearance.keep_off_arms(rig, clip, looped=False) == {}
+    assert all(np.array_equal(clip["tracks"][k], q) for k, q in tracks.items())

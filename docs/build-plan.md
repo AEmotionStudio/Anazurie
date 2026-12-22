@@ -1921,3 +1921,53 @@ Only the legs and the floor were colliders. In the walk and the jog that did not
 **What is left with NeDO.** In NeDO's own cloth, nothing comes into the dancer's arm tubes beside them, apart from 7 mm at a fingertip in Pick Up; the 25 mm in the export is the fit of the cloth bones, which cannot follow a dent the hand makes. On the wizard the robe goes 5 cm through his forearm's tube in Pick Up: the tube is as wide as his sleeve (44 mm against the dancer's 31), and squatting it presses on his knee (TODO).
 
 **Measured** on the walk and the jog, NeDO, with Clothes, Animate and the renders run again: fits within run-to-run differences of before (dancer walk 20 mm; wizard 26 / 40; pirate 12 / 22), no cloth in the arms, the same seconds a clip (7 to 13). The dancer's jog keeps the springs as before (shoes 34 cm out). **Seen** in Blender: all three as before.
+
+### The cloth kept off the arms, after the springs (2026-12-21)
+
+With springs the hands still went into a long dress (see above): its bones swing at most 15° from where the legs carry them, and the cloth hangs 45 to 93 mm outside them, so a hand reaching down comes in between the bones and the cloth. The cloth deepest in the arms is held by three or more bones at once, where the chains blend (no bone holds it by more than 0.3 to 0.4), so no single bone can be kept out of the hands in its place.
+
+**What was built.** A pass in Animate after the swing, and after NeDO (`stages/animate/clearance.py`). In each frame where skinned cloth is inside an arm's capsule, or within 3 mm of it (0.3 % of the height), that cloth is pushed straight out from the bone to 3 mm outside the capsule. The cloth bones holding it are then fitted to that, one bone at a time, as NeDO's cloth is fitted back (`fit_bones` in `drape.py`, which now takes a weight for each vertex). In the fit, the rest of the cloth is held where the clip had it, and a pushed vertex counts up to 300 times as much, the more the deeper it was. There are up to 8 rounds of pushing and fitting a frame. The corrections are then smoothed over about a sixth of a second (σ 2 frames, round the seam on a loop), and any frame still in the arms is fitted once more, starting from its smoothed correction. The bones get turns and places, like NeDO's, and every clip keys them all (`keyed_alike`).
+
+**Measured** on the exported clips, with Clothes and Animate run again, all six clips each. The table gives the deepest cloth in the arms in mm at a height of 1.7 m, with the frames deeper than 1 cm in brackets. The measure is the one from the arms section above, which counts only cloth beside a bone. The pirate's before is the pass's own measure.
+
+| | Dance Reach Hip | Pick Up | Kneel | Sitting_Idle | Walk / Jog |
+|---|---|---|---|---|---|
+| dancer, springs | 28 (13) → 2 | 44 (23) → 2 | 10 → 0 | 24 (all 62) → 0 | 0 / 0 |
+| wizard, springs | 23 (4) → 0 | 69 (20) → 3 | 43 (45) → 8 | 43 (all 62) → 6 | 7 → 0 / 0 |
+| pirate, springs | 32 → 1 | 20 → 0 | 34 → 1 | 0 | 0 / 0 |
+| dancer, NeDO | 28 → 5 | 20 → 0 | 0 | 0 | 0 / springs |
+| wizard, NeDO | 0 | 61 → 0 | 0 | 0 | 0 / 0 |
+
+How much the cloth's motion changed, springs. "Jerk" is the largest second difference of any cloth vertex from frame to frame, in mm, before → after, given as its maximum and 90th percentile. "Rest moved" is the 90th percentile of every cloth vertex's distance from where it was, in its worst frame.
+
+| | Jerk max | Jerk p90 | Rest moved (mm) |
+|---|---|---|---|
+| dancer: Reach Hip / Pick Up / Kneel / Sitting | 67→96 / 209→209 / 45→45 / 0→0 | 24→42 / 66→80 / 17→17 / 0→0 | 7 / 28 / 1 / 13 |
+| wizard: Reach Hip / Pick Up / Kneel / Sitting | 101→101 / 160→160 / 154→177 / 0→5 | 23→23 / 66→78 / 24→63 / 0→1 | 2 / 25 / 17 / 31 |
+| walks and jogs, all | unchanged | unchanged | 0 to 1 |
+
+The pass takes 0.4 to 12 seconds a clip where the arms reach the cloth: the most for a sitting clip, whose every frame is corrected. A clip where they never come near costs nothing.
+
+**What was tried on the way.** The measures are the dancer's and the wizard's, before → after:
+- *Single cloth bones kept out inside the springs*, sampled where the cloth hangs: no change, as the deepest cloth is blended.
+- *A linear least-squares correction of all the cloth bones at once* was unstable: jerk up to 1,460.
+- *Fitting without holding the rest of the cloth in place* let it drift: the cloth away from the hands moved 118 mm (99th percentile). It is now held where it was.
+- *Starting each frame from the last frame's correction*, to keep a still pose still, carried corrections into frames where the hand had moved on. On the dancer's Reach Hip, a frame went from 14 to 28 mm; on Pick Up, jerk rose from 209 to 907. Each frame now starts from no correction, and smoothing does the rest.
+- *Pushing along the cloth's own way out from its bones*, outward or inward, instead of straight out from the arm bone, was worse everywhere: the wizard's Pick Up had jerk 160 → 1,171, and outward only left 74 mm in.
+- *Smoothing alone* thinned the corrections where the hand went deepest (wizard's Pick Up 42 mm, Kneel 31). Hence the second fit after smoothing. More rounds of smoothing and fitting, or a light smoothing after the second fit, traded the depth back for jerk (dancer's Pick Up: 724 to 1,274). Widening each correction over nearby frames before smoothing was no better.
+- *How much a pushed vertex counts:*
+  - 1000 times turned cloth bones by up to 166° and flung the rest of the cloth: it moved up to 73 mm, and jerk reached 724.
+  - 100 times left the wizard 12 to 15 mm in while sitting and kneeling, in every frame of the sitting clip.
+  - 300 times is used.
+
+**Seen** in Blender: close-ups of the deepest frame of each clip, before and after, from three sides.
+- Before: the dancer's fingers sank into her dress at the hip and in her lap, and the wizard's into his robe on his knee and in his lap.
+- After: the hands rest on the cloth.
+- In the dancer's Pick Up, dark streaks on her chest are the same before and after.
+
+**Tests:** five new ones (`test_nedo.py`):
+- cloth goes straight out of an arm's capsule, the room beyond it included, and cloth past its ends is left alone;
+- smoothing keeps a steady correction and reaches round a loop's seam;
+- a vertex that counts more is fitted closer;
+- on the block figure, leaning with its arm lowered into its skirt, the cloth is out of the arm afterwards, still while the arm is held, and the skirt's far side stays where it hung;
+- with no arm capsules, nothing changes.

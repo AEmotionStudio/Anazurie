@@ -17,7 +17,7 @@ The best try is used, unless the settings name another; all are drawn side by si
 or a new texture on the same model, does not run the model again. The chosen try's weights are tidied: vertices that share a
 position (split along UV seams) get the same weights, so seams do not open
 when the model bends; the weights are smoothed a little; small loose parts
-follow one bone; weak influences are dropped. Two pictures are written: the skeleton over the model, and the model
+move as one block; weak influences are dropped. Two pictures are written: the skeleton over the model, and the model
 in a test pose with any torn faces marked.
 
 The model run is on the graphics card (about 1 GB). Everything else is numpy,
@@ -56,7 +56,9 @@ COMFY_MODELS = ROOT / "models" / "comfy"
 CHECKPOINTS = {"full": "skintokens_bf16.safetensors", "int8": "skintokens_int8_convrot.safetensors"}
 
 WEAK = 0.02  # influences below this are dropped
-SMALL_PART = 0.08  # a loose part with fewer than this share of the vertices follows one bone
+SMALL_PART = 0.08  # a part with fewer than this share of the vertices is loose
+LONG_PART = 0.1  # a loose part longer than this share of the model may be a limb or a sleeve,
+ONE_BONE = 0.9  # which bends, unless one bone is the strongest on this share of it
 
 # The test pose of a two-legged character: degrees about the x, y and z axes, for the left side (mirrored for the right).
 POSE = {0: (0, 0, 0), 1: (10, 15, 0), 2: (15, 30, 0), 3: (0, 0, -40), 4: (0, -60, 0), 5: (0, 0, 20), 6: (-50, 0, 8), 7: (70, 0, 0), 8: (-20, 0, 0)}
@@ -249,14 +251,24 @@ def smoothed(weights: np.ndarray, place: np.ndarray, faces: np.ndarray, passes: 
 def tidy(rig: Rig, passes: int) -> tuple[np.ndarray, dict]:
     place = welded(rig.positions)
     weights = smoothed(same_at_seams(rig.weights, place), place, rig.faces, passes)
-    # Small loose parts (a pouch, a button, an ear ring) follow the bone that holds most of them.
+    # Loose parts. A long one that several bones hold is a limb of its own (a skeleton's leg from hip to ankle, a hand in
+    # a sleeve) and bends as the model meant it to. Any other moves as one block: a long one (hair, a robot's arm) on its
+    # bone, a small one (a pouch, a button, an ear ring) with the mean of its weights, as on one bone alone it leaves
+    # the surface it sits on wherever that follows two.
     part = parts_of(place, rig.faces)
     sizes = np.bincount(part)
-    rigid = 0
+    extent = float(np.ptp(rig.positions, axis=0).max())
+    rigid = bending = 0
     for p in np.flatnonzero(sizes < SMALL_PART * len(part)):
         members = part == p
-        weights[members] = 0.0
-        weights[members, int(np.argmax(rig.weights[members].sum(axis=0)))] = 1.0
+        long = np.linalg.norm(np.ptp(rig.positions[members], axis=0)) > LONG_PART * extent
+        if long and np.bincount(rig.weights[members].argmax(axis=1)).max() < ONE_BONE * sizes[p]:
+            bending += 1
+            continue
+        together = weights[members].mean(axis=0)
+        if long:
+            together = np.eye(weights.shape[1])[int(np.argmax(rig.weights[members].sum(axis=0)))]
+        weights[members] = together
         rigid += 1
     weights = weights / np.maximum(weights.sum(axis=1, keepdims=True), 1e-12)
     strongest = weights.max(axis=1, keepdims=True)
@@ -264,7 +276,7 @@ def tidy(rig: Rig, passes: int) -> tuple[np.ndarray, dict]:
     top = np.sort(weights, axis=1)[:, -4][:, None] if weights.shape[1] > 4 else 0.0
     weights[weights < top] = 0.0
     weights = same_at_seams(weights / np.maximum(weights.sum(axis=1, keepdims=True), 1e-12), place)
-    return weights, {"parts": int(len(sizes)), "parts_made_rigid": rigid,
+    return weights, {"parts": int(len(sizes)), "parts_made_rigid": rigid, "parts_that_bend": bending,
                      "influences_per_vertex": round(float((weights > 0).sum(axis=1).mean()), 2)}
 
 

@@ -2430,3 +2430,36 @@ a cat, good while it is whole in the picture; two people walking to the camera, 
 
 **Not tested.** Birds, dragons, snakes and other bodies without four legs or two; a camera that travels with an animal; phone videos turned on their side. GEM-X for people is still to be compared.
 The weights and T5 come from their own pages: they are not in our mirror. Scripts and pictures: `3DStudio-trials/mocapanything/check/`.
+
+### Loose pieces of a model in motion (2026-12-25)
+
+**The fault.** The pirate's shins and feet came apart in the walk and the jog. His right leg is one loose piece from hip to ankle, and so is each foot. `tidy` in `stages/rig/run.py` tied every loose piece with under 8 % of the vertices to its strongest bone: the leg to the shin, the feet to the toes. SkinTokens' own weights were right. The same rule had tied the swordsman's hands to one index finger bone each.
+
+**The rule now**
+
+| Loose piece (under 8 % of the vertices) | Weights |
+|---|---|
+| Longer than a tenth of the model, and no bone is the strongest on 90 % of it | Its own: it bends |
+| Longer than a tenth, held by one bone (hair, a robot's arm) | That bone, as before |
+| Shorter (button, eye, pouch) | The mean of its own, the same for the whole piece |
+
+**Measured** on 12 characters with loose pieces, in their own clips without Idle: how far a piece moves from what it touches at rest (90 % of the touching points stay within this, worst frame), in % of the height. The weights were made again with the seeds used before; for ten of the twelve the finished rigs were identical to the old ones, and the robot and the dog come from the `turned` run.
+
+| Piece | Before | Now |
+|---|---|---|
+| Pirate, right leg | 30.4 | **0.3** |
+| Pirate, feet | 2.9, 3.1 | 0.1, 0.3 |
+| Wizard, end of the belt | 6.8 | 0.7 |
+| Knight, elbow guards | 5.8, 1.3 | 0.8, 0.4 |
+| Swordsman, forearms | 2.4, 1.9 | 0.6, 0.5 |
+| Troll, eyes | 2.1 to 3.2 | 0.1 to 0.2 |
+| Robot, buttons | 1.8 to 3.8 | 0.2 to 2.2 |
+
+One piece got worse: a pouch of the knight's, 0.65 to 0.75. The pirate was run again through Skeleton and Clips: his toes no longer go under the floor (0.8 % of the height in Idle before), and the rig's bend test tears 0.26 % instead of 0.83 %.
+
+**Tried and left out.** The mean weights for long pieces too: the pirate's leg still opened 17 %. The mean for long pieces that one bone holds: the swordsman's neck guard moved from the two plates on it.
+
+**Weak spots.** A scrap in the knight's armpit still moves 7 % (8.5 before) and changes shape there. An elbow guard bends with the elbow, as cloth would, not as metal.
+
+**Not tested.** The Clothes step and NeDO with the new weights.
+Scripts and pictures: `3DStudio-trials/loose-parts/`.

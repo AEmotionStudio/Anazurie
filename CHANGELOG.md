@@ -2,6 +2,11 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-25: loose pieces stay on the body
+
+- **Fixed: limbs that are pieces of their own came apart from the body in motion.** Skeleton tied every small loose piece to one bone. A skeleton pirate's leg, one piece from hip to ankle, swung loose of the hip, and its feet came off the ankles. Long pieces that several bones hold (a bony leg, a hand in a sleeve, a forearm, a belt's end) now bend.
+- **Buttons, eyes and pouches keep their shape and stay where they sit.** A troll's eyes no longer sink into its head as it walks. For a model made before this, run Skeleton again.
+
 ## 2026-12-25: installed from nothing on a clean Ubuntu
 
 A complete installation on a bare Ubuntu 22.04 with the commercial set of models, up to a finished animated character. What it brought to light is fixed:

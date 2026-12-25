@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 STAGES = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(STAGES), *(str(STAGES / name) for name in ("animate", "rig", "parts", "texture", "export"))]
+sys.path[:0] = [str(STAGES), *(str(STAGES / name) for name in ("animate", "rig", "parts", "texture", "export", "cutout"))]
 
 
 def load(stage: str):

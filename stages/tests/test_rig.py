@@ -191,3 +191,37 @@ def test_the_motion_model_is_told_the_animals_parts(tmp_path):
     assert creature.names_hold(rig, rig.names)
     labels = dict(zip(rig.names, creature.limb_labels(rig, rig.names, False)[0]))
     assert labels["Tail1"] == labels["Tail2"] == "Tail" and labels["Neck1"] == "Neck" and labels["RightArm"] == "Right Upper Arm" and labels["LeftToeBase"] == "Left Toe"
+
+
+def test_a_loose_limb_bends_and_a_button_stays_whole(figure):
+    """A skeleton's leg is a piece of its own from hip to ankle: tied to one bone it swung loose of the hip. A button moves as one block,
+    with the cloth under it, and long hair stays on the head."""
+    from conftest import load
+
+    rig = Rig(figure)
+    bone = {name: k for k, name in enumerate(rig.names)}
+
+    def piece(line, radius, weigh):
+        points, faces = tube(np.asarray(line, float), radius)
+        weights = np.zeros((len(points), len(rig.names)))
+        for name, share in weigh(points).items():
+            weights[:, bone[name]] = share
+        return points, faces, weights
+
+    def upper(points):
+        return np.clip((points[:, 2] - .22) / .1, 0, 1)
+
+    # Lines run along Z, as tube() draws in the XZ plane; only their length and weights matter here.
+    body = piece([(0, .5, z) for z in np.linspace(-.5, .5, 120)], .1, lambda p: {"Hips": 1.0})
+    leg = piece([(.08, .3, z) for z in np.linspace(.05, .48, 9)], .02, lambda p: {"LeftUpLeg": upper(p), "LeftLeg": 1 - upper(p)})
+    hair = piece([(0, .9, z) for z in np.linspace(0, .3, 9)], .02, lambda p: {"Head": .8, "Neck": .2})
+    button = piece([(.1, .7, z) for z in np.linspace(0, .02, 3)], .01, lambda p: {"Spine": .4 + 5 * (p[:, 2] - .01), "Spine2": .6 - 5 * (p[:, 2] - .01)})
+    pieces, starts = [body, leg, hair, button], np.cumsum([0] + [len(p[0]) for p in (body, leg, hair, button)])
+    rig.positions, rig.weights = np.concatenate([p[0] for p in pieces]), np.concatenate([p[2] for p in pieces])
+    rig.faces = np.concatenate([p[1] + at for p, at in zip(pieces, starts)])
+    weights, told = load("rig").tidy(rig, 2)
+    _, leg, hair, button = (weights[a:b] for a, b in zip(starts, starts[1:]))
+    assert leg[:, bone["LeftUpLeg"]].max() > .95 and leg[:, bone["LeftLeg"]].max() > .95
+    assert np.allclose(hair[:, bone["Head"]], 1)
+    assert np.allclose(button, button[0]) and button[0, bone["Spine"]] == pytest.approx(.4, abs=.05)
+    assert (told["parts_that_bend"], told["parts_made_rigid"]) == (1, 2)

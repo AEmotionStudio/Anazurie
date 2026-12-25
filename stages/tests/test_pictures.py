@@ -45,6 +45,19 @@ def test_the_texture_follows_the_drawn_sides(stage_of, tmp_path):
     assert list(texture.drawn_views(stage_of("texture", {}, made))) == ["back"]
 
 
+def test_side_pictures_reach_the_camera_on_their_side():
+    """UltraTex ties a picture to a camera by its place in the orbit: front, "right", back, "left". The orbit turns from +Z
+    towards +X, which is the own left of an object that faces +Z."""
+    texture = load("texture")
+    p = {"view_resolution": 1024, "texture_size": 2048, "seed": 1, "front_yaw": 0, "camera_distance": 2, "camera_fov": 35, "fill_unseen": True,
+         "metallic_roughness": False, "steps_albedo": 4}
+    graph = texture.build_workflow(p, "mesh.glb", "front.png", {view: f"{view}.png" for view in texture.EXTRA_VIEWS})
+    assert graph["rig"]["inputs"]["yaw"] == 360.0
+    slots = graph["conditioning"]["inputs"]
+    shown = {slot: graph[f"{slots[f'extra_views.{slot}'][0]}_load"]["inputs"]["image"] for slot in texture.EXTRA_VIEWS}
+    assert shown == {"right": "left.png", "left": "right.png", "back": "back.png", "top": "top.png", "bottom": "bottom.png"}
+
+
 def test_the_detail_pass_stays_within_the_graphics_memory():
     geometry = load("geometry")
     assert 75000 < geometry.tokens_that_fit(10800, 1024) < 78000

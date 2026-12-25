@@ -208,7 +208,7 @@ POOR = ("No usable skeleton came out of {tries} tries, so the model goes on with
         "You can also run this step again with a new seed, or put the bones right yourself: show Skeleton to correct and press Place bones.")
 FACES = {"forward": 0.0, "right": 90.0, "left": -90.0, "away": 180.0}  # degrees, for what the setting says
 TURNED = ("The model was seen from the side, so it was turned by {degrees} degrees to face forward. If it faces the wrong way now, "
-          "set Faces in the Rig settings and run this step again.")
+          "set Faces in the Skeleton settings and run this step again.")
 UNPAINTED = ("The weights you painted belong to another skeleton or an earlier shape of this model, so they were not used. "
              "Paint them again on this one.")
 OTHER = ("The joints you placed belong to another skeleton or an earlier shape of this model, so they were not used. "

@@ -1,5 +1,5 @@
 name = "clothes"
-title = "Clothes"
+title = "Loose cloth"
 description = "Optional. Finds loose cloth below a rigged character's hips (skirts, dresses and robes to the floor, coat tails, loincloths) and hangs chains of spring bones in it, so that it sways when the character moves. The legs keep the cloth out of them; trousers and body suits are left alone."
 order = 9
 command = [".venv/bin/python", "run.py"]

@@ -1,5 +1,5 @@
 name = "parts"
-title = "Parts"
+title = "Separate parts"
 description = "Optional. Splits the finished model into separate pieces, such as head, arms and base, each one closed where it was cut. For printing in pieces, recolouring, or taking a model apart. Rigged and animated models are not split."
 order = 12
 command = [".venv/bin/python", "run.py"]

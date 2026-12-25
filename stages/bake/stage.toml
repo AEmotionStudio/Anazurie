@@ -1,5 +1,5 @@
 name = "bake"
-title = "Detail bake"
+title = "Fine detail"
 description = "Stores the fine surface detail of the full mesh in a normal map (a picture that tells the light how to fall), so a lighter model still looks detailed."
 order = 4
 command = [".venv/bin/python", "run.py"]

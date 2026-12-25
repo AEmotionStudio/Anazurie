@@ -205,7 +205,7 @@ export class SettingsForm {
     for (const stage of this.stages) {
       for (const setting of visibleSettings(stage)) {
         const name = plain(`${setting.label ?? ""} ${setting.key}`);
-        const all = plain(`${name} ${stage.title} ${stepName(stage)} ${(setting.choices ?? []).join(" ")} ${setting.help ?? ""}`);
+        const all = plain(`${name} ${stage.name} ${stage.title} ${stepName(stage)} ${(setting.choices ?? []).join(" ")} ${setting.help ?? ""}`);
         if (words.every((w) => name.includes(w))) inName.push({ stage, setting });
         else if (words.every((w) => all.includes(w))) elsewhere.push({ stage, setting });
       }

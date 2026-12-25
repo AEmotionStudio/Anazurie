@@ -1,6 +1,6 @@
 name = "enhance"
-title = "Enhance"
-description = "Optional. Redraws your picture, from the same angle, as a relief image that brings out fine surface detail: armour edges, engraving, folds. The detail pass follows it instead of the picture. To improve the sides and back, use Turnaround instead."
+title = "Detail reference"
+description = "Optional. Redraws your picture, from the same angle, as a relief image that brings out fine surface detail: armour edges, engraving, folds. The detail pass follows it instead of the picture. To improve the sides and back, use Four views instead."
 order = 0
 command = [".venv/bin/python", "run.py"]
 

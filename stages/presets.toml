@@ -39,7 +39,7 @@ enabled = true
 [[preset]]
 name = "animated-character"
 title = "Animated character"
-description = "The game character, plus animation clips written from text and fitted to its skeleton: idle, walk and run unless the Animate settings say otherwise. For two-legged characters: a photo is first redrawn in a neutral pose, so tick the check box to look at it before going on. For an animal, switch Neutral pose off, write your own clips in the Animate settings and add UniMate to your models. Needs LATO.2, SkinTokens, HY-Motion or Kimodo, and FLUX.2 klein or Qwen-Image among your models. About six minutes slower than a plain model."
+description = "The game character, plus animation clips written from text and fitted to its skeleton: idle, walk and run unless the Clips settings say otherwise. For two-legged characters: a photo is first redrawn in a neutral pose, so tick the check box to look at it before going on. For an animal, switch Neutral pose off, write your own clips in the Clips settings and add UniMate to your models. Needs LATO.2, SkinTokens, HY-Motion or Kimodo, and FLUX.2 klein or Qwen-Image among your models. About six minutes slower than a plain model."
 
 [preset.settings.pose]
 enabled = true

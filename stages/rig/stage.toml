@@ -1,5 +1,5 @@
 name = "rig"
-title = "Rig"
+title = "Skeleton"
 description = "Optional. Gives the game model a skeleton, and sets which bones move which parts, so it can be posed and animated."
 order = 8
 command = [".venv/bin/python", "run.py"]

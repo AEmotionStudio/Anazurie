@@ -53,8 +53,8 @@ def turnaround_views(stage: Stage) -> dict[str, Path]:
     made = json.loads(result.read_text()).get("outputs", {}) if result.is_file() else {}
     views = {view: stage.job_path(made[f"view_{view}"]) for view in PIXAL3D_VIEWS if made.get(f"view_{view}")}
     if "front" not in views or len(views) < 2 or not all(path.is_file() for path in views.values()):
-        raise SystemExit(f"{stage.name}: Pixal3D builds the rough shape from a turnaround, and this job has none. "
-                         "Switch the Turnaround stage on, or set the rough-shape model to TRELLIS.2.")
+        raise SystemExit(f"{stage.name}: Pixal3D builds the rough shape from four drawn views, and this job has none. "
+                         "Switch Four views on, or set the rough-shape model to TRELLIS.2.")
     return views
 
 

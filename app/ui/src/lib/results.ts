@@ -164,7 +164,7 @@ export const RESULTS: Kind[] = [
     key: "turnaround.sheet",
     label: "Four views",
     group: "pictures",
-    tip: "The object drawn from the front, left, back and right. Only the Pixal3D rough-shape model builds from these views. If one is wrong, the shape will be too: use Draw another turnaround while the job waits, or run the job again with a new seed for Four views.",
+    tip: "The object drawn from the front, left, back and right. Only the Pixal3D rough-shape model builds from these views. If one is wrong, the shape will be too: use Draw the four views again while the job waits, or run the job again with a new seed for Four views.",
   },
   {
     key: "cutout.cutout",

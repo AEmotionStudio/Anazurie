@@ -167,22 +167,22 @@ A job passes through nineteen stages, one at a time. Each stage is a separate pr
 | Picture from text (optional) | `stages/concept` | Draws a picture from a description, with Qwen-Image 2.1, MOSS-Image or FLUX.2 klein 4B | about 30 s |
 | Neutral pose (optional) | `stages/pose` | Redraws a two-legged character upright with its arms away from its body, with FLUX.2 klein 4B or Qwen-Image 2.1 | about 30 s |
 | Cut-out | `stages/cutout` | Removes the photo's background once, for every later stage, with BEN3 or BiRefNet | 6–8 s |
-| Enhance (optional) | `stages/enhance` | Photo → normal map or clay render, with Qwen-Image 2.1 or FLUX.2 klein 4B | 50–80 s |
-| Turnaround (optional) | `stages/turnaround` | Front, left, back and right views for the Pixal3D rough shape, with Qwen-Image 2.1 or FLUX.2 klein 4B | about 90 s |
-| Geometry | `stages/geometry` | TRELLIS.2 (or Pixal3D, or VecShape) rough mesh, then Direct3D-V3 1.1 (or Hi3D) detail | 4–5 min |
-| Mesh preparation | `stages/bridge` | Weld, cut away a generated ground plate (closing the soles), reduce to 300k faces, drop loose bits, normalise size | 5–10 s |
+| Detail reference (optional) | `stages/enhance` | Photo → normal map or clay render, with Qwen-Image 2.1 or FLUX.2 klein 4B | 50–80 s |
+| Four views (optional) | `stages/turnaround` | Front, left, back and right views for the Pixal3D rough shape, with Qwen-Image 2.1 or FLUX.2 klein 4B | about 90 s |
+| Shape | `stages/geometry` | TRELLIS.2 (or Pixal3D, or VecShape) rough mesh, then Direct3D-V3 1.1 (or Hi3D) detail | 4–5 min |
+| Clean-up | `stages/bridge` | Weld, cut away a generated ground plate (closing the soles), reduce to 300k faces, drop loose bits, normalise size | 5–10 s |
 | Texture | `stages/texture` | UV unwrap on the GPU, UltraTex or TRELLIS.2 colours, PBR maps | 75–90 s |
-| Detail bake | `stages/bake` | Normal map from the full-detail mesh, on the CPU | about 10 s |
+| Fine detail | `stages/bake` | Normal map from the full-detail mesh, on the CPU | about 10 s |
 | Low-poly mesh (optional) | `stages/retopo` | LATO.2 rebuilds the prepared mesh as a game mesh, part by part when PartLLM is set up (up to 8,000 vertices), otherwise in one go (up to 5,000) | 3–4 min (in one go: about 1 min) |
 | Low-poly UVs | `stages/unwrap` | UV islands for the low-poly mesh: our own seams and flattening, packed into one square by foil; skipped when there is no low-poly mesh | 10–30 s |
 | Low-poly textures | `stages/lowbake` | Colour, normal, and occlusion-roughness-metallic maps for the low-poly mesh, taken from the textured model; skipped when there is no low-poly mesh | about 1 min |
-| Rig | `stages/rig` | A skeleton and skin weights for the game model, from SkinTokens; the best of several tries. Bodies without limbs get a line of bones. Off unless asked for | about 25 s |
-| Clothes (optional) | `stages/clothes` | Chains of spring bones from the hips in loose cloth below them (skirts, dresses, robes, coat tails, loincloths), the cloth bound to them and cut from the ankles | about 3 s |
+| Skeleton | `stages/rig` | A skeleton and skin weights for the game model, from SkinTokens; the best of several tries. Bodies without limbs get a line of bones. Off unless asked for | about 25 s |
+| Loose cloth (optional) | `stages/clothes` | Chains of spring bones from the hips in loose cloth below them (skirts, dresses, robes, coat tails, loincloths), the cloth bound to them and cut from the ankles | about 3 s |
 | Hair (optional) | `stages/hair` | Hair cards on chains of spring bones under the head, from HairDeck, for the hair face parsing finds on the model; the model's own hair is drawn in under the cards and bound to the same bones | about 35 s |
-| Animate | `stages/animate` | Motion clips from text (HY-Motion 1.0 or Kimodo for people, UniMate for creatures), fitted to the rig, looped and with feet held on the ground; loose parts such as tails and ears swing after the body. Off unless asked for | three clips: about 170 s with HY-Motion, 30 s with Kimodo, about 60 s with UniMate |
+| Clips | `stages/animate` | Motion clips from text (HY-Motion 1.0 or Kimodo for people, UniMate for creatures), fitted to the rig, looped and with feet held on the ground; loose parts such as tails and ears swing after the body. Off unless asked for | three clips: about 170 s with HY-Motion, 30 s with Kimodo, about 60 s with UniMate |
 | Face (optional) | `stages/face` | 53 face shapes under ARKit's names for a rigged character: MediaPipe finds the face, the ICT-FaceKit template's expressions are moved onto it, the lips are cut apart with a mouth inside, and blinks go into the clips | about 10 s |
-| Parts (optional) | `stages/parts` | PartLLM finds the parts; our own code cuts the model along their borders and closes the cuts | 1–2 min |
-| Export (optional) | `stages/export` | OBJ, FBX and GLB with skeleton and clips, packages for Godot, Unity and Unreal, STL, 3MF, STL of each part; levels of detail and collision shapes | 3 s; about 15 s with print files; about 40 s with levels of detail of a full-detail model |
+| Separate parts (optional) | `stages/parts` | PartLLM finds the parts; our own code cuts the model along their borders and closes the cuts | 1–2 min |
+| Files (optional) | `stages/export` | OBJ, FBX and GLB with skeleton and clips, packages for Godot, Unity and Unreal, STL, 3MF, STL of each part; levels of detail and collision shapes | 3 s; about 15 s with print files; about 40 s with levels of detail of a full-detail model |
 
 Other folders:
 

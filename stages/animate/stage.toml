@@ -1,5 +1,5 @@
 name = "animate"
-title = "Animate"
+title = "Clips"
 description = "Optional. Makes motion clips from lines of text and fits them to the rigged model: people, and with UniMate also birds, snakes and other creatures."
 order = 11
 command = [".venv/bin/python", "run.py"]

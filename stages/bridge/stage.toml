@@ -1,5 +1,5 @@
 name = "bridge"
-title = "Mesh preparation"
+title = "Clean-up"
 description = "Cleans up the detailed mesh and reduces it to a size that can be textured."
 order = 2
 command = [".venv/bin/python", "run.py"]
@@ -18,7 +18,7 @@ description = "Reduced, UV-unwrapped mesh for texturing"
 key = "input_mesh"
 type = "path"
 label = "Mesh to prepare"
-help = "Path inside the job folder. Leave empty to use the geometry stage's mesh."
+help = "Path inside the job folder. Leave empty to use the mesh of the Shape step."
 
 [[settings]]
 key = "remove_ground_plate"
@@ -59,4 +59,4 @@ key = "unwrap"
 type = "bool"
 default = false
 label = "Make UVs on the processor"
-help = "Leave this off: the texture stage lays the model out flat (its UVs) on the graphics card in seconds. This does it on the processor, which takes minutes on large meshes."
+help = "Leave this off: the Texture step lays the model out flat (its UVs) on the graphics card in seconds. This does it on the processor, which takes minutes on large meshes."

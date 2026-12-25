@@ -68,7 +68,7 @@ def main() -> None:
     if not textured.is_file():
         raise SystemExit(f"bake: textured model not found: {textured}")
     if not raw_path.is_file():
-        raise SystemExit("bake: the full-detail mesh is gone (removed to free space?). Run the job again from Geometry to rebuild it.")
+        raise SystemExit("bake: the full-detail mesh is gone (removed to free space?). Run the job again from Shape to rebuild it.")
 
     stage.progress("load", 0.0, "Loading the textured model")
     t = time.monotonic()

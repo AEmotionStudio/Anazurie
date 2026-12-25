@@ -561,7 +561,7 @@ def orchestrate(stage: Stage) -> None:
     steps = plan_steps(stage)
     if 0 < int(stage.params["target_faces"]) < FEWEST_FACES:
         raise SystemExit(f"geometry: Output triangles must be 0 (keep all) or at least {FEWEST_FACES}. For a light model, set Triangles under "
-                         "Mesh preparation, or make a low-poly mesh.")
+                         "Clean-up, or make a low-poly mesh.")
     stage.log(f"steps: {', '.join(steps) or 'none'}")
 
     # Checked before anything runs, so a missing set-up is reported at once.

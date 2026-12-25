@@ -57,7 +57,7 @@ help = "How the object should look from the front. Leave empty to use the first 
 key = "view_right"
 type = "path"
 label = "Right-side photo"
-help = "Optional extra reference of the object's right side."
+help = "Optional extra reference of the object's own right side: the side on your left when it faces you."
 
 [[settings]]
 key = "view_back"
@@ -69,7 +69,7 @@ help = "Optional extra reference of the back."
 key = "view_left"
 type = "path"
 label = "Left-side photo"
-help = "Optional extra reference of the object's left side."
+help = "Optional extra reference of the object's own left side: the side on your right when it faces you."
 
 [[settings]]
 key = "view_top"
@@ -86,7 +86,7 @@ key = "drawn_views"
 type = "bool"
 default = false
 label = "Use the drawn views"
-help = "Paints the back and the sides after the drawings Turnaround made, when you gave no photos of them. Good for a pattern that should go on round the back, when the picture shows the front squarely. With a picture taken at an angle it can shift colours and put parts of the face on the back of the head."
+help = "Paints the back and the sides after the drawings Four views made, when you gave no photos of them. Good for a pattern that should go on round the back, when the picture shows the front squarely. With a picture taken at an angle it can shift colours and put parts of the face on the back of the head."
 
 [[settings]]
 key = "view_resolution"

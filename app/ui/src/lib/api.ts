@@ -168,11 +168,11 @@ export function formatBytes(bytes: number): string {
 
 /** Other sides of the object, for the texture. */
 export const VIEWS = [
-  { key: "view_back", label: "Back" },
-  { key: "view_left", label: "Left side" },
-  { key: "view_right", label: "Right side" },
-  { key: "view_top", label: "Top" },
-  { key: "view_bottom", label: "Bottom" },
+  { key: "view_back", label: "Back", title: "Back of the object" },
+  { key: "view_left", label: "Left side", title: "The object's own left side: on your right when it faces you" },
+  { key: "view_right", label: "Right side", title: "The object's own right side: on your left when it faces you" },
+  { key: "view_top", label: "Top", title: "Top of the object" },
+  { key: "view_bottom", label: "Bottom", title: "Bottom of the object" },
 ] as const;
 export type ViewKey = (typeof VIEWS)[number]["key"];
 export const deleteJob = (id: string) => call<void>(`/api/jobs/${id}`, { method: "DELETE" });

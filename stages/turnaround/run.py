@@ -69,7 +69,7 @@ INK = 240  # a sheet pixel darker than this (in grey) is part of a figure
 GAP = 6  # empty columns that separate two figures
 
 LABELS = {"unet": "Loading the drawing model", "clip": "Loading the text encoder", "encode": "Reading the cut-out",
-          "sample": "Drawing the turnaround", "decode": "Decoding the sheet"}
+          "sample": "Drawing the four views", "decode": "Decoding the sheet"}
 WEIGHTS = {"UNETLoader": 4.0, "CLIPLoader": 4.0, "TextEncodeQwenImage21": 4.0, "VAEDecode": 1.0}
 
 
@@ -288,7 +288,7 @@ def main() -> None:
                 pieces[view] = (picture, 0, 0)
         for attempt in range(0 if klein else tries):
             stage.progress("queue", 0.03 + 0.7 * attempt / tries,
-                           "Drawing the turnaround" if attempt == 0 else f"Drawing it again (try {attempt + 1} of {tries})")
+                           "Drawing the four views" if attempt == 0 else f"Drawing it again (try {attempt + 1} of {tries})")
             comfy.run(sheet_workflow(models, seed, resolution), LABELS, WEIGHTS, int(p["timeout_minutes"]), expected_seconds=60.0)
             made = newest(comfy.dirs["output"], "sheet", ".png")
             if made is None:

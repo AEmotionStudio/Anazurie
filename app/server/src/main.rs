@@ -67,13 +67,13 @@ enum Cmd {
         /// Optional rough mesh of your own (GLB, OBJ or PLY); skips the rough-shape model.
         #[arg(long)]
         coarse_mesh: Option<PathBuf>,
-        /// Photo of the object's right side, for the texture.
+        /// Photo of the object's own right side (on your left when it faces you), for the texture.
         #[arg(long)]
         view_right: Option<PathBuf>,
         /// Photo of the back, for the texture.
         #[arg(long)]
         view_back: Option<PathBuf>,
-        /// Photo of the object's left side, for the texture.
+        /// Photo of the object's own left side (on your right when it faces you), for the texture.
         #[arg(long)]
         view_left: Option<PathBuf>,
         /// Photo from above, for the texture.

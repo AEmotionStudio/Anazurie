@@ -1,6 +1,6 @@
 name = "turnaround"
-title = "Turnaround"
-description = "Optional, and only used by the Pixal3D rough-shape model. Draws the object from the front, left, back and right, so its overall form is built from four views instead of one. For finer surface detail, use Enhance instead."
+title = "Four views"
+description = "Optional, and only used by the Pixal3D rough-shape model. Draws the object from the front, left, back and right, so its overall form is built from four views instead of one. For finer surface detail, use Detail reference instead."
 order = 0
 command = [".venv/bin/python", "run.py"]
 
@@ -35,8 +35,8 @@ type = "bool"
 default = false
 label = "Draw the four views"
 help = """
-Switched on and off for you when you choose the rough-shape model under Geometry: Pixal3D needs these views, and the other models ignore them.
-Works best on characters and creatures. The side views of flat or thin objects, such as a shield or an axe, are often wrong, and a wrong view gives a wrong shape. Tick the check box above to look at the views before the shape is built. Adds about a minute and a half."""
+Switched on and off for you when you choose the rough-shape model under Shape: Pixal3D needs these views, and the other models ignore them.
+Works best on characters and creatures. The side views of flat or thin objects, such as a shield or an axe, are often wrong, and a wrong view gives a wrong shape. Let the job pause to look at the views before the shape is built. Adds about a minute and a half."""
 
 [[settings]]
 key = "model"
@@ -96,10 +96,10 @@ help = "Stops this stage with an error if it has not finished after this long."
 
 # The sheet is cheap to redraw and decides the shape, so it can be checked first.
 [pause]
-label = "Check the turnaround before building the shape"
+label = "Check the four views before building the shape"
 message = "The four views are ready. The rough shape is built from all of them, so a wrong side view gives a wrong shape: look at each one now."
 accept = "Looks right, build the shape"
-retry = "Draw another turnaround"
+retry = "Draw the four views again"
 
 # What has to be on disk for this stage to run; the start-up screen checks it.
 [[requires]]

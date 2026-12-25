@@ -1,5 +1,5 @@
 name = "export"
-title = "Export"
+title = "Files"
 description = "Writes the finished model in other formats: OBJ, FBX and GLB, ready-made packages for Godot, Unity and Unreal, or STL and 3MF for 3D printing. A rigged or animated model keeps its skeleton and clips in FBX, GLB and the engine packages."
 order = 13
 command = [".venv/bin/python", "run.py"]
@@ -64,7 +64,7 @@ key = "formats"
 type = "string"
 default = ""
 label = "Extra formats"
-help = "Any of obj, fbx, glb, godot, unity, unreal, stl, 3mf, parts_stl, separated by commas. Empty: this stage is skipped. The page's Export buttons fill this in for a finished job."
+help = "Any of obj, fbx, glb, godot, unity, unreal, stl, 3mf, parts_stl, separated by commas. Empty: this stage is skipped. The page's Files panel fills this in for a finished job."
 
 [[settings]]
 key = "model"
@@ -72,7 +72,7 @@ type = "string"
 default = "auto"
 choices = ["auto", "game", "detailed"]
 label = "Model to export"
-help = "auto: the most finished model the job has (animated, with face shapes when the Face step gave it some, else rigged, else the game model, else the detailed model). game: the low-poly model, with its skeleton and clips if it has them. detailed: the full-detail textured model. STL and 3MF always come from the full-detail mesh, and parts_stl from the Parts step."
+help = "auto: the most finished model the job has (animated, with face shapes when the Face step gave it some, else rigged, else the game model, else the detailed model). game: the low-poly model, with its skeleton and clips if it has them. detailed: the full-detail textured model. STL and 3MF always come from the full-detail mesh, and parts_stl from the Separate parts step."
 
 [[settings]]
 key = "height_m"
@@ -116,7 +116,7 @@ type = "string"
 default = "none"
 choices = ["none", "hulls", "hull"]
 label = "Collision shapes"
-help = "Convex shapes around the model for a game engine's physics, made by Hullyeah. hulls: several that follow the shape, made part by part when the Parts step has run; hull: one around everything. In FBX and the Unreal package as UCX_ meshes, in the Godot package as -convcolonly nodes, and as collision.fbx in the Unity package. Only for models without a skeleton: engines give a moving character a capsule or a physics body of their own."
+help = "Convex shapes around the model for a game engine's physics, made by Hullyeah. hulls: several that follow the shape, made part by part when the Separate parts step has run; hull: one around everything. In FBX and the Unreal package as UCX_ meshes, in the Godot package as -convcolonly nodes, and as collision.fbx in the Unity package. Only for models without a skeleton: engines give a moving character a capsule or a physics body of their own."
 
 [[settings]]
 key = "hulls"

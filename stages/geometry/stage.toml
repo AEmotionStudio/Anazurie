@@ -1,5 +1,5 @@
 name = "geometry"
-title = "Geometry"
+title = "Shape"
 description = "Builds the shape in two passes: first a rough shape that sets the overall form, then a detail pass that adds the fine surface."
 order = 1
 command = [".venv/bin/python", "run.py"]
@@ -47,7 +47,7 @@ label = "Rough-shape model"
 help = """
 Makes the overall form that the detail pass builds on.
 trellis2: TRELLIS.2, best for most things. Works from your one picture and guesses the sides and back. The model may not face the same way as in the picture. About a minute.
-pixal3d: Pixal3D, worth trying on a character when TRELLIS.2 gets the sides or back wrong. Works from four views, so Turnaround is switched on for you. About two and a half minutes with the drawing. Needs to be among your models (scripts/studio.sh models).
+pixal3d: Pixal3D, worth trying on a character when TRELLIS.2 gets the sides or back wrong. Works from four views, so Four views is switched on for you. About two and a half minutes with the drawing. Needs to be among your models (scripts/studio.sh models).
 vecshape: VecShape, an older choice that also works with the cut-out stage off. About two minutes."""
 
 [[settings]]
@@ -59,7 +59,7 @@ label = "Detail model"
 help = """
 Adds the fine surface to the rough shape.
 direct3d-v3: Direct3D-V3 1.1, the usual choice.
-hi3d: Hi3D, a second opinion when you do not like the first result. It has not been tested together with Enhance. About two minutes at 1024. Needs to be among your models (scripts/studio.sh models)."""
+hi3d: Hi3D, a second opinion when you do not like the first result. It has not been tested together with Detail reference. About two minutes at 1024. Needs to be among your models (scripts/studio.sh models)."""
 
 [[settings]]
 key = "resolution"

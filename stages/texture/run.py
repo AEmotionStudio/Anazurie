@@ -23,7 +23,10 @@ from PIL import Image
 
 STAGE_DIR = Path(__file__).resolve().parent
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
-EXTRA_VIEWS = ("right", "back", "left", "top", "bottom")
+EXTRA_VIEWS = ("right", "back", "left", "top", "bottom")  # the object's own sides, as the four views are named
+# UltraTex's node names its sides the other way round: it calls the orbit's second camera "right", and that camera
+# stands at +X, on the own left of an object that faces +Z.
+ULTRATEX_SLOTS = {"right": "left", "left": "right"}
 
 MODELS = {
     "unet": "flux-2-klein-base-9b_int8_convrot.safetensors",
@@ -96,7 +99,7 @@ def build_workflow(p: dict, mesh_name: str, image_name: str, extra_views: dict[s
     if extra_views:
         views = {"extra_views": "on"}
         for name, filename in extra_views.items():
-            views[f"extra_views.{name}"] = reference(f"reference_{name}", filename)
+            views[f"extra_views.{ULTRATEX_SLOTS.get(name, name)}"] = reference(f"reference_{name}", filename)
     conditioning = node(
         "conditioning", "UltraTexConditioning", conditioning=empty_prompt, vae=vae, normals=["normals", 0],
         masks=["normals", 1], reference=front, reference_mask=front_mask, **views,
@@ -160,7 +163,7 @@ def rough_shape(stage: Stage) -> tuple[Path, int, tuple[str, ...], dict]:
     pick = max(1, int(result["params"].get("pick") or 1)) if int(made.get("candidates", 1)) > 1 else 1
     path = stage.job_dir / "geometry" / ("coarse.glb" if pick == 1 else f"coarse_{pick}.glb")
     if not path.is_file():
-        raise SystemExit(f"texture: {stage.relative(path)} is gone; run the geometry stage again")
+        raise SystemExit(f"texture: {stage.relative(path)} is gone; run the Shape step again")
     if made["model"] == "pixal3d-multiview-int8":
         views = turnaround_views(stage)
         return path, made["seeds"][pick - 1], tuple(views), {f"view_{v}.png": on_black(p) for v, p in views.items()}
@@ -239,7 +242,7 @@ def pick_image(stage: Stage, key: str) -> Path | None:
 
 
 def drawn_views(stage: Stage) -> dict[str, Path]:
-    """The sides and the back as the Turnaround stage drew them, if it ran."""
+    """The sides and the back as Four views drew them, if it ran."""
     result = stage.job_dir / "turnaround" / "result.json"
     made = json.loads(result.read_text()).get("outputs", {}) if result.is_file() else {}
     paths = {view: stage.job_path(made[f"view_{view}"]) for view in EXTRA_VIEWS if made.get(f"view_{view}")}

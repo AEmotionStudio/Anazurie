@@ -55,7 +55,7 @@ function otherSide(name: string): string | null {
   return null;
 }
 
-function dotPicture(): THREE.Texture {
+function dotPicture(edge: string): THREE.Texture {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 64;
   const pen = canvas.getContext("2d")!;
@@ -64,16 +64,21 @@ function dotPicture(): THREE.Texture {
   pen.fillStyle = "#fff";
   pen.fill();
   pen.lineWidth = 7;
-  pen.strokeStyle = "#14161a";
+  pen.strokeStyle = edge;
   pen.stroke();
   const picture = new THREE.CanvasTexture(canvas);
   picture.colorSpace = THREE.SRGBColorSpace;
   return picture;
 }
 
-const PLAIN = new THREE.Color(0xffd23c);
-const MOVED = new THREE.Color(0x5fd38a);
-const HELD = new THREE.Color(0xffffff);
+/** Colours of the dots: as they were, put somewhere else, under the pointer; of their outline and of the lines between them. */
+export interface BoneColours {
+  bone: string;
+  moved: string;
+  held: string;
+  edge: string;
+  web: string;
+}
 
 export class BoneEditor {
   readonly group = new THREE.Group();
@@ -97,6 +102,9 @@ export class BoneEditor {
   private readonly points: THREE.Points;
   private readonly lines: THREE.LineSegments;
   private readonly ray = new THREE.Raycaster();
+  private readonly plain: THREE.Color;
+  private readonly placed: THREE.Color;
+  private readonly held: THREE.Color;
   private over = -1;
   private drag: { bone: number; from: THREE.Vector2; offset: THREE.Vector2; begun: boolean; alone: boolean } | null = null;
 
@@ -107,7 +115,11 @@ export class BoneEditor {
     private readonly camera: THREE.PerspectiveCamera,
     private readonly canvas: HTMLCanvasElement,
     private readonly changed: () => void,
+    colours: BoneColours,
   ) {
+    this.plain = new THREE.Color(colours.bone);
+    this.placed = new THREE.Color(colours.moved);
+    this.held = new THREE.Color(colours.held);
     const bones = mesh.skeleton.bones;
     this.places = bones.map((b) => b.getWorldPosition(new THREE.Vector3()));
     this.origin = this.places.map((p) => p.clone());
@@ -151,10 +163,10 @@ export class BoneEditor {
     geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(this.dots.length * 3), 3));
     geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(this.dots.length * 3), 3));
     const seen = { depthTest: false, depthWrite: false, transparent: true, toneMapped: false };
-    this.points = new THREE.Points(geometry, new THREE.PointsMaterial({ ...seen, size: 13 * Math.min(window.devicePixelRatio, 2), sizeAttenuation: false, vertexColors: true, map: dotPicture() }));
+    this.points = new THREE.Points(geometry, new THREE.PointsMaterial({ ...seen, size: 13 * Math.min(window.devicePixelRatio, 2), sizeAttenuation: false, vertexColors: true, map: dotPicture(colours.edge) }));
     const web = new THREE.BufferGeometry();
     web.setAttribute("position", new THREE.BufferAttribute(new Float32Array(this.dots.length * 6), 3));
-    this.lines = new THREE.LineSegments(web, new THREE.LineBasicMaterial({ ...seen, color: 0xffffff, opacity: 0.8 }));
+    this.lines = new THREE.LineSegments(web, new THREE.LineBasicMaterial({ ...seen, color: colours.web, opacity: 0.8 }));
     this.lines.renderOrder = 10;
     this.points.renderOrder = 11;
     this.lines.frustumCulled = this.points.frustumCulled = false;
@@ -409,7 +421,7 @@ export class BoneEditor {
     const held = this.drag?.bone ?? this.over;
     this.dots.forEach((bone, i) => {
       position.setXYZ(i, ...this.places[bone].toArray());
-      const c = bone === held ? HELD : this.moved.has(bone) ? MOVED : PLAIN;
+      const c = bone === held ? this.held : this.moved.has(bone) ? this.placed : this.plain;
       color.setXYZ(i, c.r, c.g, c.b);
     });
     position.needsUpdate = color.needsUpdate = true;

@@ -65,6 +65,7 @@ export class WeightBrush {
     private readonly camera: THREE.PerspectiveCamera,
     private readonly canvas: HTMLCanvasElement,
     private readonly changed: () => void,
+    ring: string,
   ) {
     const geometry = mesh.geometry;
     const { skinIndex, skinWeight, position } = geometry.attributes;
@@ -119,7 +120,7 @@ export class WeightBrush {
     const circle = new THREE.BufferGeometry().setFromPoints(
       Array.from({ length: 48 }, (_, i) => new THREE.Vector3(Math.cos((i / 48) * Math.PI * 2), Math.sin((i / 48) * Math.PI * 2), 0)),
     );
-    this.ring = new THREE.LineLoop(circle, new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.9 }));
+    this.ring = new THREE.LineLoop(circle, new THREE.LineBasicMaterial({ color: ring, depthTest: false, transparent: true, opacity: 0.9 }));
     this.ring.renderOrder = 12;
     this.ring.visible = false;
     this.group.add(this.ring);

@@ -162,7 +162,8 @@ export interface Disk {
 export const getDisk = () => call<Disk>("/api/disk");
 
 export function formatBytes(bytes: number): string {
-  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
+  return bytes >= 999_500 ? `${Math.round(bytes / 1e6)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
 }
 
 /** Other sides of the object, for the texture. */
@@ -173,6 +174,7 @@ export const VIEWS = [
   { key: "view_top", label: "Top" },
   { key: "view_bottom", label: "Bottom" },
 ] as const;
+export type ViewKey = (typeof VIEWS)[number]["key"];
 export const deleteJob = (id: string) => call<void>(`/api/jobs/${id}`, { method: "DELETE" });
 
 export const rerunJob = (id: string, from: string, params?: Params) =>

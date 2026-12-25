@@ -1,16 +1,64 @@
 :root {
   color-scheme: dark;
-  --bg: #10141c;
-  --panel: #181f2b;
-  --line: #2b3547;
-  --text: #e8eaed;
-  --muted: #98a4b8;
-  --accent: #6bb5ff;
-  --accent-soft: #17335a;
-  --gold: #d99a2b;
-  --radius: 10px;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  font-size: 15px;
+  --bg: #24211f;
+  --panel: #2a2724;
+  --line: #403b36;
+  --text: #f3eee6;
+  --muted: #bcb3a8;
+  --accent: #9cc2f7;
+  --accent-soft: #33404f;
+  --radius: 6px;
+  /* The table: rail, light, prints, the case for the mesh, gold for "your turn". */
+  --rail: #191715;
+  --lit: #3b3733;
+  --raised: #38342f;
+  --edge: #8b8277;
+  --paper: #f8f4ec;
+  --ink: #1f1c19;
+  --ink-muted: #5f574e;
+  --case: #0d0e10;
+  --turn: #eab54a;
+  --turn-panel: #3f3320;
+  --print-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.32);
+  /* Controls. */
+  --button: #38342f;
+  --button-hover: #8b8277;
+  --on-accent: #1f1c19;
+  --field: #1c1a18;
+  /* What a job says: failed, needs a look, done, waits for the user. */
+  --danger: #ff9f90;
+  --danger-line: #c9786d;
+  --danger-soft: #47292a;
+  --warn: #ecd9b4;
+  --notice: #ecd9b4;
+  --lost: #7d2f26;
+  --on-lost: #ffffff;
+  --backdrop: rgb(12 11 10 / 0.7);
+  /* Behind pictures. */
+  --picture: #1c1a18;
+  --checker-a: #d9d3c8;
+  --checker-b: #efeae0;
+  /* The 3D view. The colours of things drawn in 3D must be hex or rgb(). */
+  --viewer: transparent;
+  --viewer-text: #bcb3a8;
+  --viewer-text-strong: #f3eee6;
+  --viewer-tool: #2a2724;
+  --viewer-tool-text: #f3eee6;
+  --viewer-clay: #b9b1a6;
+  --viewer-wire: #a9d0ff;
+  --viewer-bone: #5fe3f2;
+  --viewer-moved: #ff8fc7;
+  --viewer-held: #ffffff;
+  --viewer-web: #d8f7fb;
+  --viewer-edge: #14110f;
+  --viewer-ring: #ffffff;
+  --viewer-video: #24211f;
+  /* Read by name in MeshPreview.svelte. */
+  --mesh-clay: #cfc8bd;
+  --mesh-disc: #2e3036;
+  --mesh-text: #f3eee6;
+  font-family: "Instrument Sans", system-ui, sans-serif;
+  font-size: 16px;
   line-height: 1.45;
 }
 * {
@@ -36,11 +84,11 @@ button {
   padding: 0.35rem 0.8rem;
   border: 1px solid var(--line);
   border-radius: 7px;
-  background: #222b3a;
+  background: var(--button);
   cursor: pointer;
 }
 button:hover:not(:disabled) {
-  border-color: #465673;
+  border-color: var(--button-hover);
 }
 button:disabled {
   opacity: 0.5;
@@ -49,12 +97,12 @@ button:disabled {
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #0d1a24;
+  color: var(--on-accent);
   font-weight: 600;
 }
 button.danger {
-  border-color: #7a2f2a;
-  color: #ff9c92;
+  border-color: var(--danger-line);
+  color: var(--danger);
 }
 button.link {
   padding: 0;
@@ -73,7 +121,7 @@ select {
   padding: 0.3rem 0.5rem;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #10141c;
+  background: var(--field);
 }
 :focus-visible {
   outline: 2px solid var(--accent);

@@ -1,21 +1,21 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import * as THREE from "three";
   import { OrbitControls } from "three/addons/controls/OrbitControls.js";
   import { TransformControls } from "three/addons/controls/TransformControls.js";
   import { BoneEditor, type PlacedJoints } from "./boneEditor";
   import { WeightBrush, HELD, type BrushMode, type PaintedWeights } from "./weightBrush";
   import type { Grip } from "./api";
+  import type { Light, Mode, Tool } from "./viewing";
   import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
   import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-
-  export type Mode = "textured" | "clay" | "normals" | "wireframe" | "parts";
-  export type Light = "soft" | "side" | "front";
 
   // `placed`: the joints the user placed in this model before. `onplace`: the Rig step can run now, with these joints,
   // or null for the skeleton as it was made; `onperson`: with a standard person's skeleton instead. `painted` and
   // `onpaint`: the same for the weights painted with the brush. `grip`: where the weapon in the hand sits now;
   // `ongrip`: the Rig step can run with it somewhere else, or null for the place it finds itself.
+  // `active`: false while the view is hidden: clips stand still and keys are left alone. Over the view are
+  // only the controls of an open tool; the page has the others, reads `live` and calls the functions exported here.
   let {
     url,
     mode = "textured",
@@ -27,6 +27,7 @@
     onpaint,
     grip = null,
     ongrip,
+    active = true,
   }: {
     url: string | null;
     mode?: Mode;
@@ -38,7 +39,15 @@
     onpaint?: (weights: PaintedWeights | null) => void;
     grip?: Grip | null;
     ongrip?: (grip: Grip | null) => void;
+    active?: boolean;
   } = $props();
+
+  // What is drawn in 3D cannot use CSS colours by itself.
+  const COLOURS = { clay: "#b9b9b9", wire: "#9fd3ff", bone: "#ffd23c", moved: "#5fd38a", held: "#ffffff", web: "#ffffff", edge: "#14161a", ring: "#ffffff", video: "#1b1d21" };
+  type Colour = keyof typeof COLOURS;
+  function colour(name: Colour): string {
+    return getComputedStyle(host).getPropertyValue(`--viewer-${name}`).trim() || COLOURS[name];
+  }
 
   let host: HTMLDivElement;
   let phase = $state<"empty" | "loading" | "ready" | "error">("empty");
@@ -51,13 +60,14 @@
   let controls: OrbitControls;
   let model: THREE.Object3D | null = null;
   let lamp: THREE.DirectionalLight;
+  let room: THREE.WebGLRenderTarget | undefined;
   let recording = $state(false);
   let frame = 0;
   let loadId = 0;
   const originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
-  const clay = new THREE.MeshStandardMaterial({ color: 0xb9b9b9, roughness: 0.85, metalness: 0 });
+  const clay = new THREE.MeshStandardMaterial({ color: COLOURS.clay, roughness: 0.85, metalness: 0 });
   const normals = new THREE.MeshNormalMaterial();
-  const wire = new THREE.MeshBasicMaterial({ color: 0x9fd3ff, wireframe: true });
+  const wire = new THREE.MeshBasicMaterial({ color: COLOURS.wire, wireframe: true });
 
   // A model in separate parts: its objects are named part_01, part_02… and may carry the name it was guessed to have.
   interface Part {
@@ -87,7 +97,8 @@
     parts = found;
   }
 
-  function showAlone(index: number) {
+  /** Show one of live.parts by itself; -1: all of them. */
+  export function showAlone(index: number) {
     alone = index;
     parts.forEach((part, i) => part.meshes.forEach((mesh) => (mesh.visible = index < 0 || i === index)));
     draw();
@@ -139,7 +150,7 @@
       paintCount = brush?.painted ?? 0;
       paintNote = brush?.note ?? "";
       draw();
-    });
+    }, colour("ring"));
     paintBones = brush.bones;
     paintBone = brush.bone;
     paintCanMirror = brush.canMirror;
@@ -226,6 +237,21 @@
     draw();
   }
 
+  /** Open a tool; only when live.tools has it. The user ends it with Apply or Cancel, or the look with closeTool(). */
+  export function openTool(tool: Tool) {
+    if (phase !== "ready" || !live.tools.includes(tool)) return;
+    closeTool();
+    if (tool === "bones") startPlacing();
+    else if (tool === "weights") startPainting();
+    else startArming();
+  }
+  /** End the open tool without applying what was changed. */
+  export function closeTool() {
+    stopPlacing();
+    stopPainting();
+    stopArming();
+  }
+
   function startPlacing() {
     const mesh = [...originals.keys()].find((m) => (m as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh | undefined;
     if (!renderer || !model || !mesh || recording) return;
@@ -235,7 +261,7 @@
       joint = editor?.label ?? "";
       canUndo = editor?.canUndo ?? false;
       draw();
-    });
+    }, { bone: colour("bone"), moved: colour("moved"), held: colour("held"), edge: colour("edge"), web: colour("web") });
     editor.snap = snap;
     mirror = editor.mirror;
     canMirror = editor.canMirror;
@@ -280,6 +306,7 @@
   }
 
   function keys(event: KeyboardEvent) {
+    if (!active) return;
     if (brush && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && !(event.target as HTMLElement).closest?.("input:not([type=checkbox]):not([type=range]), textarea")) {
       event.preventDefault();
       brush.undo();
@@ -295,7 +322,7 @@
 
   function tick() {
     ticking = 0;
-    if (!renderer || !mixer || playing < 0) return;
+    if (!renderer || !mixer || playing < 0 || !active) return;
     mixer.update(Math.min(clock.getDelta(), 0.1));
     if (!recording) {
       controls.update();
@@ -304,7 +331,8 @@
     ticking = requestAnimationFrame(tick);
   }
 
-  function play(index: number) {
+  /** Play a clip by its place in live.clips; -1: the rest pose. */
+  export function play(index: number) {
     if (!mixer || (handles && index >= 0)) return;
     playing = index;
     mixer.stopAllAction(); // puts the bones back in the rest pose
@@ -321,7 +349,7 @@
     draw();
   }
 
-  function toggleBones() {
+  export function toggleBones() {
     showBones = !showBones;
     if (bones) bones.visible = showBones;
     draw();
@@ -362,6 +390,49 @@
     renderer.domElement.toBlob((blob) => save(blob, `${name}.png`), "image/png");
   }
 
+  /** A small square picture of the model from the front, at rest, on a transparent background, as a data URL; null when there is no model to show or it is being worked on. */
+  export function thumbnail(size = 256, as: Mode = "textured"): string | null {
+    if (!renderer || phase !== "ready" || !model || recording || live.tool) return null;
+    const was = { size: renderer.getSize(new THREE.Vector2()), ratio: renderer.getPixelRatio(), bones: bones?.visible, time: actions[playing]?.time ?? 0 };
+    mixer?.stopAllAction();
+    if (bones) bones.visible = false;
+    dress(as);
+    model.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(model);
+    const [middle, span] = [box.getCenter(new THREE.Vector3()), box.getSize(new THREE.Vector3())];
+    const away = ((Math.max(span.x, span.y) / 2) * 1.12) / Math.tan((camera.fov * Math.PI) / 360) + span.z / 2;
+    const eye = new THREE.PerspectiveCamera(camera.fov, 1, camera.near, camera.far);
+    const lit = new THREE.DirectionalLight(0xffffff, 1);
+    eye.position.copy(middle).add(new THREE.Vector3(0.25, 0.15, 1).normalize().multiplyScalar(away || 1));
+    eye.lookAt(middle);
+    lit.position.copy(eye.position);
+    lit.target.position.copy(middle);
+    const own = { lamp: lamp.intensity, room: scene.environmentIntensity };
+    lamp.intensity = 0;
+    scene.environmentIntensity = 0.8;
+    scene.add(lit, lit.target);
+    // The canvas itself is used, and put back before the browser shows anything.
+    renderer.setPixelRatio(1);
+    renderer.setSize(size, size, false);
+    renderer.render(scene, eye);
+    const picture = renderer.domElement.toDataURL("image/png");
+    scene.remove(lit, lit.target);
+    lit.dispose();
+    lamp.intensity = own.lamp;
+    scene.environmentIntensity = own.room;
+    dress(mode);
+    if (bones) bones.visible = was.bones ?? false;
+    if (playing >= 0) {
+      actions[playing].reset().play();
+      actions[playing].time = was.time;
+      mixer?.update(0);
+    }
+    renderer.setPixelRatio(was.ratio);
+    renderer.setSize(was.size.x, was.size.y, false);
+    renderer.render(scene, camera);
+    return picture;
+  }
+
   /** Record one full turn of the model and download it as a video. Resolves to false when the browser cannot record. */
   export async function turntable(name = "model", seconds = 6): Promise<boolean> {
     if (!renderer || phase !== "ready" || recording) return false;
@@ -376,7 +447,7 @@
     const up = new THREE.Vector3(0, 1, 0);
     recording = true;
     controls.enabled = false;
-    scene.background = new THREE.Color(0x1b1d21); // video has no transparency
+    scene.background = new THREE.Color(colour("video")); // video has no transparency
     recorder.start();
     const began = performance.now();
     await new Promise<void>((resolve) => {
@@ -392,6 +463,7 @@
     });
     recorder.stop();
     await finished;
+    if (!renderer) return true; // the view was closed meanwhile: half a turn is no use
     scene.background = null;
     controls.enabled = true;
     recording = false;
@@ -457,11 +529,14 @@
     return made;
   }
 
-  function applyMode(current: Mode) {
+  function dress(current: Mode) {
     for (const [mesh, material] of originals) {
       mesh.material =
         current === "textured" ? material : current === "parts" ? (partPaint.get(mesh) ?? material) : current === "clay" ? clayFor(mesh, material) : current === "normals" ? normals : wire;
     }
+  }
+  function applyMode(current: Mode) {
+    dress(current);
     draw();
   }
 
@@ -519,7 +594,7 @@
           line.depthTest = false; // seen through the surface
           line.transparent = true;
           line.vertexColors = false;
-          line.color.set(0xffd23c);
+          line.color.set(colour("bone"));
           bones.visible = showBones;
           scene.add(bones);
           mixer = new THREE.AnimationMixer(model);
@@ -553,7 +628,10 @@
 
     scene = new THREE.Scene();
     const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const lamps = new RoomEnvironment();
+    room = pmrem.fromScene(lamps, 0.04);
+    scene.environment = room.texture;
+    lamps.dispose();
     pmrem.dispose();
 
     camera = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
@@ -586,12 +664,13 @@
       window.removeEventListener("keydown", keys);
       loadId++;
       resize.disconnect();
-      cancelAnimationFrame(frame);
-      cancelAnimationFrame(ticking);
       disposeModel();
+      cancelAnimationFrame(frame); // closing an open tool asks for one more
       controls.dispose();
       for (const m of [clay, normals, wire]) m.dispose();
+      room?.dispose();
       renderer?.dispose();
+      renderer?.forceContextLoss(); // the browser keeps only a few contexts, and drops the oldest when there are more
       renderer?.domElement.remove();
       renderer = undefined;
     };
@@ -611,6 +690,96 @@
     const current = light;
     if (renderer) applyLight(current);
   });
+
+  $effect(() => {
+    const [body, lines, bone] = [colour("clay"), colour("wire"), colour("bone")];
+    clay.color.set(body);
+    for (const made of clayWithDetail.values()) made.color.set(body);
+    wire.color.set(lines);
+    if (bones) (bones.material as THREE.LineBasicMaterial).color.set(bone);
+    draw();
+  });
+
+  $effect(() => {
+    if (!active || !renderer) return;
+    clock.getDelta(); // the time it was hidden does not count
+    untrack(() => {
+      if (playing >= 0 && !ticking) ticking = requestAnimationFrame(tick);
+      draw();
+    });
+  });
+
+  const tool = $derived<Tool | null>(editing ? "bones" : painting ? "weights" : arming ? "weapon" : null);
+  // What the user can do now, in one or more short sentences.
+  const hint = $derived.by((): string[] => {
+    if (recording) return ["Recording one full turn…"];
+    if (arming) return ["Drag the arrows to move the weapon, or the rings to turn it, in the hand's own directions", "drag beside it to orbit"];
+    if (painting) {
+      if (playing >= 0) return ["Painting waits while a clip plays", "choose Rest pose to go on"];
+      if (paintNote) return [paintNote];
+      const done = `${paintCount.toLocaleString()} vertices painted`;
+      if (paintMode === "piece") return ["Click a piece of the model, such as a sword modelled with it, to give all of it to the chosen bone, so that it stays stiff", done];
+      return ["Paint on the model", "Alt-click picks the bone there", "drag beside the model to orbit", done];
+    }
+    if (editing) {
+      if (playing >= 0) return ["Bending with the bones where you put them; the skin around them is fitted roughly, and properly by the Skeleton step after Apply", "choose Rest pose to go on placing"];
+      return ["Drag a dot to where the joint belongs; with Shift, everything below it comes along", "drag beside the dots to orbit"];
+    }
+    return ["drag to orbit, scroll to zoom, right-drag to pan"];
+  });
+
+  /** How things stand, for the page, which has the controls. Each value follows what happens in the view. */
+  export const live = {
+    get phase() {
+      return phase;
+    },
+    /** While loading: how far, such as "40%". After an error: why, when that is known. */
+    get detail() {
+      return detail;
+    },
+    get triangles() {
+      return faces;
+    },
+    get rigged() {
+      return rigged;
+    },
+    get clips() {
+      return clips;
+    },
+    /** The clip that plays, -1 for the rest pose. */
+    get playing() {
+      return playing;
+    },
+    /** The skeleton is drawn over the model. */
+    get bones() {
+      return showBones;
+    },
+    get parts() {
+      return parts;
+    },
+    get alone() {
+      return alone;
+    },
+    get recording() {
+      return recording;
+    },
+    /** The tools that can be opened on this model now. */
+    get tools(): Tool[] {
+      return [...(mark && onplace ? (["bones"] as const) : []), ...(mark && onpaint ? (["weights"] as const) : []), ...(weapon && grip && ongrip ? (["weapon"] as const) : [])];
+    },
+    /** The tool that is open. */
+    get tool() {
+      return tool;
+    },
+    /** Changes made with the open tool that were not applied. */
+    get unsaved() {
+      return (editing && canUndo) || (painting && paintUndo) || (arming && armMoved);
+    },
+    /** What the mouse does now, in sentences. */
+    get hint(): string {
+      return hint.map((h) => h[0].toUpperCase() + h.slice(1) + (h.endsWith("…") ? "" : ".")).join(" ");
+    },
+  };
 </script>
 
 <div class="viewer" bind:this={host}>
@@ -623,7 +792,7 @@
   {:else}
     {#if editing}
       <div class="rig" role="group" aria-label="Place bones">
-        <button type="button" class="go" disabled={!canUndo || !onplace} title="Runs the Rig step and what follows it: the skin is fitted to the bones where you put them" onclick={() => { const made = editor!.result(); finishPlacing(() => onplace?.(made)); }}>Apply</button>
+        <button type="button" class="go" disabled={!canUndo || !onplace} title="Runs the Skeleton step and what follows it: the skin is fitted to the bones where you put them" onclick={() => { const made = editor!.result(); finishPlacing(() => onplace?.(made)); }}>Apply</button>
         <button type="button" disabled={!canUndo} title="Ctrl+Z" onclick={() => editor?.undo()}>Undo</button>
         <button type="button" onclick={stopPlacing}>Cancel</button>
         <label title="Puts the dot in the middle of the limb under the pointer. Off: the dot keeps its distance from you."><input type="checkbox" bind:checked={snap} onchange={() => editor && (editor.snap = snap)} /> Snap to middle</label>
@@ -634,7 +803,7 @@
           <button type="button" disabled={!onplace} title="Puts every bone back where it was before you moved any" onclick={() => finishPlacing(() => onplace?.(null))}>Start over</button>
         {/if}
         {#if clips.length}
-          <select aria-label="Try a clip" title="Play a clip with the bones where you put them, to see where the model bends. The skin is fitted roughly here; the Rig step fits it properly after Apply. Dragging waits while it plays." value={playing} onchange={(e) => play(Number((e.currentTarget as HTMLSelectElement).value))}>
+          <select aria-label="Try a clip" title="Play a clip with the bones where you put them, to see where the model bends. The skin is fitted roughly here; the Skeleton step fits it properly after Apply. Dragging waits while it plays." value={playing} onchange={(e) => play(Number((e.currentTarget as HTMLSelectElement).value))}>
             <option value={-1}>Rest pose</option>
             {#each clips as name, i (i)}<option value={i}>{name}</option>{/each}
           </select>
@@ -646,7 +815,7 @@
       <span class="joint">{joint}</span>
     {:else if painting}
       <div class="rig" role="group" aria-label="Paint weights">
-        <button type="button" class="go" disabled={!paintUndo || !onpaint} title="Runs the Rig step again with these weights, and what follows it" onclick={() => { const made = brush!.result(); stopPainting(); onpaint?.(made); }}>Apply</button>
+        <button type="button" class="go" disabled={!paintUndo || !onpaint} title="Runs the Skeleton step again with these weights, and what follows it" onclick={() => { const made = brush!.result(); stopPainting(); onpaint?.(made); }}>Apply</button>
         <button type="button" disabled={!paintUndo} title="Ctrl+Z" onclick={() => brush?.undo()}>Undo</button>
         <button type="button" onclick={stopPainting}>Cancel</button>
         <select aria-label="Bone" title="The bone whose share you paint; Alt-click on the model picks the one that moves that spot most" bind:value={paintBone} onchange={() => brush?.choose(paintBone)}>
@@ -661,7 +830,7 @@
           <label title="The same bone on the other side is painted as in a mirror"><input type="checkbox" bind:checked={paintMirror} onchange={() => brush && (brush.mirror = paintMirror)} /> Both sides</label>
         {/if}
         {#if painted && painted.skeleton === mark}
-          <button type="button" disabled={!onpaint} title="Back to the weights as the Rig step made them" onclick={() => { stopPainting(); onpaint?.(null); }}>Start over</button>
+          <button type="button" disabled={!onpaint} title="Back to the weights as the Skeleton step made them" onclick={() => { stopPainting(); onpaint?.(null); }}>Start over</button>
         {/if}
         {#if clips.length}
           <select aria-label="Try a clip" title="Play a clip to see how the skin moves; painting waits while it plays" value={playing} onchange={(e) => play(Number((e.currentTarget as HTMLSelectElement).value))}>
@@ -672,47 +841,15 @@
       </div>
     {:else if arming}
       <div class="rig" role="group" aria-label="Place weapon">
-        <button type="button" class="go" disabled={!armMoved} title="Runs the Rig step again with the weapon here, and what follows it" onclick={() => { const made = armed(); stopArming(true); if (made) ongrip?.(made); }}>Apply</button>
+        <button type="button" class="go" disabled={!armMoved} title="Runs the Skeleton step again with the weapon here, and what follows it" onclick={() => { const made = armed(); stopArming(true); if (made) ongrip?.(made); }}>Apply</button>
         <button type="button" onclick={() => stopArming()}>Cancel</button>
         <button type="button" class:on={armTool === "translate"} onclick={() => { armTool = "translate"; handles?.setMode("translate"); }}>Move</button>
         <button type="button" class:on={armTool === "rotate"} onclick={() => { armTool = "rotate"; handles?.setMode("rotate"); }}>Turn</button>
-        <label title="Larger or smaller than now">Size <input type="range" min="25" max="300" bind:value={armSize} oninput={resize} /> {armSize} %</label>
-        <button type="button" title="Back to where the Rig step puts it by itself: the handle in the palm, the blade forward" onclick={() => { stopArming(); ongrip?.(null); }}>Start over</button>
-      </div>
-    {:else if rigged}
-      <div class="rig" role="group" aria-label="Animation">
-        {#if clips.length}
-          <button type="button" class:on={playing === -1} onclick={() => play(-1)}>Rest pose</button>
-          {#each clips as name, i (i)}
-            <button type="button" class:on={playing === i} onclick={() => play(i)}>{name}</button>
-          {/each}
-        {/if}
-        <button type="button" class:on={showBones} onclick={toggleBones} title="Draw the skeleton over the model">Bones</button>
-        {#if mark && onplace}
-          <button type="button" onclick={startPlacing} title="Drag the joints to where they belong">Place bones</button>
-        {/if}
-        {#if mark && onpaint}
-          <button type="button" onclick={startPainting} title="Paint how strongly each bone moves the skin">Paint weights</button>
-        {/if}
-        {#if weapon && grip && ongrip}
-          <button type="button" onclick={startArming} title="Move, turn and size the weapon in the hand">Place weapon</button>
-        {/if}
+        <label title="Larger or smaller than now">Size <input type="range" min="25" max="300" bind:value={armSize} oninput={resize} /> {armSize}%</label>
+        <button type="button" title="Back to where the Skeleton step puts it by itself: the handle in the palm, the blade forward" onclick={() => { stopArming(); ongrip?.(null); }}>Start over</button>
       </div>
     {/if}
-    {#if parts.length}
-      <ul class="parts" aria-label="Parts" onmouseleave={() => showAlone(-1)}>
-        {#each parts as part, i (part.label)}
-          <li>
-            <button type="button" class:on={alone === i} onmouseenter={() => showAlone(i)} onfocus={() => showAlone(i)} onblur={() => showAlone(-1)}>
-              <span class="swatch" style:background={part.colour}></span>{part.label}{#if part.guess}<span class="guess">{part.guess}?</span>{/if}
-            </button>
-          </li>
-        {/each}
-      </ul>
-    {/if}
-    <span class="count">
-      {recording ? "Recording one full turn…" : arming ? "Drag the arrows to move the weapon, or the rings to turn it, in the hand's own directions · drag beside it to orbit" : painting ? (playing >= 0 ? "Painting waits while a clip plays · choose Rest pose to go on" : paintNote ? paintNote : paintMode === "piece" ? `Click a piece of the model, such as a sword modelled with it, to give all of it to the chosen bone, so that it stays stiff · ${paintCount.toLocaleString()} vertices painted` : `Paint on the model · Alt-click picks the bone there · drag beside the model to orbit · ${paintCount.toLocaleString()} vertices painted`) : editing ? (playing >= 0 ? "Bending with the bones where you put them; the skin around them is fitted roughly, and properly by the Rig step after Apply · choose Rest pose to go on placing" : "Drag a dot to where the joint belongs; with Shift, everything below it comes along · drag beside the dots to orbit") : `${faces.toLocaleString()} triangles · drag to orbit, scroll to zoom, right-drag to pan`}
-    </span>
+    {#if tool || recording}<span class="count">{live.hint}</span>{/if}
   {/if}
 </div>
 
@@ -723,7 +860,7 @@
     height: 100%;
     min-height: 320px;
     border-radius: var(--radius);
-    background: radial-gradient(circle at 50% 35%, #33405a, #141a25 75%);
+    background: var(--viewer);
     overflow: hidden;
   }
   .viewer :global(canvas) {
@@ -740,7 +877,7 @@
     margin: 0;
     padding: 1rem;
     text-align: center;
-    color: var(--muted);
+    color: var(--viewer-text);
     pointer-events: none;
   }
   .rig {
@@ -758,8 +895,8 @@
     padding: 0.25rem 0.6rem;
     border: 1px solid var(--line);
     border-radius: 6px;
-    background: rgb(30 33 37 / 0.85);
-    color: var(--text);
+    background: var(--viewer-tool);
+    color: var(--viewer-tool-text);
     font: inherit;
     font-size: 0.82rem;
     cursor: pointer;
@@ -773,7 +910,8 @@
     width: auto;
     max-width: 14rem;
     padding: 0.2rem 0.4rem;
-    background: rgb(30 33 37 / 0.85);
+    background: var(--viewer-tool);
+    color: var(--viewer-tool-text);
     font-size: 0.82rem;
   }
   .rig label {
@@ -783,13 +921,15 @@
     gap: 0.3rem;
     padding: 0.25rem 0.5rem;
     border-radius: 6px;
-    background: rgb(30 33 37 / 0.85);
+    background: var(--viewer-tool);
+    color: var(--viewer-tool-text);
     font-size: 0.82rem;
   }
   .joint {
     position: absolute;
     right: 0.75rem;
     bottom: 0.6rem;
+    color: var(--viewer-text-strong);
     font-size: 0.95rem;
     pointer-events: none;
   }
@@ -799,53 +939,12 @@
     background: var(--accent-soft);
     color: var(--accent);
   }
-  .parts {
-    position: absolute;
-    top: 0.6rem;
-    right: 0.6rem;
-    max-height: calc(100% - 3rem);
-    margin: 0;
-    padding: 0.35rem;
-    overflow-y: auto;
-    list-style: none;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: rgb(30 33 37 / 0.85);
-  }
-  .parts button {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    width: 100%;
-    padding: 0.15rem 0.4rem;
-    border: 0;
-    border-radius: 4px;
-    background: none;
-    color: var(--text);
-    font: inherit;
-    font-size: 0.82rem;
-    text-align: left;
-    cursor: default;
-  }
-  .parts button.on {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-  .swatch {
-    flex: none;
-    width: 0.75rem;
-    height: 0.75rem;
-    border-radius: 3px;
-  }
-  .guess {
-    color: var(--muted);
-  }
   .count {
     position: absolute;
     left: 0.75rem;
     bottom: 0.6rem;
     font-size: 0.78rem;
-    color: var(--muted);
+    color: var(--viewer-text);
     pointer-events: none;
   }
 </style>

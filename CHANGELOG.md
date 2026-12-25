@@ -2,6 +2,16 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-24: a new page
+
+- **The model fills the window, and one panel opens at a time.** The long column of settings, the rows of result buttons and the job cards are gone. A rail on the left opens New, View, Steps, Move or Files, and the jobs run along the bottom, each with its picture, name and time. Gold is used only for a job that waits for you.
+- **The photo and your own rough mesh have a place each,** and both show what was chosen: the photo as a print, the mesh as a 3D preview that turns, with name, size, Replace and Remove. GLB, OBJ and PLY can be previewed. A mesh the pipeline cannot use (only points, empty or compressed) is refused with the reason. If the photo is changed, the page asks whether the mesh and the other pictures still go with it.
+- **Settings are found, not scrolled to.** What to make is a short list. All settings open beside the photo with a list of steps and a search, one line of help each and the rest on request. A step that needs another switches it on and says so.
+- **Clips ticked but not applied are kept** while you look at another job.
+- **Steps have one name each,** in plain words: Shape (was Geometry), Clean-up (Mesh preparation), Four views (Turnaround), Detail reference (Enhance), Fine detail (Detail bake), Skeleton (Rig), Loose cloth (Clothes), Clips (Animate), Separate parts (Parts) and Files (Export). The command line and the setting files keep the old names.
+- **The check box for pauses names the steps that will really stop.** It used to name the neutral pose even when that step was off.
+- **The page can be used with the keyboard alone,** and text contrast meets WCAG AA. Its font, Instrument Sans, comes with it.
+
 ## 2026-12-22: choosing models in the page
 
 - **A Models window.** The button at the top of the page opens it at any time, and it opens by itself at the first start, which no longer asks in the terminal. Models for commercial use are on one side, non-commercial and research ones on the other, both by step of the pipeline, and each non-commercial one says what to use instead for commercial work.

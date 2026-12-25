@@ -96,13 +96,12 @@
   <li class:picked={picked.has(m.id)}>
     <label class="head">
       <input type="checkbox" checked={picked.has(m.id)} disabled={needs.length > 0} onchange={(e) => tick(m, e.currentTarget.checked)} />
-      <strong>{m.title}</strong>
+      <span class="name">{m.title}</span>
       <span class="size">{m.installed ? "On this computer" : size(m.size_gb)}</span>
     </label>
-    <p>{m.use}</p>
-    <p class="terms"><a href={m.url} target="_blank" rel="noreferrer">{m.licence}</a></p>
-    {#if m.note}<p class={m.terms === "open" ? "terms" : "limits"}>{m.note}</p>{/if}
-    {#if m.instead}<p><b>For commercial work:</b> {m.instead}</p>{/if}
+    <p>{m.use.replace(/\.$/, "")}. <a href={m.url} target="_blank" rel="noreferrer">{m.licence}</a></p>
+    {#if m.note}<p class="terms">{#if m.terms !== "open"}<b>Limits:</b>{/if} {m.note}</p>{/if}
+    {#if m.instead}<p class="terms"><b>For commercial work:</b> {m.instead}</p>{/if}
     {#if needs.length}<p class="terms">Needed by {needs.join("; ")}.</p>{/if}
     {#if m.asks && picked.has(m.id)}
       {#if m.accepted}
@@ -143,7 +142,7 @@
     <div class="sides">
       <section aria-labelledby="models-commercial">
         <h3 id="models-commercial">For commercial use</h3>
-        <p class="terms">Open source or licensed for commercial use. Nothing to accept here, but the licences still apply; limits are marked in yellow.</p>
+        <p class="terms">Open source or licensed for commercial use. Nothing to accept here, but the licences still apply; any limits are written under the model.</p>
         {@render side(commercial)}
       </section>
       <section class="restricted" aria-labelledby="models-restricted">
@@ -209,11 +208,11 @@
     display: flex;
   }
   dialog::backdrop {
-    background: rgb(0 0 0 / 0.6);
+    background: var(--backdrop);
   }
   header,
   footer {
-    padding: 0.8rem 1.1rem;
+    padding: 0.9rem 1.75rem;
     background: var(--panel);
   }
   header {
@@ -230,7 +229,7 @@
     display: grid;
     gap: 0.5rem;
     border-top: 1px solid var(--line);
-    font-size: 0.86rem;
+    font-size: 0.93rem;
   }
   h2,
   h3,
@@ -238,25 +237,29 @@
     margin: 0;
   }
   h2 {
-    font-size: 1.15rem;
+    font-size: 1.4rem;
+    line-height: 1.3;
   }
   h3 {
-    font-size: 1rem;
+    font-size: 1.13rem;
   }
   h4 {
-    margin: 1rem 0 0.4rem;
-    font-size: 0.82rem;
+    margin: 1.4rem 0 0.5rem;
+    padding-bottom: 0.3rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+    font-size: 0.93rem;
+    font-weight: 600;
     color: var(--muted);
   }
   header p {
-    font-size: 0.86rem;
+    font-size: 0.93rem;
     color: var(--muted);
   }
   .body {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 0.9rem 1.1rem 1.2rem;
+    padding: 1rem 1.75rem 1.5rem;
   }
   .sets {
     display: flex;
@@ -272,51 +275,64 @@
   .sides {
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    gap: 1.6rem;
+    gap: 2rem;
     align-items: start;
   }
   .restricted {
-    padding-left: 1.6rem;
+    padding-left: 2rem;
     border-left: 1px solid var(--line);
   }
   ul {
     display: grid;
-    gap: 0.45rem;
+    gap: 1rem;
     margin: 0;
     padding: 0;
     list-style: none;
   }
+  /* A plain list: the words of a model stand under its name, clear of the ticks. */
   li {
     display: grid;
-    gap: 0.2rem;
-    padding: 0.55rem 0.7rem;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--panel);
-    font-size: 0.84rem;
+    gap: 0.15rem;
+    font-size: 0.93rem;
   }
-  li.picked {
-    border-color: var(--accent);
+  li > :not(.head) {
+    margin-left: calc(18px + 0.6rem);
   }
   .head {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    font-size: 0.92rem;
+    gap: 0.6rem;
+    min-height: 26px;
     cursor: pointer;
   }
-  .head strong {
+  input[type="checkbox"] {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+  }
+  .name {
     flex: 1;
     min-width: 0;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+  li a {
+    display: inline-block;
+    min-height: 24px;
+    padding-block: 2px;
   }
   .size,
   .terms {
-    font-size: 0.8rem;
+    font-size: 0.9rem;
     color: var(--muted);
   }
+  .terms b {
+    font-weight: 600;
+    color: var(--text);
+  }
   .limits {
-    font-size: 0.82rem;
-    color: var(--gold);
+    color: var(--notice);
   }
   .agree {
     display: flex;
@@ -329,7 +345,7 @@
     cursor: pointer;
   }
   .agree input {
-    margin-top: 0.2rem;
+    margin-top: 0.1rem;
   }
   .progress {
     display: grid;
@@ -338,6 +354,7 @@
   }
   .progress span,
   .progress small {
+    font-size: 0.9rem;
     color: var(--muted);
   }
   .progress progress,
@@ -350,7 +367,7 @@
   }
   .failed,
   .error {
-    color: #ff9c92;
+    color: var(--danger);
     overflow-wrap: anywhere;
   }
   .go {

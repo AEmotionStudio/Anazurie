@@ -2,8 +2,8 @@
   import { addWeapon, removeWeapon, type Job } from "./api";
 
   // A weapon for the character to hold: a GLB file, or the game model of another job. `onchange` runs the Rig step
-  // again with these settings.
-  let { job, others, onchange }: { job: Job; others: Job[]; onchange: (changes: Record<string, unknown>) => void } = $props();
+  // again with these settings. `onplace` opens the tool of the view that moves the weapon.
+  let { job, others, onchange, onplace }: { job: Job; others: Job[]; onchange: (changes: Record<string, unknown>) => void; onplace: () => void } = $props();
 
   let busy = $state(false);
   let problem = $state("");
@@ -46,14 +46,14 @@
         <option value="left">Left</option>
       </select></label
     >
-    <span class="note">Place weapon in the corner of the view moves, turns and sizes it.</span>
+    <button type="button" class="button" disabled={busy} onclick={onplace}>Place in the view</button>
     <button type="button" class="button" disabled={busy} onclick={drop}>Remove</button>
   {:else}
     <span class="note">A sword, staff or any other model, joined to the hand on a bone of its own: it moves with every clip and goes into every export.</span>
   {/if}
   <label class="button" class:disabled={busy}>
     {held ? "Another file…" : "From a file…"}
-    <input type="file" accept=".glb" disabled={busy} hidden onchange={(e) => { const file = (e.currentTarget as HTMLInputElement).files?.[0]; if (file) give(file); }} />
+    <input type="file" accept=".glb" disabled={busy} onchange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) give(file); }} />
   </label>
   {#if models.length}
     <select aria-label="From another job" disabled={busy} value="" onchange={(e) => { const id = (e.currentTarget as HTMLSelectElement).value; if (id) give(id); }}>
@@ -97,6 +97,23 @@
     font: inherit;
     cursor: pointer;
   }
+  /* The file input stays under its label, unseen, so that the keyboard can reach it. */
+  label.button {
+    position: relative;
+  }
+  .button input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    opacity: 0;
+    cursor: inherit;
+  }
+  .button:has(input:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
   .button.disabled {
     opacity: 0.6;
     cursor: progress;
@@ -104,6 +121,6 @@
   .problem {
     flex-basis: 100%;
     margin: 0;
-    color: var(--gold);
+    color: var(--danger);
   }
 </style>

@@ -1,24 +1,27 @@
 <script lang="ts">
   import { getContext } from "svelte";
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { addOwnClips, fileUrl, getLibrary, getOwnClips, libraryVideo, removeOwnClip, type LibraryClip, type OwnClipFile } from "./api";
+  import type { ClipChoice } from "./jobActions.svelte";
 
-  // `chosen`: the clips the job has now. `wordsToo`: whether the clips written in words are made as well.
-  // `chosenOwn`: the files of the user's own that the job uses now. `onapply` runs the Animate step again with the clips
-  // ticked here. `job`: the job, whose skeleton says which clips fit.
+  // `chosen` and `chosenOwn`: the ready-made clips and the files of the user's own that the job has now; `wordsToo`: whether
+  // the clips written in words are made as well. `choice`: what was ticked instead and is not applied yet. `onapply` runs
+  // the Animate step again with it. `job`: the job, whose skeleton says which clips fit.
   let {
     job,
     chosen,
     chosenOwn,
     wordsToo,
-    busy = false,
+    choice,
+    onchoice,
     onapply,
   }: {
     job: string;
     chosen: string[];
     chosenOwn: string[];
     wordsToo: boolean;
-    busy?: boolean;
+    choice: ClipChoice | null;
+    onchoice: (choice: ClipChoice | null) => void;
     onapply: (names: string[], wordsToo: boolean, own: string[]) => void;
   } = $props();
   const chooseModels = getContext<() => void>("models");
@@ -27,12 +30,14 @@
   let search = $state("");
   let tag = $state("");
   let shown = $state<LibraryClip | null>(null);
-  let ticked = $state<string[]>([]);
   let mine = $state<OwnClipFile[]>([]);
-  let mineTicked = $state<string[]>([]);
   let adding = $state(false);
+  // Files that arrive after this was closed are in the job, but must not be ticked for the job open by then.
+  let closed = false;
+  onDestroy(() => (closed = true));
   let problem = $state("");
-  let words = $state(true);
+  /** Which explanation is shown in full. */
+  let full = $state({ own: false, library: false });
   let body = $state<LibraryClip["kind"]>("person");
   // Any animal's clips fit any body that is not a person's, by its shape; these are what each was made for.
   const BODIES: [LibraryClip["kind"], string][] = [
@@ -45,11 +50,17 @@
     ["snake", "For snakes"],
     ["spider", "For spiders"],
   ];
-  $effect(() => {
-    ticked = [...chosen];
-    mineTicked = [...chosenOwn];
-    words = wordsToo;
-  });
+  // What is ticked is kept outside, with the job, so that it is still there after a look at another job.
+  const ticked = $derived(choice?.ready ?? chosen);
+  const mineTicked = $derived(choice?.mine ?? chosenOwn);
+  const words = $derived(choice?.words ?? wordsToo);
+  const same = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+  const changed = $derived(!same(ticked, chosen) || !same(mineTicked, chosenOwn) || words !== wordsToo);
+  function tick(part: Partial<ClipChoice>) {
+    const next = { ready: ticked, mine: mineTicked, words, ...part };
+    onchoice(same(next.ready, chosen) && same(next.mine, chosenOwn) && next.words === wordsToo ? null : next);
+  }
+  const flip = (list: string[], name: string) => (list.includes(name) ? list.filter((n) => n !== name) : [...list, name]);
 
   onMount(() => {
     getLibrary().then((r) => (clips = r.clips), () => (clips = []));
@@ -77,9 +88,9 @@
   const found = $derived(
     (clips ?? []).filter((c) => c.kind === body && (!tag || c.tags.includes(tag)) && plain(`${c.name} ${c.tags.join(" ")}`).includes(plain(search.trim()))),
   );
-  const same = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
-  const changed = $derived(!same(ticked, chosen) || !same(mineTicked, chosenOwn) || words !== wordsToo);
   const count = $derived(ticked.length + mineTicked.length);
+  // In clips, not files: every animation in a file of the user's own is one.
+  const clipCount = $derived(ticked.length + mineTicked.reduce((sum, name) => sum + (mine.find((f) => f.name === name)?.animations.length || 1), 0));
 
   async function add(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
@@ -91,8 +102,9 @@
     try {
       const before = new Set(mine.map((f) => f.name));
       mine = (await addOwnClips(job, files)).files;
+      if (closed) return;
       // What was just added is ticked, to be used at the next Apply.
-      mineTicked = [...new Set([...mineTicked, ...mine.filter((f) => !before.has(f.name)).map((f) => f.name)])];
+      tick({ mine: [...new Set([...mineTicked, ...mine.filter((f) => !before.has(f.name)).map((f) => f.name)])] });
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
     } finally {
@@ -104,25 +116,30 @@
     problem = "";
     try {
       mine = (await removeOwnClip(job, name)).files;
-      mineTicked = mineTicked.filter((n) => n !== name);
+      if (!closed) tick({ mine: mineTicked.filter((n) => n !== name) });
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
     }
   }
-
-  function toggle(name: string) {
-    ticked = ticked.includes(name) ? ticked.filter((n) => n !== name) : [...ticked, name];
-  }
 </script>
 
-<details class="library">
-  <summary>Clip library{count ? ` · ${count} chosen` : ""}</summary>
+{#snippet explained(key: "own" | "library", short: string, about: string, long: string)}
+  {full[key] ? long : short}
+  <button type="button" class="link" aria-expanded={full[key]} aria-label={`${full[key] ? "Less" : "More"} about ${about}`} onclick={() => (full[key] = !full[key])}>{full[key] ? "Less" : "More"}</button>
+{/snippet}
+
+<div class="library">
   <div class="own">
     <span class="title">Your own clips</span>
-    <span class="note">FBX or GLB files, such as Mixamo's; every animation in a file becomes a clip. Bones with Mixamo, Unreal or VRoid names are taken for a person's, any other skeleton for an animal's: four-legged, a bird, a dragon, a spider, a snake. It faces where a bone named head, neck, skull, jaw, beak or snout is.</span>
+    <span class="note">{@render explained(
+        "own",
+        "FBX or GLB files, such as Mixamo's.",
+        "your own clips",
+        "FBX or GLB files, such as Mixamo's; every animation in a file becomes a clip. Bones with Mixamo, Unreal or VRoid names are taken for a person's, any other skeleton for an animal's: four-legged, a bird, a dragon, a spider, a snake. It faces where a bone named head, neck, skull, jaw, beak or snout is.",
+      )}</span>
     <label class="button" class:disabled={adding}>
       {adding ? "Adding…" : "Add files…"}
-      <input type="file" accept=".fbx,.glb" multiple disabled={adding} onchange={add} hidden />
+      <input type="file" accept=".fbx,.glb" multiple disabled={adding} onchange={add} />
     </label>
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     {#if mine.length}
@@ -133,7 +150,7 @@
               <input
                 type="checkbox"
                 checked={mineTicked.includes(file.name)}
-                onchange={() => (mineTicked = mineTicked.includes(file.name) ? mineTicked.filter((n) => n !== file.name) : [...mineTicked, file.name])}
+                onchange={() => tick({ mine: flip(mineTicked, file.name) })}
               />
               {file.name.replace(/\.glb$/, "")}
             </label>
@@ -149,7 +166,12 @@
   {:else if !clips.length}
     <p class="note">The clip library is not set up. <button type="button" class="link" onclick={chooseModels}>Choose the Mesh2Motion clips</button> under Models: 334 ready-made clips for people and animals, about 50 MB, free for any use.</p>
   {:else}
-    <p class="note">Ready-made clips from Mesh2Motion (CC0, free for any use), for upright two-legged characters and for animals: four-legged ones, birds, dragons, kaiju, fish, snakes and spiders. An animal's clips are fitted to any body by its shape, so a dragon's clips also move a bat, and a fox's a cat. The video shows a clip on Mesh2Motion's own figure; tick the ones you want, then Apply to fit them to yours, in a few seconds each.</p>
+    <p class="note">{@render explained(
+        "library",
+        "Tick clips, then Apply: each is fitted to your model in a few seconds.",
+        "the ready-made clips",
+        "Ready-made clips from Mesh2Motion (CC0, free for any use), for upright two-legged characters and for animals: four-legged ones, birds, dragons, kaiju, fish, snakes and spiders. An animal's clips are fitted to any body by its shape, so a dragon's clips also move a bat, and a fox's a cat. The video shows a clip on Mesh2Motion's own figure; tick the ones you want, then Apply to fit them to yours, in a few seconds each.",
+      )}</p>
     <div class="bar">
       <input type="search" placeholder="Search: walk, sword, dance…" bind:value={search} aria-label="Search the clips" />
       <select bind:value={body} aria-label="For which body" onchange={() => (tag = "")}>
@@ -159,18 +181,19 @@
         <option value="">All kinds</option>
         {#each tags as t}<option value={t}>{t.replace(/-/g, " ")}</option>{/each}
       </select>
-      <label title="Off: only the clips ticked here; the Clips written in words in the Animate settings are left out, and no motion model is needed"><input type="checkbox" bind:checked={words} /> Also the clips written in words</label>
-      <button type="button" class="primary" disabled={!changed || busy || (!count && !words)} onclick={() => onapply(ticked, words, mineTicked)}>Apply</button>
+      <label title="Off: only the clips ticked here; the Clips written in words in the settings of Clips are left out, and no motion model is needed"><input type="checkbox" checked={words} onchange={(e) => tick({ words: e.currentTarget.checked })} /> Also the clips written in words</label>
+      <button type="button" class="primary" disabled={!changed || (!count && !words)} onclick={() => onapply(ticked, words, mineTicked)}>Apply</button>
+      <span class="facts" role="status">{clipCount} {clipCount === 1 ? "clip" : "clips"} chosen{changed ? ", not applied yet" : ""}</span>
     </div>
     <div class="body">
       <ul aria-label="Clips">
         {#each found as clip (clip.name)}
           <li class:on={shown === clip}>
             <label>
-              <input type="checkbox" checked={ticked.includes(clip.name)} onchange={() => toggle(clip.name)} />
+              <input type="checkbox" checked={ticked.includes(clip.name)} onchange={() => tick({ ready: flip(ticked, clip.name) })} />
               <button type="button" class="name" onclick={() => (shown = clip)} onmouseenter={() => (shown = clip)}>{clip.name.replace(/_/g, " ").replace("/", ": ")}</button>
             </label>
-            <span class="facts">{clip.seconds.toFixed(1)} s{clip.loop ? " · loops" : ""}</span>
+            <span class="facts">{clip.seconds.toFixed(1)} s{clip.loop ? ", loops" : ""}</span>
           </li>
         {:else}
           <li class="note">No clip matches.</li>
@@ -180,14 +203,14 @@
         {#if shown}
           <!-- svelte-ignore a11y_media_has_caption -->
           <video src={libraryVideo(shown.video)} autoplay loop muted playsinline></video>
-          <span>{shown.name.replace(/_/g, " ").replace("/", ": ")}{shown.tags.length ? ` · ${shown.tags.join(", ")}` : ""}</span>
+          <span>{shown.name.replace(/_/g, " ").replace("/", ": ")}{shown.tags.length ? `: ${shown.tags.join(", ")}` : ""}</span>
         {:else}
           <p class="note">Point at a clip to see it.</p>
         {/if}
       </div>
     </div>
   {/if}
-</details>
+</div>
 
 <style>
   .own {
@@ -212,6 +235,23 @@
     border-radius: var(--radius);
     cursor: pointer;
   }
+  /* The file input stays under its label, unseen, so that the keyboard can reach it. */
+  .button {
+    position: relative;
+  }
+  .button input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    opacity: 0;
+    cursor: inherit;
+  }
+  .button:has(input:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
   .button.disabled {
     opacity: 0.6;
     cursor: progress;
@@ -219,7 +259,7 @@
   .problem {
     flex-basis: 100%;
     margin: 0;
-    color: var(--gold);
+    color: var(--danger);
   }
   ul.files {
     flex-basis: 100%;
@@ -242,10 +282,6 @@
   .library {
     margin-top: 0.6rem;
     font-size: 0.84rem;
-  }
-  summary {
-    cursor: pointer;
-    color: var(--text);
   }
   .note {
     margin: 0.4rem 0;
@@ -330,7 +366,7 @@
     width: 100%;
     aspect-ratio: 1;
     border-radius: var(--radius);
-    background: #1b1d21;
+    background: var(--picture);
     object-fit: contain;
   }
 </style>

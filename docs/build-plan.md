@@ -2029,3 +2029,45 @@ The tear came as he stood up out of the squat, about frames 41 to 56, on the coa
 - *The wizard's jog with the arm tubes,* still borderline as before (TODO): 2.44, 3.63 and 2.62 in three reruns, against 2.28 to 2.97 before this change. When it tears, it runs again without them (2.48).
 
 **Seen** in Blender: the pirate's Pick Up, Kneel, Jog and Walk with NeDO. The coat is whole through the squat and as he stands. The loose bits of shin and foot bone are the rig's (TODO), as with the springs.
+
+## Direct3D-V3 in INT8, with less memory: tried, passed, not built (2026-12-25)
+
+The idea comes from spellcast3d (Igor Aherne), who runs Direct3D-V3 with INT8 kernels and a forward pass that keeps
+less on the card. Tried outside the project, in `3DStudio-trials/direct3d-fast`, on two saved jobs with their own rough
+shapes, seed 2026, 512 then 1024, on the RTX 4070.
+
+| | Frog, ours (3 runs) | Frog, fast (2 runs) | Beaver, ours (2 runs) | Beaver, fast (1 run) |
+|---|---|---|---|---|
+| Sampling | 179-195 s | 128-129 s | 236 s | 166 s |
+| Peak memory, allocated | 7,501 MiB | 3,880 MiB | 9,078 MiB | 4,611 MiB |
+| Mean distance to our mesh, % of height | 0 | 0.045 | 0 | 0.027 |
+| The same for our version with seed 7 | 0.132 | | 0.099 | |
+
+- "Fast" is our pipeline and mesh code with his model code (`models/`), both INT8 halves, and no second pass in the 3 of
+  15 steps where guidance is off. Our own runs gave the original jobs' meshes byte for byte, so the comparison is fair.
+- **Sampling is about 30 % shorter**, and the mesh moves about a third as far as another seed moves it. In the front,
+  back and face renders nothing is lost. Whole-process times were noisy (the machine was swapping): frog 167-187 s
+  against 221-242 s, beaver 240 s against 281-338 s.
+- Each part alone, seconds a step at 1024 on the frog (10.25 now): INT8 attention 8.55, INT8 linears 9.0, both 8.1, both
+  with his forward 7.3-7.7. His forward alone is no faster; it is what saves the memory.
+
+Three things had to change before it worked with the 1.1 weights:
+- **The 1.1 release needs bf16.** In fp16, which his code uses, our version overflows and finds no surface. The kernels
+  were fed bf16 instead.
+- **His forward took the wrong skip connections.** `skips[depth - 1 - layer]` is right only for an odd number of layers;
+  1.1 has 22. Every mesh came out covered in noise. `skips[2 * half - layer]` is right for both. With it his forward is
+  within 0.16 % of the plain one a pass, and the whole INT8 version within 0.4-0.5 %.
+- **His tile setting for the matrix kernel is about 6 times too slow here** (RTX 4070, Triton 3.8.0). 8 warps instead of
+  4 gave the same bits in fp16.
+
+Before it goes into `stages/geometry`:
+- More characters, with hands, hair and thin parts, and the later stages run on the results.
+- A visible fallback to the present path when a kernel fails its check, does not compile or runs out of memory. The
+  check has to test bf16 and the tiles really used. Kernels compile on first use (a few seconds a stage).
+- `tokens_that_fit` fitted again. Its present figures stay safe but are far too cautious. The skips wait in page-locked
+  RAM: about 2 GB for the beaver.
+- The attention kernel's licence. It sits in his fork of Hi3D with no clear grant of its own, so we write our own or
+  leave it out. The forward and the matrix kernel are in MIT repositories. Without INT8 attention the gain is smaller;
+  that mix was not timed.
+
+Not tried: the 1536 level, which the lower memory may make practical on 12 GB.

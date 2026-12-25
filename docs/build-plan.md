@@ -2159,3 +2159,40 @@ picked 51 times against 36.
 take about as long as one BLIP-3D shape, so offering two rough shapes to pick from may gain more. Not tested.
 
 **Not tested.** Two to four pictures, where the authors report their largest gain; text; its PBR; an INT8 build, which might bring the time down.
+
+## GeoSAM2 for picking parts by clicking: tried, works, not built (2026-12-25)
+
+Question: does it give cleaner parts than the parts stage? Click a part in one of 12 drawings of the model; it finds the part in the
+other views, and those masks are put on the triangles. Five finished characters (`bake/final.glb`), 21 parts, against PartLLM asked for 10 and 20.
+
+| | Parts |
+|---|---|
+| Right with one click | 15 of 21 |
+| Right after one or two correction clicks | 2 (rat's horns, T-pose beaver's glasses) |
+| Right by adding and subtracting separately clicked pieces | 3 (both shirts, the dress) |
+| Not solved | 1 (the frog's breastplate) |
+
+"Right" is judged by eye, by one viewer. A hand comes with its forearm up to the sleeve.
+
+- *Cost:* about 1.2 s a click, then 0.6-4 s to put it on the model. 1.9 GB on the card, under 3 GB of RAM.
+- *Where one clicks hardly matters* for a part it gets right: 65 random spots on 13 parts, 59 gave over 0.9 overlap with the first
+  click's part and 64 over 0.8. The belt was the least steady.
+- *"Not this" clicks are weak.* On the T-pose shirt two of them left both arms in. Clicking the arms as parts and subtracting them works.
+- *The 308 MB weights* match the 616 MB ones: 0.97-1.0 overlap on 17 of 18 parts, 0.92 on the dress, itself wrong with one click.
+
+**Against PartLLM.** For 18 solved parts, the best that joining PartLLM's parts can do reaches 0.9 overlap on 9 with 10 asked, 9 with 20,
+11 with the better of the two. This takes GeoSAM2's part as the truth, so it favours GeoSAM2; some misses are only another border (the boot).
+Real misses: the rat's tail in both, horns not apart from the helmet, the beaver's shirt cut through a sleeve. Its borders are otherwise as clean.
+
+**So:** a way to correct PartLLM's split, not a replacement. To build: a view on the page that takes clicks, pieces to add and subtract,
+and a parts stage that accepts them.
+
+**Worth knowing for building it**
+- No Blender: a renderer of our own matched the authors' pictures (same outline, depth within 0.0005, same normals).
+- Clicks in several views only work when propagation starts from the highest-numbered clicked view; otherwise the authors' code pairs
+  masks with the wrong views.
+- Their small C++ helper does not compile in a folder with a space in its name; ten lines of torch replace it.
+- Use `partslib.smooth` for the borders, as for PartLLM.
+
+**Not checked.** Their example start to finish: its automatic mode ran out of memory on the 12 GB card, and the run without it was
+cut off when the computer ran out of memory (four trial programs at once, our mistake). Characters other than these five.

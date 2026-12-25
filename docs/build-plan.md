@@ -2196,3 +2196,47 @@ and a parts stage that accepts them.
 
 **Not checked.** Their example start to finish: its automatic mode ran out of memory on the 12 GB card, and the run without it was
 cut off when the computer ran out of memory (four trial programs at once, our mistake). Characters other than these five.
+
+## MoCapAnything V2, a video drives our own rigs: tried, works, not built (2026-12-25)
+
+Question: can a video drive our rigs, animals above all? Yes, if the bones are named rightly and its answer is corrected.
+
+**The setup is right.** On the authors' own jaguar and horse, whose real motion is known: joint places 4 % of body length off, its BVH 5 %,
+95-109 % of the movement kept.
+
+**On our rigs.** We drew our own saved animations as videos, so the true place of every bone is known: twelve clips of the dog, horse, knight
+and beaver. Error is the mean distance from the true joint places, in % of body length. "Follows" is how well the movement matches (1 = exactly).
+
+| | Its BVH | Our fitting, from its places | Our fitting, from the change only |
+|---|---|---|---|
+| Knight, 4 clips | 14.8-22.0 | 4.3-6.8 | 5.2-8.0 |
+| Beaver, 2 clips | 11.0 | 10.2-11.7 | 8.3-10.6 |
+| Dog: walk, trot, wag | 11.2-16.4 | 23.5-25.1 | 2.4-7.0 |
+| Horse: walk, gallop | 8.7-9.5 | 10.5-11.0 | 3.5-8.4 |
+| Mean of all twelve | 14.1 | 14.2 | **7.8** |
+| Follows, mean | 0.49 | 0.70 | **0.71** |
+
+"The change only": the model is also shown our rig standing still from twelve sides, and only the difference from that is used. It
+imagines a body of slightly other proportions, and this takes that out. The twelfth clip, a dog that sits still, stays wrong (21 % off).
+The beaver's walk is not followed either (0.17), though its run is (0.89).
+
+**On real videos** (the authors' samples), judged by eye: a shepherd's trot on our dog, step for step; a rearing horse (a rendered one) on
+our horse; martial-arts moves on our knight; a dance on the beaver, arms right, short legs vague. For people our fitting is clearly better than its BVH. On the
+dog its BVH looks better, as our fitting lets the head hang; on the horse both are good.
+
+**Names decide.** The model reads the bones' names. Our dog and horse rigs call the neck and head "RightArm", "RightHand" and so on, and hang the right
+front leg from a bone called "Head". Named by hand from where they sit: dog walk 0.66 to 0.89, horse gallop 0.44 to 0.87 (places). Our
+animate stage notices such rigs (`names_hold`), and the labels it then falls back on are right for the dog but wrong for the horse.
+
+- *Cost:* about 1 s for 5 s of video, and 1-3 s to 15 s to read the pictures, depending on their size. 3.7 GB on the card, 6.6 GB for 10 s, the most it takes at once.
+- *No Blender:* our own scripts write its rig folder from our GLB. The rest pose is enough as reference; no motion is needed for a new rig.
+
+**To build**
+1. Name animal bones by where they sit, in the rig stage. This also puts the exported rigs right.
+2. A video as a source of motion in the animate stage: cut-out with BEN3, the still-pose correction, then our foot holding and root motion.
+   The model itself gives no movement through space.
+3. Smoothing: raw places shake about four times as much as the true motion, about twice after our light smoothing.
+
+**Not tested.** Videos with a background (all were cut out already), our cut-out, moving cameras, foot sliding, birds, dragons and snakes, and
+GEM-X for people. The twelve measured clips show the very character they drive, which is easier than a stranger's video.
+Scripts and pictures: `3DStudio-trials/mocapanything/`.

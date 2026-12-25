@@ -115,7 +115,7 @@ enum Cmd {
         #[arg(long = "set", value_name = "STAGE.KEY=VALUE")]
         set: Vec<String>,
     },
-    /// Add animation files of your own (FBX or GLB) to a job; set animate.own to their names to use them.
+    /// Add animation files (FBX or GLB) or videos of your own to a job; set animate.own to their names to use them.
     Clip {
         /// Job id (folder name under jobs/).
         job: String,

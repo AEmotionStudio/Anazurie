@@ -81,7 +81,7 @@ key = "own"
 type = "string"
 default = ""
 label = "Your own clips"
-help = "Animation files of your own, FBX or GLB, by file name with semicolons between them. Add them with Clip library under the view, or `studio clip JOB FILE`; they are kept in the job's input/clips folder. Every animation in a file becomes a clip. A skeleton with Mixamo, Unreal or VRoid bone names is taken for a person's, any other for an animal's, of any build; it faces where a bone named head, neck, skull, jaw, beak or snout is."
+help = "Animation files of your own, FBX or GLB, and videos (MP4, MOV, WebM, MKV, AVI), by file name with semicolons between them. Add them with Clip library under the view, or `studio clip JOB FILE`; they are kept in the job's input/clips folder. Every animation in a file becomes a clip. A skeleton with Mixamo, Unreal or VRoid bone names is taken for a person's, any other for an animal's, of any build; it faces where a bone named head, neck, skull, jaw, beak or snout is. A video shows one person or animal, whole, and the model moves like it; the first 30 seconds are used. It needs MoCapAnything V2."
 
 [[settings]]
 key = "seconds"

@@ -262,13 +262,13 @@ fn clip_list(dir: &FsPath) -> Value {
     json!({ "files": crate::fbx::list_clips(dir).into_iter().map(|(name, animations)| json!({ "name": name, "animations": animations })).collect::<Vec<_>>() })
 }
 
-/// The animation files of the user's own that the job keeps, each with the names of its animations.
+/// The animation files and videos of the user's own that the job keeps, each with the names of its animations.
 async fn job_clips(State(app): Shared, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
     let dir = app.hub.job_dir(&id).ok_or_else(not_found)?;
     Ok(Json(clip_list(&dir)))
 }
 
-/// Keep animation files of the user's own (FBX or GLB, as `file` fields) in the job. An FBX file becomes GLB.
+/// Keep animation files and videos of the user's own (as `file` fields) in the job. An FBX file becomes GLB.
 async fn add_clips(State(app): Shared, Path(id): Path<String>, mut form: Multipart) -> Result<Json<Value>, ApiError> {
     let dir = app.hub.job_dir(&id).ok_or_else(not_found)?;
     while let Some(field) = form.next_field().await.map_err(|e| bad(format!("upload failed: {e}")))? {
@@ -289,7 +289,7 @@ async fn add_clips(State(app): Shared, Path(id): Path<String>, mut form: Multipa
 
 async fn remove_clip(State(app): Shared, Path((id, name)): Path<(String, String)>) -> Result<Json<Value>, ApiError> {
     let dir = app.hub.job_dir(&id).ok_or_else(not_found)?;
-    if !name.ends_with(".glb") || !is_safe_relative(FsPath::new(&name)) || name.contains('/') {
+    if !crate::fbx::is_kept(&name) || !is_safe_relative(FsPath::new(&name)) || name.contains('/') {
         return Err(not_found());
     }
     std::fs::remove_file(crate::fbx::clips_dir(&dir).join(&name)).map_err(|_| not_found())?;

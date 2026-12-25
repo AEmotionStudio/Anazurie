@@ -69,10 +69,10 @@
   /** Hands files to the input of the clip library or the weapon, which check them themselves. */
   function give(files: File[]) {
     const input = document.querySelector<HTMLInputElement>(ui.moveTab === "clips" ? ".library .own input[type=file]" : ".weapon input[type=file]");
-    const good = files.filter((f) => (ui.moveTab === "clips" ? /\.(fbx|glb)$/i : /\.glb$/i).test(f.name));
+    const good = files.filter((f) => (ui.moveTab === "clips" ? /\.(fbx|glb|mp4|mov|webm|mkv|avi|m4v)$/i : /\.glb$/i).test(f.name));
     if (!input || input.disabled) return;
     if (!good.length) {
-      ui.message = { text: ui.moveTab === "clips" ? "Clips are FBX or GLB files." : "A weapon is a GLB file." };
+      ui.message = { text: ui.moveTab === "clips" ? "Clips are FBX or GLB files, or videos." : "A weapon is a GLB file." };
       return;
     }
     const data = new DataTransfer();

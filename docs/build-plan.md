@@ -2334,3 +2334,42 @@ the seam between them is work of its own.
 
 **Not tested.** The pirate skeleton (open and thin; the faces had already decided it), more pictures close to the face, the CrossLift paper's own extraction, texture on its meshes.
 SuperLU stood in for CHOLMOD, which only costs time. Scripts and pictures: `3DStudio-trials/lcqremesh/`.
+
+## A video as a source of motion (2026-12-25)
+
+**Built.** A video lies beside the user's own clips in `input/clips` and is named in the same setting (`animate.own`), so the page, `studio clip` and Apply work as
+they did. `video.py` tells MoCapAnything V2 of our skeleton and fits its answer to it; `video_motion.py` runs the models in the geometry stage's environment.
+The result is written like an own clip, so loops, foot holding, room for the arms, springs and cloth follow as usual. `scripts/setup-mocapanything.sh` sets it up (2.6 GB).
+
+1. **Frames:** up to 30 s; of a faster video than 36 frames a second every second or third frame. Results are brought to 30 a second.
+2. **Cut-out:** BEN3 at 640 pixels, not 1024: three times as fast (27-41 ms a frame) and 97-98 % the same. The largest piece is followed from frame to frame.
+3. **Correction:** the model is also shown our rig standing still from twelve sides, and only the difference is used. The rig's pictures are drawn with numpy.
+4. **Turns:** worked out from the places it gives the joints, mixed with its own turns by part of the body. Heads use its own turns: that ended the hanging head (error 10.3 to 8.2 %).
+5. **Way covered:** what is near the floor and moves back under the body carries it. The course is told by the feet being up while they go the way the body goes, so backwards and sideways work too.
+6. **Ends:** frames in which the body walks into or out of the picture are left out.
+
+**Measured** on the trial's twelve clips with known motion, now as videos over a photo that moves a little:
+
+| | Trial, clean cut-outs | Now, with a background |
+|---|---|---|
+| Mean error of the joints, % of the body's length | 7.8 | **7.1** |
+| Way covered, knight running, seen from the front (true: 1.01 body lengths) | not made | 0.75 |
+| the same, seen from the side | not made | 0.92 |
+| Way covered, knight walking (true: 0.64) | not made | 0.57 |
+
+**By eye,** on videos: two shepherds' trots on our dog, step for step; a dance and martial arts on the knight; a jaguar's run on our horse; wild dogs behind a wire fence on our dog, good but for the hind legs;
+a cat, good while it is whole in the picture; two people walking to the camera, the nearer one followed, on the beaver.
+
+*Time:* two short dog videos 36 s, two 20 s videos of people 98 s, all of the stage. 3 to 4 GB on the card. A rerun with the same videos and model uses what was read before.
+
+**Fixed on the way:** with "Also the clips written in words" switched off, an animal still got clips from UniMate.
+
+**Weak spots**
+- A sitting dog stays wrong (11 %; its hind legs 23 %), and so does the beaver's walk (follows the motion only at 0.28).
+- An animal's paws are not held on the ground as a person's feet are, so they may slide a little.
+- Jumps stay on the ground. Fingers, toes and faces are not read.
+- Anything is taken for a body: a video without a person or an animal gives nonsense, not a message.
+- A cut to another scene is not noticed.
+
+**Not tested.** Birds, dragons, snakes and other bodies without four legs or two; a camera that travels with an animal; phone videos turned on their side. GEM-X for people is still to be compared.
+The weights and T5 come from their own pages: they are not in our mirror. Scripts and pictures: `3DStudio-trials/mocapanything/check/`.

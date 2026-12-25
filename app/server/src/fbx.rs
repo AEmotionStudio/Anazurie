@@ -270,24 +270,54 @@ pub fn clips_dir(job: &std::path::Path) -> std::path::PathBuf {
     job.join("input").join("clips")
 }
 
-/// The name a file is kept under: its name without the ending, in plain letters, and ".glb".
+/// Videos the animate stage reads a motion from, as in stages/animate/video.py.
+const VIDEOS: [&str; 6] = ["mp4", "mov", "webm", "mkv", "avi", "m4v"];
+
+fn video_ending(file: &str) -> Option<&'static str> {
+    let ending = std::path::Path::new(file).extension()?.to_str()?.to_lowercase();
+    VIDEOS.into_iter().find(|v| *v == ending)
+}
+
+/// Whether these are the first bytes of a video: MP4 and MOV, WebM and Matroska, or AVI.
+fn is_video(data: &[u8]) -> bool {
+    let box_name = data.get(4..8).unwrap_or(&[]);
+    [&b"ftyp"[..], b"moov", b"mdat", b"wide", b"free", b"skip"].contains(&box_name)
+        || data.starts_with(&[0x1a, 0x45, 0xdf, 0xa3])
+        || (data.starts_with(b"RIFF") && data.get(8..11) == Some(b"AVI"))
+}
+
+/// Whether a file in the clips folder is one that `add_clip` keeps.
+pub fn is_kept(name: &str) -> bool {
+    name.ends_with(".glb") || video_ending(name).is_some_and(|ending| name.ends_with(ending))
+}
+
+/// The name a file is kept under: its name without the ending, in plain letters, and ".glb", or a video's own ending.
 fn kept_name(file: &str) -> String {
     let stem = std::path::Path::new(file).file_stem().and_then(|s| s.to_str()).unwrap_or("");
     let plain: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { ' ' }).collect();
     let plain = plain.split_whitespace().collect::<Vec<_>>().join("_");
     let plain: String = plain.chars().take(48).collect();
-    format!("{}.glb", if plain.is_empty() { "clip" } else { &plain })
+    format!("{}.{}", if plain.is_empty() { "clip" } else { &plain }, video_ending(file).unwrap_or("glb"))
 }
 
-/// Keep an animation file of the user's own in the job, an FBX file turned into GLB first. Returns the name it is kept
+/// Keep an animation file or a video of the user's own in the job, an FBX file turned into GLB first. Returns the name it is kept
 /// under and the names of its animations.
 pub fn add_clip(job: &std::path::Path, file: &str, data: &[u8]) -> Result<(String, Vec<String>), String> {
+    if video_ending(file).is_some() {
+        if !is_video(data) {
+            return Err("this is not a video that can be read".into());
+        }
+        let name = kept_name(file);
+        std::fs::create_dir_all(clips_dir(job)).map_err(|e| e.to_string())?;
+        std::fs::write(clips_dir(job).join(&name), data).map_err(|e| e.to_string())?;
+        return Ok((name, vec!["video".into()]));
+    }
     let glb = if file.to_lowercase().ends_with(".fbx") {
         to_glb(data)?
     } else if file.to_lowercase().ends_with(".glb") {
         data.to_vec()
     } else {
-        return Err("only FBX and GLB files can be used; a .gltf file can be saved as .glb in Blender".into());
+        return Err("only FBX and GLB files and videos (MP4, MOV, WebM, MKV, AVI) can be used; a .gltf file can be saved as .glb in Blender".into());
     };
     let names = animations_in(&glb)?;
     let name = kept_name(file);
@@ -297,7 +327,7 @@ pub fn add_clip(job: &std::path::Path, file: &str, data: &[u8]) -> Result<(Strin
     Ok((name, names))
 }
 
-/// The animation files kept in the job, each with the names of its animations.
+/// The animation files and videos kept in the job, each with the names of its animations; a video has one, "video".
 pub fn list_clips(job: &std::path::Path) -> Vec<(String, Vec<String>)> {
     let mut out: Vec<(String, Vec<String>)> = std::fs::read_dir(clips_dir(job))
         .into_iter()
@@ -305,6 +335,9 @@ pub fn list_clips(job: &std::path::Path) -> Vec<(String, Vec<String>)> {
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().to_str()?.to_string();
+            if video_ending(&name).is_some() {
+                return Some((name, vec!["video".into()]));
+            }
             let names = name.ends_with(".glb").then(|| std::fs::read(entry.path()).ok()).flatten().and_then(|d| animations_in(&d).ok())?;
             Some((name, names))
         })
@@ -333,5 +366,18 @@ mod tests {
         assert_eq!(kept_name("My Walk (2).FBX"), "My_Walk_2.glb");
         assert_eq!(kept_name("../../x.fbx"), "x.glb");
         assert_eq!(kept_name("ÜÏ.glb"), "clip.glb");
+    }
+
+    #[test]
+    fn videos_are_kept_as_they_are() {
+        let job = std::env::temp_dir().join(format!("anazurie-video-{}", std::process::id()));
+        let mp4 = b"\0\0\0\x20ftypisom and so on";
+        assert_eq!(add_clip(&job, "My dog (1).MP4", mp4).unwrap(), ("My_dog_1.mp4".to_string(), vec!["video".to_string()]));
+        assert!(add_clip(&job, "notes.mp4", b"only some text").is_err());
+        assert!(add_clip(&job, "notes.txt", mp4).is_err());
+        assert_eq!(std::fs::read(clips_dir(&job).join("My_dog_1.mp4")).unwrap(), mp4);
+        assert_eq!(list_clips(&job), [("My_dog_1.mp4".to_string(), vec!["video".to_string()])]);
+        assert!(is_kept("My_dog_1.mp4") && is_kept("walk.glb") && !is_kept("notes.txt") && !is_kept("mp4"));
+        std::fs::remove_dir_all(&job).unwrap();
     }
 }

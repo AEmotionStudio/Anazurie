@@ -253,7 +253,8 @@ export interface LibraryClip {
   loop: boolean;
   seconds: number;
 }
-/** An animation file of the user's own kept in a job (an FBX file is kept as GLB), with the names of its animations. */
+/** An animation file of the user's own kept in a job (an FBX file is kept as GLB), with the names of its
+ * animations; or a video, whose only one is called "video". */
 export interface OwnClipFile {
   name: string;
   animations: string[];

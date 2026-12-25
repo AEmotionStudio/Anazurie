@@ -54,6 +54,7 @@ import creature  # noqa: E402
 import library  # noqa: E402
 import own as own_clips  # noqa: E402
 import springs  # noqa: E402
+import video  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
 NODES = STAGE_DIR / "vendor" / "comfy_nodes"
@@ -310,6 +311,37 @@ def steady(root: np.ndarray) -> tuple[int, int]:
             or max(standing[:first].sum(), standing[last:].sum()) > STANDING_LONGEST * FPS):
         return 0, count
     return first, last
+
+
+def animal_looks(clip: dict) -> np.ndarray:
+    """The same for a clip on any skeleton: of its 22 joints that move most, on a body as long as the standard one is tall."""
+    at, turns = clip["at"], clip["world"][:, list(clip["parents"]).index(-1)]
+    at = at * (video.TALL / float(np.ptp(clip["rest"], axis=0).max()))
+    root = at[:, [list(clip["parents"]).index(-1)]]
+    around = np.einsum("tab,tjb->tja", about_upright(-heading(turns)), at - root)
+    most = np.argsort(-around.std(axis=0).sum(axis=1))[np.arange(22) % around.shape[1]]
+    speed = np.gradient(around[:, most], axis=0) * 3.0
+    return np.concatenate([around[:, most].reshape(len(at), -1), speed.reshape(len(at), -1), root[:, 0, 1:2]], axis=1) / np.sqrt(22.0)
+
+
+def animal_loop(clip: dict) -> tuple[dict, float | None]:
+    """The part of an animal's clip that repeats, with its ends made to meet, and how well they did; the whole clip and
+    None when nothing repeats."""
+    order, parents = [], list(clip["parents"])
+    while len(order) < len(parents):
+        order += [k for k in range(len(parents)) if k not in order and (parents[k] < 0 or parents[k] in order)]
+    top = parents.index(-1)
+    size = video.TALL / float(np.ptp(clip["rest"], axis=0).max())
+    first, last = steady(clip["at"][:, top] * size)
+    found = find_loop(animal_looks(clip)[first:last])
+    if not found or found[2] > LOOP_LIMIT:
+        return clip, None
+    world, root = closed(clip["world"].astype(np.float64), clip["at"][:, top].astype(np.float64) * size, found[0] + first, found[1] + first)
+    at = np.empty(world.shape[:2] + (3,))
+    for k in order:
+        p = parents[k]
+        at[:, k] = root / size if p < 0 else at[:, p] + world[:, p] @ (clip["rest"][k] - clip["rest"][p]).astype(np.float64)
+    return {**clip, "world": world, "at": at}, found[2]
 
 
 def closed(turns: np.ndarray, root: np.ndarray, a: int, b: int) -> tuple[np.ndarray, np.ndarray]:
@@ -967,7 +999,7 @@ def main() -> None:
     if person and creature.meant(wanted) and stage.model_choice("creatures") != "skip":
         stage.log("the clips are written for a creature, so this upright skeleton is animated as one")
         person = False
-    model = stage.model_choice("model" if person else "creatures")
+    model = "library" if params["model"] == "library" else stage.model_choice("model" if person else "creatures")
     if model == "skip" and not ready and not mine:
         stage.finish({}, {"skipped": True, "reason": "the skeleton is not an upright two-legged one with known bone names, and no "
                           "motion model for other bodies (UniMate) is set up or switched on", "bones": rig_metrics.get("bones")})
@@ -976,9 +1008,20 @@ def main() -> None:
         stage.log(f"no motion model was chosen, so these clips are not made: {[name for name, _ in wanted]}")
         wanted = []
     picked = library.picked(ready, {name.lower() for name, _ in wanted}) if ready else []
+    videos = [file for file in mine if video.is_video(file)]
+    mine = [file for file in mine if file not in videos]
+    taken = {name.lower() for name, _ in wanted} | {clip["as"].lower() for clip in picked}
     if mine:
-        taken = {name.lower() for name, _ in wanted} | {clip["as"].lower() for clip in picked}
         made, why = own_clips.picked(stage.job_dir / "input" / "clips", mine, taken, stage.out_dir / "_own")
+        picked += made
+        doubts += why
+        taken |= {clip["as"].lower() for clip in made}
+    timings: dict[str, float] = {}
+    if videos:
+        begun = time.monotonic()
+        made, why = video.picked(stage, rig, source, rig.weights / np.maximum(rig.weights.sum(axis=1, keepdims=True), 1e-12), person,
+                                 convention, videos, taken, PARENTS)
+        timings["video"] = round(time.monotonic() - begun, 1)
         picked += made
         doubts += why
     # Clips for people only on a person; clips for animals on any skeleton, fitted by its shape (beasts.py).
@@ -996,7 +1039,7 @@ def main() -> None:
             doubts.append(NO_ANIMAL.format(why=error, clips=", ".join(clip["name"] for clip in picked if clip["kind"] != "person")))
             picked = [clip for clip in picked if clip["kind"] == "person"]
     if not wanted and not picked:
-        stage.finish({}, {"skipped": True, "reason": "no clips that fit this skeleton" if ready or mine else "no clips asked for", "warnings": doubts})
+        stage.finish({}, {"skipped": True, "reason": "no clips that fit this skeleton" if ready or mine or videos else "no clips asked for", "warnings": doubts})
         return
     if not wanted:
         installed = True
@@ -1013,7 +1056,6 @@ def main() -> None:
         params[key] = params[key] or own
 
     started = time.monotonic()
-    timings: dict[str, float] = {}
 
     def lap(name: str) -> None:
         nonlocal started
@@ -1063,12 +1105,17 @@ def main() -> None:
     for (name, prompt), file in zip(wanted, files):
         from_library = next((clip for clip in picked if clip["as"] == name), None)
         if target and from_library and from_library["kind"] != "person":
-            made = dict(np.load(file))
-            if from_library["loop"] and params["loop"]:
+            made, looped, match = dict(np.load(file)), bool(from_library["loop"] and params["loop"]), None
+            if looped:
                 made["world"], made["at"] = library.round_trip(made["world"], made["at"])
+            elif from_library["loop"] is None and params["loop"]:  # from a video: its loop has to be found
+                made, match = animal_loop(made)
+                looped = match is not None
             turn, at = target.moved(made)
-            clip = creature.settled(rig, weights, turn, at, from_library["loop"] and params["loop"], params["in_place"], target.tail,
+            clip = creature.settled(rig, weights, turn, at, looped, params["in_place"], target.tail,
                                     target.root, target.limbless, from_library["name"].split("/")[-1])
+            if match is not None:
+                clip["metrics"]["loop_match"] = round(match, 4)
             fit = guide or target
             rotations, place = tracks(target, clip["turn"], clip["at"])
             clip["metrics"] = {"prompt": prompt, **clip["metrics"]}
@@ -1172,6 +1219,7 @@ def main() -> None:
         "model": model,
         # For the licences that go with the result: the motion model only when it made some of the clips.
         "used_models": [model] * (model != "library" and len(clips) > len(picked)) + ["mesh2motion"] * any("title" not in clip for clip in picked)
+        + ["mocapanything", "ben3"] * any(clip.get("title") == video.TITLE for clip in picked)
         + ["nedo"] * any("failed" not in row for row in (draped or {}).get("clips", {}).values()),
         **({"cloth": draped} if draped else {}),
         **({"skeleton": guide.kind if guide else "animal"} if not isinstance(fit, Fit) else {

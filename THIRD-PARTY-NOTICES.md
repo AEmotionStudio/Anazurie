@@ -161,6 +161,7 @@ None of this is part of the repository. Each item is downloaded to the user's ma
 | [ComfyUI-SkinTokens](https://github.com/Aero-Ex/ComfyUI-SkinTokens) | MIT | Optional ComfyUI nodes |
 | [ComfyUI-HyMotion](https://github.com/Aero-Ex/ComfyUI-HyMotion) | States MIT; the HY-Motion model it runs has its own licence | Optional ComfyUI nodes |
 | [Kimodo](https://github.com/nv-tlabs/kimodo) | Apache-2.0 | Run by the animate stage when chosen as the motion model |
+| [MoCapAnything V2](https://github.com/phongdaot/MocapAnything) | MIT | Its network is loaded by the animate stage to read a motion from a video |
 | [UniMate](https://github.com/Friedrich-M/UniMate) | MIT | Its network is loaded by the animate stage to move creatures |
 | [PartLLM](https://github.com/czvvd/PartLLM), with parts of Transformers, Utonia and verl | Apache-2.0 | Run by the parts stage to find the parts of a model |
 

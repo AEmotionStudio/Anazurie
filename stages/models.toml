@@ -407,6 +407,26 @@ files = [
 run = ["scripts/setup-unimate.sh"]
 
 [[model]]
+id = "mocapanything"
+title = "MoCapAnything V2"
+use = "Reads the motion from a video of a person or an animal and gives it to your model, whatever its build"
+step = "Motion"
+size_gb = 2.6
+licence = "MIT; its picture reader DINOv2 and text reader T5 Apache-2.0"
+url = "https://huggingface.co/kehong/MoCapAnythingV2-weights"
+terms = "open"
+note = "It learnt from the Truebones animations among others; its authors have not said what the terms of those mean for it."
+sets = ["commercial", "best"]
+needs = ["ben3"]
+files = [
+  "stages/animate/vendor/mocapanything/models/v2/video2pose2rot/model.py",
+  "stages/animate/vendor/mocapanything_models/video2pos2rot_epoch60.pt",
+  "stages/animate/vendor/mocapanything_models/t5-base/model.safetensors",
+  "stages/animate/vendor/mocapanything_models/dinov2-large/model.safetensors",
+]
+run = ["scripts/setup-mocapanything.sh"]
+
+[[model]]
 id = "mesh2motion"
 title = "Mesh2Motion clips"
 use = "334 ready-made animation clips: 250 for people (walks, runs, fights, dances, work) and 84 for animals: four-legged ones, birds, dragons, kaiju, fish, snakes and spiders. No graphics card needed"

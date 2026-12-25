@@ -133,13 +133,13 @@
     <span class="title">Your own clips</span>
     <span class="note">{@render explained(
         "own",
-        "FBX or GLB files, such as Mixamo's.",
+        "FBX or GLB files, such as Mixamo's, or videos to copy the motion from.",
         "your own clips",
-        "FBX or GLB files, such as Mixamo's; every animation in a file becomes a clip. Bones with Mixamo, Unreal or VRoid names are taken for a person's, any other skeleton for an animal's: four-legged, a bird, a dragon, a spider, a snake. It faces where a bone named head, neck, skull, jaw, beak or snout is.",
+        "FBX or GLB files, such as Mixamo's; every animation in a file becomes a clip. Bones with Mixamo, Unreal or VRoid names are taken for a person's, any other skeleton for an animal's: four-legged, a bird, a dragon, a spider, a snake. It faces where a bone named head, neck, skull, jaw, beak or snout is. A video (MP4, MOV, WebM, MKV or AVI, up to 30 seconds of it) shows one person or animal, whole, that your model then moves like; it need not be built like your model. It works best filmed level and from the side, and needs MoCapAnything V2, under Models.",
       )}</span>
     <label class="button" class:disabled={adding}>
       {adding ? "Adding…" : "Add files…"}
-      <input type="file" accept=".fbx,.glb" multiple disabled={adding} onchange={add} />
+      <input type="file" accept=".fbx,.glb,.mp4,.mov,.webm,.mkv,.avi,.m4v" multiple disabled={adding} onchange={add} />
     </label>
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     {#if mine.length}

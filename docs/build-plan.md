@@ -2123,3 +2123,39 @@ the same random numbers, with a warning. INT8 asked for with every stage on the 
 Clean-up, texture, fine detail, low-poly mesh, UVs, low-poly textures and skeleton ran on the new mesh of the beaver with sunglasses.
 
 **Not done.** No card but the 4070 was tried. The stage still asks for 9.5 GB free, so 8 GB cards are no nearer.
+
+## BLIP-3D for the rough shape: tried, not adopted (2026-12-25)
+
+Question: is its rough shape better than TRELLIS.2's on our characters? The bar was a clear majority: 3 of 4 characters, so 6 of 8 here.
+It reached 4 of 8. Nothing in the pipeline changed.
+
+**Setup.** Same ComfyUI, picture, decoder and clean-up for both; only weights, conditioning, steps and guidance differ. TRELLIS.2 ran as
+in the pipeline (INT8), BLIP-3D in bf16 with the authors' settings (24 steps in each of three stages). Eight characters, seeds 2026,
+1 and 7: 48 shapes. As a control, TRELLIS.2 with BLIP-3D's steps and guidance, seed 2026. Direct3D-V3 at 1024 on five characters, seed 2026.
+
+| | TRELLIS.2 | BLIP-3D |
+|---|---|---|
+| Median seconds a shape (range) | 49 (32-90) | 92 (66-184) |
+| Card peak, MiB, desktop included | 9,756-11,338 | 11,107-11,717 |
+| Mean outline fit to the picture | 0.921 | 0.923 |
+| Built facing sideways | 0 of 24 | 1 of 24 (rat, seed 2026) |
+| Rough pairs preferred | 11 of 24 | 13 of 24 |
+| Characters ahead | 4: beaver, cat, mech, rat | 4: frog, fairy, T-pose beaver, woman |
+| Pairs preferred after Direct3D-V3 | 1 of 5 | 4 of 5 |
+
+The control: 60 s, outline fit 0.916. More steps and guidance did not improve TRELLIS.2's fit.
+
+**How the pairs were judged.** Three AI judges a pair (the same model, so not independent opinions) saw picture, front, side, back and
+head without names; one of the three saw the order swapped. The majority counts. They agreed fully on 21 of 29 pairs. The lower row was
+picked 51 times against 36.
+
+- *Better with BLIP-3D:* the frog on all three seeds (cape, no stray bumps); softer faces on the fairy and the woman on two seeds.
+- *Worse:* small things go missing (the cat's gem and tongue on seed 1, the beaver's buttons), limbs melt on the mech from behind, and the
+  woman's hair becomes a lump standing off her back. Direct3D-V3 keeps that lump.
+- *Likeness against back:* rough likeness went 44 to 28 to BLIP-3D, sides and back 37 to 29 to TRELLIS.2 (single judgements).
+- *After Direct3D-V3* the four wins are three slight and one clear (the rat). One seed, five pairs: a hint, not proof.
+
+**What it shows.** The seed matters as much as the model: seven of eight characters changed winner from seed to seed. Two TRELLIS.2 seeds
+take about as long as one BLIP-3D shape, so offering two rough shapes to pick from may gain more. Not tested.
+
+**Not tested.** Two to four pictures, where the authors report their largest gain; text; its PBR; an INT8 build, which might bring the time down.

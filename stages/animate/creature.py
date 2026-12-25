@@ -299,6 +299,8 @@ def limb_labels(rig: Rig, names: list[str], winged: bool) -> tuple[list[str], in
         elif side and "Hand" in name:
             finger = next((f for f in ("Thumb", "Index", "Middle", "Ring", "Pinky") if f in name), "")
             labels[k] = f"{side} Wing" if winged else f"{side} {finger} Finger".replace("  ", " ")
+        elif re.match(r"tail", name, re.IGNORECASE):  # it may hang from a bone behind the hips
+            labels[k] = "Tail"
         elif above.endswith(("Foot", "Toe")):
             labels[k] = above.replace("Foot", "Toe")
         elif above.endswith(("Wing", "Tail", "Finger", "Ear", "Jaw")):

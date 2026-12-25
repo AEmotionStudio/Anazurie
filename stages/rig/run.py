@@ -42,6 +42,7 @@ from riglib import (  # noqa: E402
 )
 from stagelib import Stage  # noqa: E402
 
+import beastnames  # noqa: E402
 import glasslib  # noqa: E402
 import limbless  # noqa: E402
 import placed  # noqa: E402
@@ -541,7 +542,7 @@ def best_try(stage: Stage, source: Path, checkpoint: str, lap: Callable[[str], N
 
     stage.progress("judge", 0.62, "Comparing the tries")
     rigs = {seed: Rig(path) for seed, path in made.items()}
-    renamed = {seed: name_by_place(rig, params["bone_names"]) for seed, rig in rigs.items()}
+    renamed = {seed: name_by_place(rig, params["bone_names"]) or beastnames.name_beast(rig, params["bone_names"]) for seed, rig in rigs.items()}
     swapped = {seed: sides_by_place(rig, params["bone_names"]) for seed, rig in rigs.items()}
     tries = [{"seed": seed, "named_by_place": renamed[seed], "sides_swapped": swapped[seed], **measure(rig, params["bone_names"])} for seed, rig in rigs.items()]
     for t in tries:

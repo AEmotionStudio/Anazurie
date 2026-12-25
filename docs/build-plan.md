@@ -2232,7 +2232,7 @@ animate stage notices such rigs (`names_hold`), and the labels it then falls bac
 - *No Blender:* our own scripts write its rig folder from our GLB. The rest pose is enough as reference; no motion is needed for a new rig.
 
 **To build**
-1. Name animal bones by where they sit, in the rig stage. This also puts the exported rigs right.
+1. Name animal bones by where they sit, in the rig stage. This also puts the exported rigs right. **Done, see the next section.**
 2. A video as a source of motion in the animate stage: cut-out with BEN3, the still-pose correction, then our foot holding and root motion.
    The model itself gives no movement through space.
 3. Smoothing: raw places shake about four times as much as the true motion, about twice after our light smoothing.
@@ -2240,3 +2240,62 @@ animate stage notices such rigs (`names_hold`), and the labels it then falls bac
 **Not tested.** Videos with a background (all were cut out already), our cut-out, moving cameras, foot sliding, birds, dragons and snakes, and
 GEM-X for people. The twelve measured clips show the very character they drive, which is easier than a stranger's video.
 Scripts and pictures: `3DStudio-trials/mocapanything/`.
+
+## Animal bones named by where they sit (2026-12-25)
+
+SkinTokens names an animal's bones as if it were a person: the horse's neck was "RightArm" and its head "RightHand". Those names went into the
+exported rigs and misled the models that read them.
+
+**Built:** `stages/rig/beastnames.py`, called from the rig stage. It takes the skeleton apart by position (with `beasts.body`, as the animate stage
+does) and names an animal with four paired legs and its head in front: spine, neck, head, the four legs and the tail, in the naming
+the export asks for (Mixamo, Unreal or VRoid; other bones become `bone_k`). Anything less clear keeps its old names: wings, arms, more or fewer
+legs, a head that cannot be found. The animate stage now also reads "Tail" from the names.
+
+**Checked** on copies of saved jobs, rig and animate stages in full:
+- Horse: all four tries named. The animate stage now trusts the names instead of falling back on its guess, which was wrong for the horse. The gallop moves
+  much more, with a buck in it; the walk steps properly.
+- Dog: the two better tries named, the other two left alone because a leg stood unclear; those had the worse scores and were not used. Its clips look the same as before.
+- People, the dragon, the snake and the dog seen from the side keep their names as they were.
+- All stage tests pass (160, 12 skipped), three of them new.
+
+**Not covered:** winged and many-legged animals, and rigs made before today, which get the names when the rig stage runs again.
+
+## TriFlow for the low-poly mesh: tried, not adopted (2026-12-25)
+
+Question: is its low-poly mesh better than LATO.2's? No. It loses the businessman's mouth, which LATO.2 part by part keeps, and it does not
+clearly beat plain `reduce`.
+
+**The setup is right.** Run from IgorAherne's fork (`7cc7c49`) with current libraries (PyTorch 2.8, CUDA 12.8), with a small stand-in that runs its
+torchsparse layers on spconv. Its autoencoder gives back the vectors it was given to 0.2 voxels (median); with the neighbours in the wrong order on purpose, 4.1.
+The authors' ring comes out in neat rows of quads.
+
+**Same triangle count for all three**, from the saved prepared meshes. Distances are shares of the model's size.
+
+| | LATO.2 part by part | TriFlow | `reduce` |
+|---|---|---|---|
+| Businessman, triangles | 6,680 | 6,680 | 6,680 |
+| detailed to low: mean, worst 1 % | 0.00084, 0.0032 | 0.00062, 0.0019 | 0.00051, 0.0012 |
+| corners where 4 to 7 edges meet | 98 % | 85 % | 88 % |
+| slivers (an angle under 10 degrees) | 3.2 % | 2.1 % | 7.9 % |
+| Beaver, triangles | 7,218 | 7,218 | 7,218 |
+| detailed to low: mean, worst 1 % | 0.00132, 0.0061 | 0.00104, 0.0031 | 0.00087, 0.0020 |
+| corners where 4 to 7 edges meet | 97 % | 85 % | 88 % |
+| slivers | 3.4 % | 3.5 % | 9.4 % |
+| Pirate skeleton, triangles | 7,774 | **12,209** (7,774 asked) | 7,781 |
+| detailed to low: mean, worst 1 % | 0.00179, 0.0150 | 0.00104, 0.0041 | 0.00092, 0.0032 |
+| open, non-manifold edges | 0, 0 | 56, 66 | 190, 527 |
+
+**In the pictures**
+- *Face:* TriFlow's mouth is missing or mangled in all four runs at 6,680 triangles (two seeds, quad settings 0.95, 0.5 and 0) and still at 8,000. LATO.2 and `reduce` keep nose and mouth.
+- *Fingers:* all kept by all three; LATO.2's are the cleanest.
+- *Edge flow:* some rows on broad, smooth places (the man's back), broken up on the trousers, sleeves and face. LATO.2's rows run through nearly everywhere.
+- *Bend test* (businessman, elbows, knee, hip, head): all three bend without tearing. LATO.2's rows round the knee and elbow are the most even.
+- *Skeleton:* it would not go down to the count asked, even with its error limit lifted. LATO.2 loses most of the ribs here; `reduce` keeps them best.
+
+**In its favour:** 25-74 s against 215-234 s, 2.4 GB on the card, and closer to the model than LATO.2. Not enough: `reduce` is closer still, takes seconds, and
+has no non-commercial licence.
+
+**Worth remembering:** for thin, open shapes such as the skeleton, `reduce` is the better choice today, though its open edges remain.
+
+**Not tested.** Texture on its meshes, its untouched original code, animals, and one part at a time as we do with LATO.2, which might save the face.
+Scripts and pictures: `3DStudio-trials/triflow/`.

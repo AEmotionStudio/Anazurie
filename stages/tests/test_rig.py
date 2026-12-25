@@ -129,3 +129,65 @@ def test_a_joint_of_a_snake_can_be_moved_along_it():
     far = np.abs(body.along - body.run[-1] / 2) < body.run[-1] / 4  # the middle of the body was not touched
     assert np.allclose(after[far], weights[far])
     assert np.allclose(after.sum(axis=1), 1.0)
+
+
+def beast(wings=False):
+    """A dog named as SkinTokens named one: the neck an arm, the right front leg on the "Head"."""
+    bones = [("bone_0", None, (0, .6, -.45), (0, .6, -.4)), ("Hips", "bone_0", (0, .6, -.35), (0, .6, -.2)), ("Spine", "Hips", (0, .6, -.1), (0, .6, .1)), ("Spine1", "Spine", (0, .6, .2), (0, .65, .3)),
+             ("RightShoulder", "Spine1", (0, .7, .35), (0, .75, .4)), ("RightArm", "RightShoulder", (0, .8, .45), (0, .85, .5)),
+             ("RightForeArm", "RightArm", (0, .9, .55), (0, .9, .7)), ("RightHand", "RightForeArm", (0, .9, .75), (0, .9, .8)),
+             ("ear", "RightForeArm", (.05, .97, .52), (.06, 1.0, .52)), ("tail_a", "bone_0", (0, .55, -.6), (0, .5, -.7)), ("tail_b", "tail_a", (0, .45, -.75), (0, .4, -.8))]
+    for x, first, rest, above, z in ((.1, "LeftShoulder", "LeftArm", "Spine1", .25), (-.1, "Head", "x", "Spine1", .25), (.1, "LeftUpLeg", "LeftLeg", "Hips", -.35), (-.1, "RightUpLeg", "RightLeg", "Hips", -.35)):
+        for i, (y, out) in enumerate(((.58, .4), (.5, 1), (.3, 1), (.1, 1), (.03, 1))):
+            name = first if i == 0 else f"{rest}{i}"
+            bones.append((name, above, (x * out, y, z), (x, y - .02, z + .03)))
+            above = name
+    if wings:
+        for side, x in (("a", 1), ("b", -1)):
+            above = "Spine1"
+            for i in range(1, 4):
+                bones.append((f"wing_{side}{i}", above, (x * .25 * i, .7, .15), (x * (.25 * i + .1), .7, .15)))
+                above = f"wing_{side}{i}"
+    return bones
+
+
+def test_an_animals_bones_are_named_by_their_places(tmp_path):
+    from beastnames import name_beast
+
+    path = write_figure(tmp_path / "dog.glb", beast())
+    rig = Rig(path)
+    was = {k: name for k, name in enumerate(rig.names)}
+    assert name_beast(rig, "mixamo") and not name_beast(rig, "mixamo")  # the second time there is nothing to change
+    now = {was[k]: name for k, name in enumerate(rig.names)}
+    assert [now[n] for n in ("Hips", "Spine", "Spine1", "RightShoulder", "RightArm", "RightForeArm")] == ["Hips", "Spine", "Spine1", "Neck", "Neck1", "Head"]
+    assert [now[n] for n in ("Head", "x1", "x2", "x3")] == ["RightShoulder", "RightArm", "RightForeArm", "RightHand"]
+    assert [now[n] for n in ("LeftUpLeg", "LeftLeg1", "LeftLeg2", "LeftLeg3")] == ["LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase"]
+    assert now["tail_a"] == "Tail1" and now["tail_b"] == "Tail2" and now["bone_0"] == "bone_0"
+    assert len(set(rig.names)) == len(rig.names) and not humanoid(rig, "mixamo")[0]
+    rig.save(tmp_path / "named.glb", rig.weights)
+    assert Rig(tmp_path / "named.glb").names == rig.names
+    for convention in ("ue5", "vroid"):
+        other = Rig(path)
+        assert name_beast(other, convention) and len(set(other.names)) == len(other.names) and not humanoid(other, convention)[0]
+
+
+def test_only_a_clear_animal_on_four_legs_is_named(tmp_path, figure):
+    from beastnames import name_beast
+
+    dragon, person = Rig(write_figure(tmp_path / "dragon.glb", beast(wings=True))), Rig(figure)
+    for rig in (dragon, person):
+        before = list(rig.names)
+        assert not name_beast(rig, "mixamo") and rig.names == before
+    assert not name_beast(Rig(write_figure(tmp_path / "dog.glb", beast())), "articulated")
+
+
+def test_the_motion_model_is_told_the_animals_parts(tmp_path):
+    import creature
+    from beastnames import name_beast
+
+    rig = Rig(write_figure(tmp_path / "dog.glb", beast()))
+    assert not creature.names_hold(rig, rig.names)
+    name_beast(rig, "mixamo")
+    assert creature.names_hold(rig, rig.names)
+    labels = dict(zip(rig.names, creature.limb_labels(rig, rig.names, False)[0]))
+    assert labels["Tail1"] == labels["Tail2"] == "Tail" and labels["Neck1"] == "Neck" and labels["RightArm"] == "Right Upper Arm" and labels["LeftToeBase"] == "Left Toe"

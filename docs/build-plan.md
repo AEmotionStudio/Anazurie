@@ -2299,3 +2299,38 @@ has no non-commercial licence.
 
 **Not tested.** Texture on its meshes, its untouched original code, animals, and one part at a time as we do with LATO.2, which might save the face.
 Scripts and pictures: `3DStudio-trials/triflow/`.
+
+## LCQRemesh for quads with edge loops: tried, not adopted (2026-12-25)
+
+Question: does it give cleaner quads for the low-poly mesh? On the body yes, the cleanest rows we have seen. On the face no: it loses it, on both
+characters, even at 8,000 quads.
+
+**Nothing left the computer.** Its helper CrossLift has Google's Gemini draw quads on six pictures of the model and lifts the drawn directions onto the surface.
+We let our own FLUX.2 klein 4B draw them instead, a few seconds each. The drawings are very good: loops round the eyes, muzzle, sleeves and legs, in line with the model.
+
+**The setup is right.** On the authors' "man", rebuilt from the data on their project page: 4,960 quads and 140 closed loops here, 5,486 and 206 in theirs, equally clean to the eye.
+Their own published result has a crooked mouth there too.
+
+| | LATO.2 part by part | LCQRemesh, AutoRemesher's field | LCQRemesh, our drawings | our drawings, 8,000 quads asked |
+|---|---|---|---|---|
+| Businessman, triangles | 6,680 | 6,234 | 5,100 | 13,426 |
+| detailed to low: mean, worst 1 % | 0.0008, 0.003 | 0.0014, 0.010 | 0.0015, 0.009 | 0.0008, 0.005 |
+| surface lost (over 0.01 away) | 0.02 % | 1.2 % | 0.5 % | 0.1 % |
+| closed edge loops | not counted | 51 | 78 | 120 |
+| Beaver, triangles | 7,218 | 6,140 | 6,428 | 15,430 |
+| detailed to low: mean, worst 1 % | 0.0013, 0.006 | 0.0034, 0.026 | 0.0027, 0.022 | 0.0015, 0.010 |
+| surface lost | 0.05 % | 9.4 % | 5.3 % | 1.1 % |
+
+**In the pictures**
+- *Faces:* the businessman has no eyes, nose or mouth at 3,340 quads asked, and half a pair of glasses at 8,000. The beaver's sunglasses and mouth collapse. Quads are about even in size, so a small face gets few.
+- *Fingers:* partly fused or cut short at the lower count, mostly there at 8,000.
+- *Body:* even rows straight round arms, torso and legs. With AutoRemesher's field they spiral round the businessman's body; the drawings fix that.
+- *Bend test* (businessman): elbow and knee bend evenly, a little rounder than LATO.2's, which is good as well.
+
+*Time:* 1 to 6.5 minutes on 8 threads, plus about a minute for the drawings.
+
+**Worth keeping in mind:** (1) our local picture model can draw edge flow, which could guide another remesher; (2) its body with LATO.2's head and hands would join the best of both, but
+the seam between them is work of its own.
+
+**Not tested.** The pirate skeleton (open and thin; the faces had already decided it), more pictures close to the face, the CrossLift paper's own extraction, texture on its meshes.
+SuperLU stood in for CHOLMOD, which only costs time. Scripts and pictures: `3DStudio-trials/lcqremesh/`.

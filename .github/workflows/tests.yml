@@ -47,4 +47,6 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r stages/tests/requirements.txt
+      # For the tests of the fast detail pass, which are skipped without it.
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: python -m pytest stages/tests

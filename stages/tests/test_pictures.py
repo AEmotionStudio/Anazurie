@@ -60,9 +60,13 @@ def test_side_pictures_reach_the_camera_on_their_side():
 
 def test_the_detail_pass_stays_within_the_graphics_memory():
     geometry = load("geometry")
-    assert 75000 < geometry.tokens_that_fit(10800, 1024) < 78000
-    assert geometry.tokens_that_fit(10800, 1536) < 75000
-    assert geometry.tokens_that_fit(23000, 1024) > 120000
+    assert 75000 < geometry.tokens_that_fit(10800, 1024, released=True) < 78000
+    assert geometry.tokens_that_fit(10800, 1536, released=True) < 75000
+    assert geometry.tokens_that_fit(23000, 1024, released=True) > 120000
+    # Measured through lean_forward.py: tokens, and the most memory they took.
+    for tokens, peak in ((45977, 2704), (68668, 4676), (106802, 6910)):
+        assert geometry.tokens_that_fit(peak + 350, 1536) < tokens
+    assert geometry.tokens_that_fit(9500, 1536) > 120000  # what the stage asks to be free
 
 
 @pytest.mark.parametrize("prompt, rig, wanted", [

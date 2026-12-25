@@ -32,6 +32,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### Direct3D-V3's forward pass with less memory
+
+`stages/geometry/lean_forward.py` is adapted from `direct3d/models/lean.py` in Igor Aherne's fork of Direct3D-V3, made for [spellcast3d](https://github.com/IgorAherne/spellcast3d) (commit a51e6aa). It is under the same MIT licence as above, with the same copyright line. What was changed is listed at the top of the file.
+
 ### Fonts
 
 The page carries one font, under the SIL Open Font License, version 1.1. The files are unchanged copies of the Latin and extended Latin files from [Fontsource](https://github.com/fontsource/font-files), and a copy of the licence, `OFL.txt`, lies beside them.

@@ -69,7 +69,7 @@ choices = [512, 1024, 1536]
 label = "Detail resolution"
 help = """
 How finely the detail pass works. 1024 suits most models.
-1536 with Direct3D-V3 adds little, takes twice as long, needs another 6 GB download, and only fits a 12 GB graphics card with the token budget lowered to about 60000. With Hi3D it fits as it is and takes about five minutes."""
+1536 with Direct3D-V3 adds little, takes two to four times as long and needs another 6 GB download. It fits a 12 GB graphics card, unless Detail speed is "released": then lower the token budget to about 60000. With Hi3D it fits as it is and takes about five minutes."""
 
 [[settings]]
 key = "max_tokens"
@@ -138,6 +138,18 @@ type = "bool"
 default = true
 label = "Keep one stage on the GPU at a time"
 help = "Uses much less graphics memory and is slightly slower. Direct3D-V3 only; Hi3D does this by itself."
+
+[[settings]]
+key = "detail_speed"
+type = "string"
+default = "full"
+choices = ["full", "int8", "released"]
+label = "Detail speed"
+help = """
+How the detail pass does its sums. Direct3D-V3 only; full and int8 need "Keep one stage on the GPU at a time".
+full: full precision, with less kept in graphics memory. As good as released, and a little faster.
+int8: faster still, with the least graphics memory, for drafts. Smooth surfaces can get faint steps or grain, and small details such as an eye can suffer. Needs an RTX 30-series card or newer.
+released: the way the model's makers wrote it. Gives exactly the shapes made before this setting was added."""
 
 [[settings]]
 key = "steps_to_run"

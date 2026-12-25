@@ -2032,6 +2032,9 @@ The tear came as he stood up out of the squat, about frames 41 to 56, on the coa
 
 ## Direct3D-V3 in INT8, with less memory: tried, passed, not built (2026-12-25)
 
+*Corrected the same day, when it was built (next section): the test below missed that INT8 marks smooth surfaces. It judged by
+mean distances and by renders too small to show it.*
+
 The idea comes from spellcast3d (Igor Aherne), who runs Direct3D-V3 with INT8 kernels and a forward pass that keeps
 less on the card. Tried outside the project, in `3DStudio-trials/direct3d-fast`, on two saved jobs with their own rough
 shapes, seed 2026, 512 then 1024, on the RTX 4070.
@@ -2071,3 +2074,52 @@ Before it goes into `stages/geometry`:
   that mix was not timed.
 
 Not tried: the 1536 level, which the lower memory may make practical on 12 GB.
+
+## Direct3D-V3 with less memory: built; INT8 only as an option (2026-12-25)
+
+`stages/geometry/lean_forward.py` (adapted from spellcast3d, MIT) and `int8_kernels.py` (our own). The setting is
+**Detail speed**: `full` (default, bf16), `int8`, `released` (the code as it was). RTX 4070, seed 2026, each job's own rough
+shape and reference; 512 then 1024, the woman also 1536. "Before" is the original job.
+
+| | Sampling: before | full | int8 | Mean distance to before, % of height: full | int8 | another seed |
+|---|---|---|---|---|---|---|
+| Frog | 178-187 s | 152 s | 125 s | 0.039 | 0.049 | 0.132 |
+| Beaver with sunglasses | 225 s | 199 s | 153 s | 0.022 | 0.029 | 0.099 |
+| T-pose beaver | 158 s | 133 s | 107 s | 0.026 | 0.037 | 0.123 |
+| Rat samurai | 266 s | 232 s | 176 s | 0.052 | 0.062 | 0.151 |
+| Mech | 149 s | 131 s | 129 s | 0.070 | 0.084 | 0.224 |
+| Woman in a dress, 1536 | 416 s | 350 s | 254 s | 0.059 | 0.060 | 0.239 |
+
+The rat and the mech are measured without the thin floor plate under them, whose two sides swap at the smallest shift. On the
+mech, INT8 also turned 42,000 tokens at 1024 into 55,000, which is why it gained little.
+
+**Why INT8 is not the default.** Mean distances hide what it does to smooth surfaces:
+- *Grain.* Fine roughness (median angle between a triangle and its 150 neighbours' mean) on the T-pose beaver: 0.51° before,
+  0.52° in full, 0.65° in INT8, 0.51° with another seed. Frog: 0.66, 0.68, 0.87, 0.72. Woman: 1.09, 1.12, 1.26, 1.20. The grain
+  comes from the matrix products (0.64° with only those in INT8), hardly from the attention (0.54°).
+- *Terraces* on the T-pose beaver's thigh and the frog's cape, with either half in INT8, more with the attention.
+- *An eye.* At 1536 INT8 half closed one of the woman's eyes. It was open before, in full, in the mix below and with another seed.
+  One run each.
+- *INT8 first, full precision for the last 5 of 15 steps* takes the grain away (0.52°, 0.67°). But over four seeds of the T-pose
+  beaver, the thigh came out creased in three (one faintly), against one in full precision. So the early steps matter too. Not built.
+- Keeping the blocks' modulation out of INT8 made no difference to the grain (0.67°). It stays out: it gains nothing there.
+
+**Memory.** With the lean forward, the peak was no longer the sampling but making the mesh with the 3 GB model still on the card.
+Capped at what the first formula gave, the woman ran out of memory there. The model now leaves the card after the last sampling
+step; the meshes are the same byte for byte. Reserved memory, sampling and then mesh, MiB:
+
+| Tokens | full | int8 |
+|---|---|---|
+| 44,000-46,000 at 1024 | 4,908, 2,512-2,668 | 4,150, 2,704 |
+| 69,000 at 1024 | 4,950, 4,302 | 4,172, 4,676 |
+| 107,000 at 1536 | 6,910, 6,072 | 6,172, 6,234 |
+
+(INT8 before the modulation was kept out; that adds about 310 MiB to its sampling.) `tokens_that_fit` takes 0.07 MiB a token for
+both, so the default budget of 120,000 is not lowered on a 12 GB card. Capped at that limit
+(7,476 MiB), the frog at 1536 with 107,000 tokens finished with the same mesh.
+
+**Checked.** `released` gives the frog's old mesh byte for byte. A kernel broken half-way: the pass is done again in full precision from
+the same random numbers, with a warning. INT8 asked for with every stage on the card: not used, with a warning.
+Clean-up, texture, fine detail, low-poly mesh, UVs, low-poly textures and skeleton ran on the new mesh of the beaver with sunglasses.
+
+**Not done.** No card but the 4070 was tried. The stage still asks for 9.5 GB free, so 8 GB cards are no nearer.

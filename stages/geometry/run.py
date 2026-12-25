@@ -260,11 +260,80 @@ def step_coarse_trellis(stage: Stage) -> None:
     (stage.out_dir / "coarse.json").write_text(json.dumps(report, indent=2))
 
 
-def tokens_that_fit(free_mib: float, resolution: int) -> int:
-    """How many tokens Direct3D-V3 1.1 can work on in this much graphics memory, with one of its passes on the card at a
-    time. Fitted to 31 jobs at 1024, all within 110 MiB of it, and one at 1536: a fixed part, and the same for each token."""
+def tokens_that_fit(free_mib: float, resolution: int, released: bool = False) -> int:
+    """How many tokens Direct3D-V3 1.1 can work on in this much graphics memory, with one of its passes on the card at a time.
+    Through lean_forward.py the most is needed for making the mesh, or at 1536 for the sampling: at most 0.07 MiB a token in
+    seven passes with 44,000 to 107,000 tokens. The sampling needs up to 5 GB however few they are; the stage does not start
+    with less free. As released, fitted to 31 jobs at 1024 and one at 1536: a fixed part, and the same for each token."""
+    if not released:
+        return max(20000, int((free_mib - 350.0) / 0.07))
     fixed = 3400.0 if resolution > 1024 else 3100.0
     return max(20000, int((free_mib - 350.0 - fixed) / 0.0948))
+
+
+class FastStages:
+    """Stands in for the pipeline's `_generate_stage`: each denoiser runs through lean_forward.py, in INT8 when asked and
+    where the card can. When the INT8 kernels fail, the pass is done again without them, from the same random numbers, and
+    the job says so."""
+
+    def __init__(self, stage: Stage, pipe, run_stage, int8: bool) -> None:
+        self.stage, self.pipe, self.run_stage = stage, pipe, run_stage
+        self.warning: str | None = None
+        self.used: dict[str, str] = {}
+        self.tokens: dict[str, int] = {}
+        self.int8 = int8
+        if int8:
+            import int8_kernels
+            import torch
+
+            stage.log("checking the INT8 kernels (the first time, they are compiled)")
+            reason = int8_kernels.ready(pipe.device)
+            torch.cuda.empty_cache()  # the token budget goes by what is free
+            if reason:
+                self.without_int8(reason)
+
+    def without_int8(self, reason: str) -> None:
+        self.int8 = False
+        self.warning = f"The detail pass ran at full precision instead of INT8, so it was slower. Reason: {reason}"
+        self.stage.log(self.warning)
+
+    def __call__(self, vertices, faces, pixels, res, sampling, generator, threshold, max_tokens, on_sampling_step):
+        import gc
+
+        import torch
+        from lean_forward import FastDenoiser
+
+        def on_step(of: int, completed: int, total: int) -> None:
+            if completed == total:
+                running.leave_card()
+            on_sampling_step(of, completed, total)
+
+        _, denoiser = self.pipe._denoisers[res]
+        random = generator.get_state()
+        while True:
+            try:
+                with FastDenoiser(denoiser, self.pipe.device, sampling, self.int8) as running:
+                    made = self.run_stage(vertices, faces, pixels, res, sampling, generator, threshold, max_tokens, on_step)
+                self.used[str(res)] = self.arithmetic
+                self.tokens[str(res)] = running.tokens
+                return made
+            except torch.OutOfMemoryError:  # without INT8 it needs more, not less
+                raise
+            except Exception as error:  # noqa: BLE001 - whatever Triton or the card says, the pass can be done without it
+                if not self.int8:
+                    raise
+                self.without_int8(f"{type(error).__name__}: {' '.join(str(error).split())[:200]}")
+            # Outside the handler, where the error no longer holds on to the failed pass's tensors.
+            gc.collect()
+            torch.cuda.empty_cache()
+            generator.set_state(random)
+
+    @property
+    def arithmetic(self) -> str:
+        return "int8" if self.int8 else "bf16"
+
+    def report(self) -> dict:
+        return {"arithmetic": self.used, "tokens": self.tokens, **({"warning": self.warning} if self.warning else {})}
 
 
 def step_refine(stage: Stage) -> None:
@@ -297,6 +366,11 @@ def step_refine(stage: Stage) -> None:
     if not hasattr(backbone, "rope_embeddings"):
         backbone.rope_embeddings = backbone.rotary_emb
 
+    fast = p["detail_speed"] != "released" and p["one_stage_on_gpu"]
+    ignored = {}
+    if p["detail_speed"] == "int8" and not fast:
+        ignored = {"warning": 'Detail speed "int8" was not used: it needs "Keep one stage on the GPU at a time".'}
+        stage.log(ignored["warning"])
     if p["one_stage_on_gpu"]:
         # Relies on pipeline internals of the pinned commit: mark the pipeline
         # as on the GPU without moving the denoisers, then move each denoiser
@@ -313,7 +387,7 @@ def step_refine(stage: Stage) -> None:
                 denoiser.cpu()
                 torch.cuda.empty_cache()
 
-        pipe._generate_stage = run_stage_alone
+        pipe._generate_stage = FastStages(stage, pipe, run_stage, p["detail_speed"] == "int8") if fast else run_stage_alone
     else:
         pipe.to("cuda")
 
@@ -324,7 +398,7 @@ def step_refine(stage: Stage) -> None:
 
     budget = int(p["max_tokens"])
     if p["one_stage_on_gpu"]:
-        room = tokens_that_fit(torch.cuda.mem_get_info()[0] / 2**20, resolution)
+        room = tokens_that_fit(torch.cuda.mem_get_info()[0] / 2**20, resolution, released=not fast)
         if room < budget:
             stage.log(f"token budget lowered from {budget:,} to {room:,}, which is what the free graphics memory holds")
             budget = room
@@ -362,7 +436,7 @@ def step_refine(stage: Stage) -> None:
         reference=reference_label(stage, reference),
         stages=list(stages),
         model="direct3d-v3",
-        token_budget=budget,
+        **{"token_budget": budget, "arithmetic": "as released", **ignored, **(pipe._generate_stage.report() if fast else {})},
     )
 
 
@@ -600,10 +674,13 @@ def orchestrate(stage: Stage) -> None:
     refined = "refine" in steps or "refine_hi3d" in steps
     if (stage.out_dir / "mesh.glb").is_file() and refined:
         outputs["mesh"] = stage.relative(stage.out_dir / "mesh.glb")
-    for step in ({"refine_hi3d": "refine", "coarse_trellis": "coarse"}.get(step, step) for step in steps):
+    ran = [{"refine_hi3d": "refine", "coarse_trellis": "coarse"}.get(step, step) for step in steps]
+    for step in ran:
         report = stage.out_dir / f"{step}.json"
         if report.is_file():
             metrics[step] = json.loads(report.read_text())
+            if metrics[step].get("warning"):
+                metrics["warnings"] = [metrics[step]["warning"]]
     stage.finish(outputs, metrics)
 
 

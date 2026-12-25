@@ -2,6 +2,12 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-25: the detail pass needs less graphics memory
+
+- **Direct3D-V3 needs about half the graphics memory, and its sampling is 12 to 16 % shorter,** with shapes as good as before. At 1024 it took 7.1 to 9.6 GB on five characters; now it takes 4.9 GB, and at 1536 up to 7 GB. It leaves out a second pass in the steps where guidance is off, keeps less on the card, and takes the model off the card before the mesh is made. Shapes differ slightly from those made before, far less than with another seed. `released` in the new setting **Detail speed** gives exactly the old ones.
+- **The full token budget now fits a 12 GB card,** also at 1536, where it had to be lowered to about 60,000 by hand. Large, cube-shaped and hollow objects keep more detail.
+- **INT8 is there for drafts** (Detail speed: `int8`): sampling about a third shorter than before on most characters. It is not the default because it leaves faint steps and grain on smooth surfaces, and at 1536 it half closed a woman's eye. If its kernels do not work on a card, the pass runs at full precision and the job says so.
+
 ## 2026-12-24: a new page
 
 - **The model fills the window, and one panel opens at a time.** The long column of settings, the rows of result buttons and the job cards are gone. A rail on the left opens New, View, Steps, Move or Files, and the jobs run along the bottom, each with its picture, name and time. Gold is used only for a job that waits for you.

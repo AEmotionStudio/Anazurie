@@ -21,7 +21,7 @@ Each step is done by a model that anyone can download, and for most steps there 
 | Skeleton and skin weights | SkinTokens | |
 | Motion | Kimodo and HY-Motion 1.0* for people; MoCapAnything V2 for motion from a video; 334 ready clips from Mesh2Motion, for people and animals | UniMate, for creatures |
 | Face, hair, loose cloth | ICT-FaceKit, MediaPipe, face parsing*; HairDeck; NeDO | |
-| Separate parts | | PartLLM |
+| Separate parts | GeoSAM2, for parts you click on | PartLLM, for the whole model at once |
 | Collision shapes | Hullyeah | |
 
 The seams and flattening of the low-poly mesh, the texture baking, the skeleton for bodies without limbs, the motion fitting and the GLB and FBX writers are Anazurie's own. Everything runs locally; the page is served to this machine only, and no step needs Blender.
@@ -102,6 +102,7 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 **Results**
 
 - **Split into parts** (Separate parts settings) takes the finished model apart with PartLLM: a head, arms and a base, for example, each a separate object in one GLB, with its texture and closed where it was cut. Ask for a **Number of parts** (10 by default), or 0 to let the model decide, which can give anything from 2 to 20. It takes one to two minutes and about 7.5 GB of graphics memory. **Parts** in the **View** panel gives each part its own colour; point at its name to see it alone. Parts are numbered from the largest, and the name beside the number is a guess that is often wrong. If the job has a game model, that is split along the same borders as **Game parts**, where very small parts can disappear. A rigged or animated model is not split. To add it to a job that was made without it, use **Change settings or add steps** on the job.
+- **Pick parts** (beside Download, on the finished or textured model) makes just the parts you want: click on a shirt, a hat or a tail, and GeoSAM2 finds all of it. If it takes too much or too little, press **Other guess**, click more places to add, or **Take away** what does not belong (Alt-click does the same); a shirt that comes with the arms is put right by taking the arms away. Name the parts if you like, then **Cut out these parts**. The rest stays in one piece, or **Split the rest too** has PartLLM divide it. Getting ready takes 6 to 9 seconds and each click about a second, with about 3 GB of graphics memory; cutting takes about 10 seconds. A spot that cannot be seen from outside is refused. Your picks are kept with the job, so you can come back and change them. Needs GeoSAM2 among your models; PartLLM only for the rest.
 - **Other formats** (in the **Files** panel, on a finished job) writes the model for use elsewhere. **Model** picks which one: the most finished the job has (animated, with its face shapes when the Face step made some and its hair cards and cloth bones when the Hair and Clothes steps made them, else rigged, else the game model, else the detailed model), the game model, or the detailed model. **Height** is how tall it is in FBX, GLB and the engine packages, where it stands on the floor.
   - **OBJ**: OBJ, MTL and separate texture files in a zip, at the pipeline's own size.
   - **FBX**: binary FBX with the colour and normal pictures embedded and, when the model has them, its skeleton, skin weights, face shapes (blend shapes, with their curves in the clips) and animation clips. Anazurie writes it itself; Blender is not needed. FBX has no place for metallic and roughness, so use GLB or an engine package when those matter.
@@ -183,7 +184,7 @@ A job passes through nineteen stages, one at a time. Each stage is a separate pr
 | Hair (optional) | `stages/hair` | Hair cards on chains of spring bones under the head, from HairDeck, for the hair face parsing finds on the model; the model's own hair is drawn in under the cards and bound to the same bones | about 35 s |
 | Clips | `stages/animate` | Motion clips from text (HY-Motion 1.0 or Kimodo for people, UniMate for creatures), from a video (MoCapAnything V2), from ready clips or from files of your own, fitted to the rig, looped and with feet held on the ground; loose parts such as tails and ears swing after the body. Off unless asked for | three clips: about 170 s with HY-Motion, 30 s with Kimodo, about 60 s with UniMate |
 | Face (optional) | `stages/face` | 53 face shapes under ARKit's names for a rigged character: MediaPipe finds the face, the ICT-FaceKit template's expressions are moved onto it, the lips are cut apart with a mouth inside, and blinks go into the clips | about 10 s |
-| Separate parts (optional) | `stages/parts` | PartLLM finds the parts; our own code cuts the model along their borders and closes the cuts | 1–2 min |
+| Separate parts (optional) | `stages/parts` | PartLLM finds the parts, or GeoSAM2 those you click on; our own code cuts the model along their borders and closes the cuts | 1–2 min (only clicked parts: about 10 s) |
 | Files (optional) | `stages/export` | OBJ, FBX and GLB with skeleton and clips, packages for Godot, Unity and Unreal, STL, 3MF, STL of each part; levels of detail and collision shapes | 3 s; about 15 s with print files; about 40 s with levels of detail of a full-detail model |
 
 Other folders:
@@ -232,13 +233,15 @@ The page asks for the models at the first start, then sets up the Python environ
 
 **After an update**, start Anazurie as usual. When a setup script has changed, or an earlier setup broke off, the start-up screen says so; open **Models** and press **Save and update**, and only what changed is done again. The Python packages are installed in the versions Anazurie was tested with, listed in `scripts/versions`.
 
-The setup scripts can still be run by hand; each one says at its top what it does. `setup-geometry.sh`, `setup-bridge.sh` and `setup-texture.sh` install programs only. The others (`setup-ben3.sh`, `setup-trellis.sh`, `setup-pixal3d.sh`, `setup-hi3d.sh`, `setup-retopo.sh`, `setup-autoremesher.sh`, `setup-hullyeah.sh`, `setup-rig.sh`, `setup-animate.sh`, `setup-kimodo.sh`, `setup-unimate.sh`, `setup-library.sh`, `setup-parts.sh`) also download models, under the licences listed [below](#licences), without asking.
+The setup scripts can still be run by hand; each one says at its top what it does. `setup-geometry.sh`, `setup-bridge.sh` and `setup-texture.sh` install programs only. The others (`setup-ben3.sh`, `setup-trellis.sh`, `setup-pixal3d.sh`, `setup-hi3d.sh`, `setup-retopo.sh`, `setup-autoremesher.sh`, `setup-hullyeah.sh`, `setup-rig.sh`, `setup-animate.sh`, `setup-kimodo.sh`, `setup-unimate.sh`, `setup-library.sh`, `setup-parts.sh`, `setup-geosam2.sh`) also download models, under the licences listed [below](#licences), without asking.
 
 LATO.2's code and the `sakalond/ComfyUI-LATO2` runners that start it are kept in `stages/retopo/vendor` at pinned commits; the runners replace LATO.2's compiled extensions with plain Python and rebuild its faces into one closed surface. Weights go to `models/lato2`. AutoRemesher's AppImage is checked against the copy we tested and unpacked into `stages/retopo/vendor/autoremesher`, so it needs no FUSE.
 
 NeDO has a Python environment of its own in `stages/clothes/vendor`, with PyTorch (its files linked from uv's cache, shared with the other stages) and PyMeshLab (about 300 MB). `setup-nedo.sh` fetches NeDO's code and its 0.5 MB checkpoint from its repository at a pinned commit and checks the checkpoint.
 
 PartLLM has a Python environment of its own in `stages/parts/vendor` (7 GB). `setup-parts.sh` downloads its weights (9.8 GB) from the publisher, not from our mirror, and keeps an 8-bit copy of 4.8 GB in `models/partllm`.
+
+GeoSAM2 runs in the geometry stage's Python environment, so `setup-geometry.sh` has to come before `setup-geosam2.sh`. Its code goes to `stages/parts/vendor` at a pinned commit; its weights (0.3 GB) come from the publisher, not from our mirror, and are checked.
 
 BEN3 runs in the geometry stage's Python environment, so `setup-geometry.sh` has to come before `setup-ben3.sh`. Its code goes to `stages/cutout/vendor` at a pinned commit.
 
@@ -303,6 +306,7 @@ Each finished job says on its card when a model it used is for non-commercial us
 | [Face parsing, SegFormer-B2](https://github.com/yakhyo/face-parsing) | Optional face shapes: the whole eye and the lip line | MIT | Trained on CelebAMask-HQ, whose pictures may be used for non-commercial research only; whether that reaches a model trained on them has not been settled. The step works without it. |
 | [HairDeck](https://github.com/hyz317/HairDeck) and [Dora-VAE 1.1](https://huggingface.co/Seed3D/Dora-VAE-1.1) | Optional hair cards: the cards and their chains of bones, from the hair's surface | Apache-2.0; Apache-2.0 | Finding the hair uses face parsing, whose training pictures carry non-commercial terms (above). |
 | [NeDO](https://github.com/zhojyu/nedo) | Optional cloth motion: the learned solver and its checkpoint | Apache-2.0 (code and checkpoint, in one repository); the garment is remeshed with [PyMeshLab](https://github.com/cnr-isti-vclab/PyMeshLab), GPL-3.0 | The checkpoint has no terms of its own; a third-party copy calls it research-only, which its authors have not said. Trained on HOOD, ContourCraft and VTO-Dataset garments with SMPL bodies. |
+| [GeoSAM2](https://huggingface.co/VAST-AI/GeoSAM2) | Optional parts, picked by clicking | Apache-2.0 | Built on Meta's SAM 2, also Apache-2.0. |
 | [PartLLM](https://huggingface.co/Czvvd/PartLLM) | Optional parts | Its page names none; the [code](https://github.com/czvvd/PartLLM) is Apache-2.0 | The publisher has not said how the model may be used, so treat it as not for commercial use. It is not in our mirror for the same reason. |
 
 Read on 2026-12-19. This is a summary, not legal advice; the licences themselves are what counts, and they can change.

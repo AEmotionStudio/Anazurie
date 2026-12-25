@@ -2,9 +2,11 @@
   import { useStudio } from "../lib/studio.svelte";
   import Icon from "./Icon.svelte";
   import Panel from "./Panel.svelte";
+  import { useUi } from "./ui.svelte";
 
   // The finished model first, then other formats, then every file there is.
   const studio = useStudio();
+  const ui = useUi();
   const job = $derived(studio.selected!);
   const actions = $derived(studio.actionsFor(job.id));
   const formats = $derived(studio.exportFormats);
@@ -68,6 +70,9 @@
               {#if formats[key]}<p class="help under">{about}</p>{/if}
             {/if}
           {/each}
+          {#if g.title === "For 3D printing" && studio.pickable && !studio.hasParts}
+            <p class="help">To print in pieces, separate the model into parts first: <button type="button" class="link" onclick={() => ui.pickParts()}>pick parts</button> by clicking on them.</p>
+          {/if}
         </fieldset>
       {/each}
       {#if has("godot", "unity", "unreal", "glb", "fbx", "obj")}

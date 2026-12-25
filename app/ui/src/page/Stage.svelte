@@ -22,7 +22,7 @@
   const url = $derived(job && shown ? fileUrl(job.id, shown.file) : null);
   const live = $derived(studio.viewer?.live);
   const tool = $derived(live?.tool ?? null);
-  const TOOL_NAMES = { bones: "Place bones", weights: "Paint weights", weapon: "Place weapon" };
+  const TOOL_NAMES = { bones: "Place bones", weights: "Paint weights", weapon: "Place weapon", parts: "Pick parts" };
   const parts = $derived(studio.shown?.image ? [] : (live?.parts ?? []));
   const beside = $derived(!!tool || (parts.length > 0 && studio.shownMode === "parts"));
   const [tip, more] = $derived(split(resultTip(shown?.key)));
@@ -98,7 +98,7 @@
       host.removeEventListener("pointerdown", own, true);
     };
   });
-  // A tool asked for in the Move panel opens once the model it works on is there.
+  // A tool asked for somewhere else opens once the model it works on is there.
   $effect(() => {
     if (ui.tool && live?.tools.includes(ui.tool)) {
       studio.viewer?.openTool(ui.tool);
@@ -120,7 +120,7 @@
         <JobViewer active={!ui.making} />
         {#if beside && !tool}
           <ul class="parts" aria-label="Parts" onmouseleave={() => studio.viewer?.showAlone(-1)}>
-            {#each parts as part, i (part.label)}
+            {#each parts as part, i (i)}
               <li><button type="button" class:on={live?.alone === i} onmouseenter={() => studio.viewer?.showAlone(i)} onfocus={() => studio.viewer?.showAlone(i)} onblur={() => studio.viewer?.showAlone(-1)}><span class="swatch" style:background={part.colour}></span>{part.label}{#if part.guess}<small>{part.guess}?</small>{/if}</button></li>
             {/each}
           </ul>
@@ -151,6 +151,9 @@
               <button type="button" class="primary" onclick={() => { ui.show(null); studio.viewer?.openTool("bones"); }}>Place bones</button>
             {:else if shown?.key === "rig.tries" && actions.canEdit}
               <button type="button" onclick={() => ui.jobSettings("rig")}>Use another try</button>
+            {/if}
+            {#if studio.pickable && ["bake", "texture", "parts"].includes(shown?.stage ?? "") && !shown?.before}
+              <button type="button" title="Click on a hat, a shirt or a tail to make it a piece of its own" onclick={() => ui.pickParts()}>Pick parts</button>
             {/if}
             {#if !shown?.image}<Motion />{/if}
             {#if studio.best && !actions.active && !actions.waitsForUser}

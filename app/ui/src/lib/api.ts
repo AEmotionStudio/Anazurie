@@ -1,5 +1,7 @@
 // Types and calls for the local server (app/server). Same origin; the session cookie authenticates.
 
+import type { PickAnswer, Piece } from "./partPicker";
+
 export type Status = "pending" | "queued" | "running" | "done" | "review" | "failed" | "cancelled";
 
 export interface Setting {
@@ -269,6 +271,12 @@ export const removeOwnClip = (job: string, name: string) =>
   call<{ files: OwnClipFile[] }>(`/api/jobs/${job}/clips/${encodeURIComponent(name)}`, { method: "DELETE" });
 export const getLibrary = () => call<{ clips: LibraryClip[] }>("/api/library");
 export const libraryVideo = (file: string) => `/api/library/videos/${file.split("/").map(encodeURIComponent).join("/")}`;
+
+/** Which triangles of the finished model the clicks of one part mean; without clicks the server only gets ready. */
+export const pickPart = (job: string, pieces: Piece[]) =>
+  call<PickAnswer>(`/api/jobs/${job}/pick`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pieces }) });
+/** Clicking is over: the server frees the graphics card. */
+export const stopPicking = (job: string) => call<void>(`/api/jobs/${job}/pick`, { method: "DELETE" });
 
 /** Where a weapon sits in the hand (stages/rig/weapon.py): from the hand's joint, turned, and its size against its own file. */
 export interface Grip {

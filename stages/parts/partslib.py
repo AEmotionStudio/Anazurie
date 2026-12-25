@@ -11,7 +11,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 import numpy as np
-from scipy.sparse import coo_matrix
+from scipy.sparse import coo_matrix, csr_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
@@ -57,9 +57,9 @@ def neighbours(positions: np.ndarray, faces: np.ndarray, weld: np.ndarray) -> Ne
     return Neighbours(i // 3, j // 3, np.linalg.norm(ends[:, 1] - ends[:, 0], axis=1))
 
 
-def smooth(chance: np.ndarray, positions: np.ndarray, faces: np.ndarray, near: Neighbours, rounds: int = 30, keep: float = 0.1) -> np.ndarray:
-    """Let neighbouring triangles agree, so that borders are smooth. Opinions pass badly over an inward crease,
-    which is where two parts usually meet, so borders settle there."""
+def pull(positions: np.ndarray, faces: np.ndarray, near: Neighbours) -> tuple[csr_matrix, np.ndarray]:
+    """How much each triangle listens to each neighbour (rows add up to one), and which triangles have none. Opinions pass
+    badly over an inward crease, which is where two parts usually meet, so borders settle there."""
     normal, _ = face_vectors(positions, faces)
     middle = positions[faces].astype(np.float64).mean(axis=1)
     turn = np.arccos(np.clip(np.einsum("ij,ij->i", normal[near.first], normal[near.second]), -1.0, 1.0))
@@ -69,8 +69,13 @@ def smooth(chance: np.ndarray, positions: np.ndarray, faces: np.ndarray, near: N
     w = coo_matrix((np.concatenate([weight, weight]), (np.concatenate([near.first, near.second]), np.concatenate([near.second, near.first]))),
                    shape=(count, count)).tocsr()
     total = np.asarray(w.sum(axis=1)).reshape(-1)
-    w = w.multiply((1.0 / np.maximum(total, 1e-30))[:, None]).tocsr().astype(np.float32)
-    alone = total <= 0
+    return w.multiply((1.0 / np.maximum(total, 1e-30))[:, None]).tocsr().astype(np.float32), total <= 0
+
+
+def smooth(chance: np.ndarray, positions: np.ndarray, faces: np.ndarray, near: Neighbours, rounds: int = 30, keep: float = 0.1,
+           pulls: tuple[csr_matrix, np.ndarray] | None = None) -> np.ndarray:
+    """Let neighbouring triangles agree, so that borders are smooth. ``pulls``: from pull(), when it was made before."""
+    w, alone = pulls or pull(positions, faces, near)
     start = chance.astype(np.float32)
     now = start
     for _ in range(rounds):
@@ -99,9 +104,10 @@ def shared_border(group: np.ndarray, near: Neighbours) -> dict[int, dict[int, fl
     return border
 
 
-def join_specks(labels: np.ndarray, area: np.ndarray, near: Neighbours, smallest: float) -> np.ndarray:
+def join_specks(labels: np.ndarray, area: np.ndarray, near: Neighbours, smallest: float, scattered: tuple[int, ...] = ()) -> np.ndarray:
     """Stray patches join the neighbour they share most border with. A patch is stray when it is under ``smallest``
-    (a share of the whole surface) or under a tenth of the same part's largest patch."""
+    (a share of the whole surface) or under a tenth of the same part's largest patch. Parts in ``scattered`` may well
+    be in several places, large and small: the second rule is not for them."""
     labels = labels.copy()
     floor = smallest * area.sum()
     for _ in range(8):
@@ -111,7 +117,7 @@ def join_specks(labels: np.ndarray, area: np.ndarray, near: Neighbours, smallest
         owner[patch] = labels
         largest = np.zeros(int(labels.max()) + 1)
         np.maximum.at(largest, owner, size)
-        stray = np.nonzero((size < floor) | (size < 0.1 * largest[owner]))[0]
+        stray = np.nonzero((size < floor) | ((size < 0.1 * largest[owner]) & ~np.isin(owner, scattered)))[0]
         border = shared_border(patch, near)
         moved = False
         target = owner.copy()

@@ -6,6 +6,7 @@
   import { BoneEditor, type PlacedJoints } from "./boneEditor";
   import { WeightBrush, HELD, type BrushMode, type PaintedWeights } from "./weightBrush";
   import type { Grip } from "./api";
+  import { PartPicker, partColour, pickColour, type AskPick, type PickedPart } from "./partPicker";
   import type { Light, Mode, Tool } from "./viewing";
   import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
   import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -14,6 +15,9 @@
   // or null for the skeleton as it was made; `onperson`: with a standard person's skeleton instead. `painted` and
   // `onpaint`: the same for the weights painted with the brush. `grip`: where the weapon in the hand sits now;
   // `ongrip`: the Rig step can run with it somewhere else, or null for the place it finds itself.
+  // `pick`: asks the server what a click on this model means; `picked`: the parts picked before; `onpicked`: the step that
+  // cuts can run now, with these parts, and split the rest by itself or not (`split`: how it is now; null: it cannot);
+  // `onpickend`: the tool is closed.
   // `active`: false while the view is hidden: clips stand still and keys are left alone. Over the view are
   // only the controls of an open tool; the page has the others, reads `live` and calls the functions exported here.
   let {
@@ -27,6 +31,11 @@
     onpaint,
     grip = null,
     ongrip,
+    pick,
+    picked = [],
+    split = null,
+    onpicked,
+    onpickend,
     active = true,
   }: {
     url: string | null;
@@ -39,6 +48,11 @@
     onpaint?: (weights: PaintedWeights | null) => void;
     grip?: Grip | null;
     ongrip?: (grip: Grip | null) => void;
+    pick?: AskPick;
+    picked?: PickedPart[];
+    split?: boolean | null;
+    onpicked?: (parts: PickedPart[], split: boolean) => void;
+    onpickend?: () => void;
     active?: boolean;
   } = $props();
 
@@ -69,7 +83,7 @@
   const normals = new THREE.MeshNormalMaterial();
   const wire = new THREE.MeshBasicMaterial({ color: COLOURS.wire, wireframe: true });
 
-  // A model in separate parts: its objects are named part_01, part_02… and may carry the name it was guessed to have.
+  // A model in separate parts: its objects are named part_01, part_02… and may carry the name the user gave it, or the one it was guessed to have.
   interface Part {
     label: string;
     guess: string;
@@ -86,13 +100,12 @@
       const number = /^part_(\d+)$/.exec(object.name)?.[1];
       if (!number) continue;
       const index = Number(number) - 1;
-      // Steps of the golden angle keep neighbouring numbers apart in colour.
-      const colour = new THREE.Color().setHSL((index * 0.618034) % 1, 0.62, [0.58, 0.44, 0.7][index % 3]);
+      const colour = partColour(index);
       const meshes: THREE.Mesh[] = [];
       object.traverse((o) => (o as THREE.Mesh).isMesh && meshes.push(o as THREE.Mesh));
       const paint = new THREE.MeshStandardMaterial({ color: colour, roughness: 0.75, metalness: 0 });
       for (const mesh of meshes) partPaint.set(mesh, paint);
-      found.push({ label: `Part ${index + 1}`, guess: String(object.userData.guess ?? ""), colour: `#${colour.getHexString()}`, meshes });
+      found.push({ label: String(object.userData.given || `Part ${index + 1}`), guess: String(object.userData.guess ?? ""), colour: `#${colour.getHexString()}`, meshes });
     }
     parts = found;
   }
@@ -237,12 +250,64 @@
     draw();
   }
 
+  // Picking parts by clicking on them.
+  let picker: PartPicker | null = null;
+  let picking = $state(false);
+  let pickBusy = $state(false);
+  let pickNote = $state("");
+  let pickMode = $state<"add" | "remove">("add");
+  let pickParts = $state.raw<{ name: string; colour: string; clicks: number; count: number }[]>([]);
+  let pickCurrent = $state(0);
+  let pickUndo = $state(false);
+  let pickMore = $state(false);
+  let pickChanged = $state(false);
+  let pickSplit = $state(false);
+  const pickReady = $derived(pickParts.some((p) => p.count > 0) && !pickBusy);
+  /** The one mesh of a finished model without a skeleton. */
+  let whole = $state.raw<THREE.Mesh | null>(null);
+
+  function startPicking() {
+    if (!renderer || !model || !whole || !pick || recording) return;
+    pickMode = "add";
+    pickSplit = split ?? false;
+    // Told of its first question while it is still being made.
+    const told = () => {
+      if (!picker) return;
+      pickBusy = picker.busy;
+      pickNote = picker.note;
+      pickMode = picker.mode;
+      pickParts = picker.parts.map((p, i) => ({ name: p.name, colour: `#${pickColour(i).getHexString()}`, clicks: p.pieces.length, count: p.count }));
+      pickCurrent = picker.current;
+      pickUndo = picker.canUndo;
+      pickMore = picker.canAddPart;
+      pickChanged = picker.changed;
+      draw();
+    };
+    picker = new PartPicker(whole, camera, renderer.domElement, pick, picked, told);
+    scene.add(picker.group);
+    picking = true;
+    told();
+  }
+
+  function stopPicking() {
+    if (!picker) return;
+    scene.remove(picker.group);
+    picker.dispose();
+    picker = null;
+    picking = false;
+    pickChanged = false;
+    renderer!.domElement.style.cursor = "";
+    onpickend?.();
+    draw();
+  }
+
   /** Open a tool; only when live.tools has it. The user ends it with Apply or Cancel, or the look with closeTool(). */
   export function openTool(tool: Tool) {
     if (phase !== "ready" || !live.tools.includes(tool)) return;
     closeTool();
     if (tool === "bones") startPlacing();
     else if (tool === "weights") startPainting();
+    else if (tool === "parts") startPicking();
     else startArming();
   }
   /** End the open tool without applying what was changed. */
@@ -250,6 +315,7 @@
     stopPlacing();
     stopPainting();
     stopArming();
+    stopPicking();
   }
 
   function startPlacing() {
@@ -292,6 +358,13 @@
 
   // These run ahead of the orbit controls, which must not turn the view while a dot is dragged.
   function pointer(event: PointerEvent) {
+    if (picker && renderer) {
+      // Never taken from the orbit controls: a press that moves turns the view.
+      if (event.type === "pointerdown" && event.target === renderer.domElement) picker.down(event);
+      else if (event.type === "pointerup") picker.up(event);
+      renderer.domElement.style.cursor = picker.busy ? "progress" : "crosshair";
+      return;
+    }
     if (brush && renderer && playing < 0 && (event.type === "pointerup" || event.target === renderer.domElement)) {
       const taken = event.type === "pointerdown" ? brush.down(event) : event.type === "pointermove" ? brush.move(event) : brush.up();
       if (taken) event.stopPropagation();
@@ -310,6 +383,11 @@
     if (brush && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && !(event.target as HTMLElement).closest?.("input:not([type=checkbox]):not([type=range]), textarea")) {
       event.preventDefault();
       brush.undo();
+      return;
+    }
+    if (picker && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && !(event.target as HTMLElement).closest?.("input:not([type=checkbox]), textarea")) {
+      event.preventDefault();
+      picker.undo();
       return;
     }
     if (!editor || (event.target as HTMLElement).closest?.("input:not([type=checkbox]), textarea, select")) return;
@@ -476,6 +554,8 @@
   function disposeModel() {
     if (!model) return;
     stopArming();
+    stopPicking();
+    whole = null;
     weapon = null;
     stopPlacing();
     stopPainting();
@@ -574,6 +654,8 @@
         });
         faces = Math.round(count);
         findParts(model);
+        const only = [...originals.keys()];
+        whole = only.length === 1 && !rigged ? only[0] : null;
 
         // Centre the model and pull the camera back until it fits.
         const box = new THREE.Box3().setFromObject(model);
@@ -709,11 +791,18 @@
     });
   });
 
-  const tool = $derived<Tool | null>(editing ? "bones" : painting ? "weights" : arming ? "weapon" : null);
+  const tool = $derived<Tool | null>(editing ? "bones" : painting ? "weights" : arming ? "weapon" : picking ? "parts" : null);
   // What the user can do now, in one or more short sentences.
   const hint = $derived.by((): string[] => {
     if (recording) return ["Recording one full turn…"];
     if (arming) return ["Drag the arrows to move the weapon, or the rings to turn it, in the hand's own directions", "drag beside it to orbit"];
+    if (picking) {
+      if (pickBusy) return [pickParts.some((p) => p.count) ? "Looking…" : "Getting ready; the first time takes about ten seconds…"];
+      if (pickNote) return [pickNote];
+      const part = pickParts[pickCurrent];
+      if (!part?.clicks) return ["Click the part you want on the model, such as a hat, a shirt or a tail", "drag to orbit"];
+      return ["Too much or too little? Try Other guess, or click more to add, and Alt-click to take away", "drag to orbit"];
+    }
     if (painting) {
       if (playing >= 0) return ["Painting waits while a clip plays", "choose Rest pose to go on"];
       if (paintNote) return [paintNote];
@@ -765,7 +854,7 @@
     },
     /** The tools that can be opened on this model now. */
     get tools(): Tool[] {
-      return [...(mark && onplace ? (["bones"] as const) : []), ...(mark && onpaint ? (["weights"] as const) : []), ...(weapon && grip && ongrip ? (["weapon"] as const) : [])];
+      return [...(mark && onplace ? (["bones"] as const) : []), ...(mark && onpaint ? (["weights"] as const) : []), ...(weapon && grip && ongrip ? (["weapon"] as const) : []), ...(whole && pick && onpicked ? (["parts"] as const) : [])];
     },
     /** The tool that is open. */
     get tool() {
@@ -773,11 +862,11 @@
     },
     /** Changes made with the open tool that were not applied. */
     get unsaved() {
-      return (editing && canUndo) || (painting && paintUndo) || (arming && armMoved);
+      return (editing && canUndo) || (painting && paintUndo) || (arming && armMoved) || (picking && pickChanged);
     },
     /** What the mouse does now, in sentences. */
     get hint(): string {
-      return hint.map((h) => h[0].toUpperCase() + h.slice(1) + (h.endsWith("…") ? "" : ".")).join(" ");
+      return hint.map((h) => h[0].toUpperCase() + h.slice(1) + (/[.…]$/.test(h) ? "" : ".")).join(" ");
     },
   };
 </script>
@@ -847,6 +936,28 @@
         <button type="button" class:on={armTool === "rotate"} onclick={() => { armTool = "rotate"; handles?.setMode("rotate"); }}>Turn</button>
         <label title="Larger or smaller than now">Size <input type="range" min="25" max="300" bind:value={armSize} oninput={resize} /> {armSize}%</label>
         <button type="button" title="Back to where the Skeleton step puts it by itself: the handle in the palm, the blade forward" onclick={() => { stopArming(); ongrip?.(null); }}>Start over</button>
+      </div>
+    {:else if picking}
+      <div class="rig" role="group" aria-label="Pick parts">
+        <button type="button" class="go" disabled={!pickReady} title="Runs the Separate parts step with what you picked" onclick={() => { const made = picker!.result(); const rest = pickSplit; stopPicking(); onpicked?.(made, rest); }}>Cut out {pickParts.filter((p) => p.count).length > 1 ? "these parts" : "this part"}</button>
+        <button type="button" class:on={pickMode === "add"} aria-pressed={pickMode === "add"} title="A click adds what is there to the part" onclick={() => picker && (picker.mode = pickMode = "add")}>Add</button>
+        <button type="button" class:on={pickMode === "remove"} aria-pressed={pickMode === "remove"} title="A click takes what is there away from the part; Alt-click does so at any time" onclick={() => picker && (picker.mode = pickMode = "remove")}>Take away</button>
+        <button type="button" disabled={pickBusy || !pickParts[pickCurrent]?.clicks} title="The last click can mean more or less of the model: shows the next answer to it" onclick={() => picker?.otherGuess()}>Other guess</button>
+        <button type="button" disabled={!pickUndo} title="Ctrl+Z" onclick={() => picker?.undo()}>Undo</button>
+        <ul class="picked wide">
+          {#each pickParts as part, i (i)}
+            <li class:on={i === pickCurrent}>
+              <button type="button" class="swatch" style:background={part.colour} aria-label={`Go on with ${part.name || `part ${i + 1}`}`} aria-pressed={i === pickCurrent} onclick={() => picker?.choose(i)}></button>
+              <input type="text" maxlength="40" placeholder={`Part ${i + 1}`} aria-label={`Name of part ${i + 1}`} value={part.name} onfocus={() => picker?.choose(i)} oninput={(e) => picker?.rename(i, e.currentTarget.value)} />
+              <button type="button" class="drop" aria-label={`Remove ${part.name || `part ${i + 1}`}`} title="Remove" disabled={pickBusy} onclick={() => picker?.removePart(i)}>×</button>
+            </li>
+          {/each}
+        </ul>
+        <button type="button" class="wide" disabled={!pickMore} onclick={() => picker?.addPart()}>Pick another part</button>
+        {#if split !== null}
+          <label title="PartLLM splits what you did not pick. Off: the rest stays in one piece."><input type="checkbox" bind:checked={pickSplit} /> Split the rest too</label>
+        {/if}
+        <button type="button" class="wide" onclick={stopPicking}>Cancel</button>
       </div>
     {/if}
     {#if tool || recording}<span class="count">{live.hint}</span>{/if}
@@ -924,6 +1035,44 @@
     background: var(--viewer-tool);
     color: var(--viewer-tool-text);
     font-size: 0.82rem;
+  }
+  .picked {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .picked li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 4px;
+    border-radius: 6px;
+  }
+  .picked li.on {
+    background: var(--accent-soft);
+  }
+  .picked input {
+    pointer-events: auto;
+    flex: 1;
+    min-width: 0;
+    min-height: 28px;
+    padding: 2px 6px;
+    font-size: 13px;
+  }
+  .rig .picked .swatch {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border-radius: 4px;
+  }
+  .rig .picked .drop {
+    flex: none;
+    padding: 0 6px;
+    border: 0;
+    background: none;
   }
   .joint {
     position: absolute;

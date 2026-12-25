@@ -198,7 +198,7 @@ html:root .viewer .rig > * {
   min-height: 34px;
   font-size: 13px;
 }
-html:root .viewer .rig > :is(.go, select, label) {
+html:root .viewer .rig > :is(.go, .wide, select, label) {
   flex-basis: 100%;
 }
 html:root .viewer .rig > :is(button, select) {

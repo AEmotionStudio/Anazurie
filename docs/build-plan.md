@@ -2160,7 +2160,7 @@ take about as long as one BLIP-3D shape, so offering two rough shapes to pick fr
 
 **Not tested.** Two to four pictures, where the authors report their largest gain; text; its PBR; an INT8 build, which might bring the time down.
 
-## GeoSAM2 for picking parts by clicking: tried, works, not built (2026-12-25)
+## GeoSAM2 for picking parts by clicking: tried, works (2026-12-25; built, see below)
 
 Question: does it give cleaner parts than the parts stage? Click a part in one of 12 drawings of the model; it finds the part in the
 other views, and those masks are put on the triangles. Five finished characters (`bake/final.glb`), 21 parts, against PartLLM asked for 10 and 20.
@@ -2196,6 +2196,36 @@ and a parts stage that accepts them.
 
 **Not checked.** Their example start to finish: its automatic mode ran out of memory on the 12 GB card, and the run without it was
 cut off when the computer ran out of memory (four trial programs at once, our mistake). Characters other than these five.
+
+## Pick parts: GeoSAM2 built into the page (2026-12-25)
+
+Click a part on the finished model; it lights up. More clicks add or take away, **Other guess** gives another answer, and the parts stage
+cuts out what was picked. The rest stays in one piece or goes to PartLLM.
+
+**How it works.** `stages/parts/pick.py` draws the model from 12 sides with a rasteriser of our own in torch, once. The server
+(`app/server/src/pick.rs`) keeps it running while the tool is open: one at a time, 10 GB of memory at most, ended after 5 idle minutes, when
+the tool closes and before any job or model setup starts. A click is a place on the model, so it is asked in whichever drawings show it, the
+squarest first. Answers are kept in the job (`picks/`), and the stage reads the same ones. The job stores only the clicks (setting `picked`).
+
+| | |
+|---|---|
+| Getting ready | 6-9 s |
+| A click | 0.25-0.3 s for the masks (1.2 s in the trial), 0.1-0.9 s to put it on the model |
+| Graphics memory | up to 2.8 GB |
+| Cutting, T-pose beaver | 11 s with the rest in one piece (4 parts), 75 s with PartLLM on the rest (10 parts); all parts closed |
+
+- *Why "Other guess" and not a vote.* 29 clicks on five characters, compared with the trial's right parts: the squarest drawing's answer had over 0.8
+  overlap for 22, a consensus of three drawings for 23, the best of five for 28. The right answer is usually there, so the user chooses.
+- *Same click, same drawing as the trial:* 0.93-1.0 overlap on the parts it had right.
+- *By adding and taking away:* the T-pose shirt less both arms 0.988, sunglasses from two lenses 0.992, the woman's dress 0.92.
+- *The drawings go through WebP in memory.* With lossless ones the harder parts came out differently; the network learnt from WebP.
+- *Small bits of a picked part stay* (`scattered` in `partslib.join_specks`); for PartLLM's parts a bit under a tenth of the largest is still a mistake.
+
+**Weak spots.** About one first click in four needs correcting. The standing beaver's shirt has 0.585 overlap by first guesses, 0.92 by another
+drawing. On the game model small parts are coarse: the sunglasses kept 3 open edges.
+
+**Checked:** the whole way through in a browser (pick, correct, name, undo, leave, cut, come back, cut again; also 800 pixels wide), refused
+input, a job started while picking. **Not checked:** characters other than the trial's five, a first install on a clean machine, other graphics cards.
 
 ## MoCapAnything V2, a video drives our own rigs: tried, works, not built (2026-12-25)
 

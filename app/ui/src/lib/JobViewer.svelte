@@ -21,5 +21,10 @@
   onpaint={canPlace ? (made) => studio.rig({ painted: made ? JSON.stringify(made) : "" }) : undefined}
   grip={studio.grip}
   ongrip={canPlace ? (made) => studio.rig({ weapon_grip: made ? JSON.stringify(made) : "" }) : undefined}
+  pick={studio.canPick ? studio.askPick : undefined}
+  picked={studio.pickedParts}
+  split={studio.splitsRest}
+  onpicked={(parts, rest) => studio.cutParts(parts, rest)}
+  onpickend={studio.endPick}
   onperson={canPlace && studio.selected?.params.rig?.body !== "person" ? () => studio.rig({ body: "person", joints: "" }) : undefined}
 />

@@ -163,6 +163,7 @@ None of this is part of the repository. Each item is downloaded to the user's ma
 | [Kimodo](https://github.com/nv-tlabs/kimodo) | Apache-2.0 | Run by the animate stage when chosen as the motion model |
 | [MoCapAnything V2](https://github.com/phongdaot/MocapAnything) | MIT | Its network is loaded by the animate stage to read a motion from a video |
 | [UniMate](https://github.com/Friedrich-M/UniMate) | MIT | Its network is loaded by the animate stage to move creatures |
+| [GeoSAM2](https://github.com/VAST-AI-Research/GeoSAM2), with [SAM 2](https://github.com/facebookresearch/sam2) | Apache-2.0 | Its network is loaded by the parts stage to find the part you click on |
 | [PartLLM](https://github.com/czvvd/PartLLM), with parts of Transformers, Utonia and verl | Apache-2.0 | Run by the parts stage to find the parts of a model |
 
 Python packages, including NVIDIA's CUDA libraries, are installed from their publishers under their own terms.

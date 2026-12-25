@@ -174,6 +174,8 @@ pub struct Hub {
     pub downloads: Downloads,
     /// Held while a job runs, and while a setup script changes the programs that jobs use.
     pub programs: tokio::sync::Mutex<()>,
+    /// Answers clicks on a finished model.
+    pub picker: crate::pick::Picker,
 }
 
 fn now() -> u64 {
@@ -373,6 +375,7 @@ impl Hub {
             events,
             downloads: Downloads::default(),
             programs: tokio::sync::Mutex::new(()),
+            picker: Default::default(),
         };
         let ids: Vec<String> = hub.lock().jobs.keys().cloned().collect();
         for id in ids {
@@ -960,6 +963,7 @@ impl Hub {
                     next
                 };
                 if let Some(turn) = next {
+                    hub.picker.close().await; // the job may need the whole graphics card
                     hub.run_job(&turn).await;
                     hub.lock().running = None;
                 }

@@ -2,6 +2,11 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-25: pick parts by clicking
+
+- **Pick parts:** click on a shirt, a hat or a tail of a finished model and it becomes a piece of its own. GeoSAM2 finds the whole part from one click, in about a second. **Other guess**, more clicks and **Take away** put a wrong one right, and each part can have a name. The rest stays in one piece, or PartLLM splits it. The parts can be exported like any others, also as one STL each.
+- **It needs GeoSAM2** (0.3 GB, Apache-2.0), which does not need PartLLM. Models lists it under Separate parts.
+
 ## 2026-12-25: the detail pass needs less graphics memory
 
 - **Direct3D-V3 needs about half the graphics memory, and its sampling is 12 to 16 % shorter,** with shapes as good as before. At 1024 it took 7.1 to 9.6 GB on five characters; now it takes 4.9 GB, and at 1536 up to 7 GB. It leaves out a second pass in the steps where guidance is off, keeps less on the card, and takes the model off the card before the mesh is made. Shapes differ slightly from those made before, far less than with another seed. `released` in the new setting **Detail speed** gives exactly the old ones.

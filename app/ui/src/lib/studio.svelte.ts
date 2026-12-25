@@ -11,8 +11,10 @@ import {
   getPresets,
   getStages,
   listen,
+  pickPart,
   rerunJob,
   slimAll,
+  stopPicking,
   VIEWS,
   type Disk,
   type Download,
@@ -33,6 +35,7 @@ import { SettingsForm } from "./settings.svelte";
 import { stepName } from "./steps";
 import type { Light, Mode } from "./viewing";
 import type Viewer from "./Viewer.svelte";
+import type { AskPick, PickedPart } from "./partPicker";
 import type { PaintedWeights } from "./weightBrush";
 
 /** A place for a file: the photos, a picture of the same view that shows the relief, the user's own mesh, and the other sides. */
@@ -580,6 +583,43 @@ export class Studio {
       this.pick = "animate.mesh";
       if (id) this.actionsFor(id).clips = null;
     }
+  }
+
+  // ---- Parts of the selected job ----------------------------------------------------------------------------------
+
+  /** The finished model that the Separate parts step cuts, if there is one. */
+  readonly #toCut = $derived.by(() => ["bake.mesh", "texture.mesh"].find((k) => this.results.some((r) => r.key === k && !r.before)) ?? null);
+  /** Parts can be picked on this job's finished model, whether or not it is on screen. */
+  readonly pickable = $derived.by(() => (this.#idle && this.stages.some((m) => m.name === "parts") ? this.#toCut : null));
+  readonly canPick = $derived.by(() => !!this.pickable && this.shown?.key === this.pickable);
+  /** The parts picked in this job before. */
+  readonly pickedParts = $derived.by((): PickedPart[] => {
+    try {
+      const given = JSON.parse(String(this.selected?.params.parts?.picked || "[]"));
+      return Array.isArray(given) ? given.filter((p) => Array.isArray(p?.pieces)).map((p) => ({ name: String(p.name ?? ""), pieces: p.pieces })) : [];
+    } catch {
+      return [];
+    }
+  });
+  /** What was not picked is split by PartLLM as well; null: it is not set up. A job not split before starts without. */
+  readonly splitsRest = $derived.by((): boolean | null => {
+    const model = this.modelList?.models.find((m) => m.id === "partllm");
+    if (!model?.installed || !model.using) return null;
+    const parts = this.selected?.params.parts;
+    return !!parts?.enabled && parts.rest !== "one piece";
+  });
+  #picking: string | null = null;
+  askPick: AskPick = (pieces) => {
+    this.#picking = this.selected!.id;
+    return pickPart(this.#picking, pieces);
+  };
+  endPick = () => {
+    if (this.#picking) stopPicking(this.#picking).catch(() => {});
+    this.#picking = null;
+  };
+  /** Run the Separate parts step with these parts. */
+  async cutParts(parts: PickedPart[], split: boolean) {
+    if (await this.#rerun("parts", { ...this.#plain("parts"), enabled: true, picked: JSON.stringify(parts), rest: split ? "split" : "one piece" })) this.choose("parts.mesh");
   }
 
   // ---- Disk and models ----------------------------------------------------------------------------------------

@@ -24,7 +24,7 @@ key = "enabled"
 type = "bool"
 default = false
 label = "Split into parts"
-help = "Needs PartLLM among your models, and about 8 GB of free graphics memory."
+help = "Splitting by itself needs PartLLM among your models and about 8 GB of free graphics memory. To say yourself what a part is, use Pick parts in the 3D view, which needs GeoSAM2."
 
 [[settings]]
 key = "parts"
@@ -34,6 +34,23 @@ min = 0
 max = 40
 label = "Number of parts"
 help = "About how many pieces you want, from 2 to 40. The model may find fewer. 0 lets it decide, which can give anything from 2 to 20."
+
+[[settings]]
+key = "rest"
+type = "string"
+default = "split"
+choices = ["split", "one piece"]
+label = "What you did not pick"
+help = """
+split: PartLLM splits the model by itself. The parts you picked in the 3D view, if any, are cut out as you picked them, and it splits the rest.
+one piece: only the parts you picked are cut out. Needs no PartLLM."""
+
+[[settings]]
+key = "picked"
+type = "string"
+default = ""
+label = "Picked parts"
+help = "What the user clicked on, written by Pick parts in the 3D view: [{\"name\": \"Hat\", \"pieces\": [{\"at\": [x, y, z], \"add\": true, \"guess\": 0}]}]. Empty: nothing was picked."
 
 [[settings]]
 key = "cap_cuts"
@@ -70,3 +87,8 @@ help = "The starting number for the randomness. Another number can give another 
 # What has to be on disk for this stage to run; the start-up screen checks it.
 [[requires]]
 model = "partllm"
+when = "rest=split"
+
+[[requires]]
+model = "geosam2"
+with = "picked"

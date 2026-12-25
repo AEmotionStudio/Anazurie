@@ -84,7 +84,7 @@ export const RESULTS: Kind[] = [
     key: "parts.mesh",
     label: "Parts",
     group: "models",
-    tip: "The finished model in separate pieces, numbered from the largest. Point at a name to see that piece alone. The names are the model's guesses and often wrong. Not the split you wanted? Run Separate parts again with a new seed, or ask for another number in its settings.",
+    tip: "The finished model in separate pieces, numbered from the largest. Point at a name to see that piece alone. A name with a question mark is the model's guess and often wrong. Not the split you wanted? Pick parts lets you click on what belongs together, or run Separate parts again with a new seed, or ask for another number in its settings.",
   },
   {
     key: "parts.game_mesh",

@@ -208,6 +208,7 @@ const STEPS: Record<string, Step> = {
     about: "Splits the finished model into pieces, for printing or recolouring.",
     main: {
       parts: "About how many pieces, from 2 to 40. 0 lets the model decide.",
+      rest: "What to do with everything you did not pick in the 3D view.",
       cap_cuts: "Fills the openings that cutting leaves.",
       seed: "Another number can give another split.",
     },
@@ -312,6 +313,7 @@ const CHOICES: Record<string, Record<string, string>> = {
   "animate.model": { auto: "Automatic", "hy-motion": "HY-Motion", kimodo: "Kimodo", unimate: "UniMate", library: "Only ready clips" },
   "animate.creatures": { auto: "Automatic", unimate: "UniMate", skip: "No animation" },
   "face.eyes": { auto: "Automatic", parsing: "Face parsing", white: "White of the eye" },
+  "parts.rest": { split: "Split it by itself", "one piece": "Leave it in one piece" },
   "export.model": { auto: "Most finished", game: "Game model", detailed: "Detailed model" },
   "export.collision": { none: "None", hulls: "Convex parts", hull: "One hull" },
 };

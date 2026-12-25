@@ -14,6 +14,7 @@
     bones: ["Place bones", "Drag the joints to where they belong"],
     weights: ["Paint weights", "Say how strongly each bone moves the skin"],
     weapon: ["Place weapon", "Move, turn and size it in the hand"],
+    parts: ["Pick parts", "Click on a part to make it a piece of its own"],
   };
   function start(tool: Tool) {
     open = false;

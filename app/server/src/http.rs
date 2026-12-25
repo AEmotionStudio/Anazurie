@@ -62,6 +62,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/jobs/{id}/clips", get(job_clips).post(add_clips).layer(DefaultBodyLimit::max(200 * 1024 * 1024)))
         .route("/api/jobs/{id}/clips/{name}", delete(remove_clip))
         .route("/api/jobs/{id}/weapon", post(add_weapon).delete(remove_weapon).layer(DefaultBodyLimit::max(200 * 1024 * 1024)))
+        .route("/api/jobs/{id}/pick", post(pick_part).delete(stop_picking))
         .route("/api/jobs/{id}/cancel", post(cancel_job))
         .route("/api/jobs/{id}/run", post(rerun_job))
         .route("/api/jobs/{id}/continue", post(continue_job))
@@ -338,6 +339,25 @@ async fn remove_weapon(State(app): Shared, Path(id): Path<String>) -> Result<Jso
     let dir = app.hub.job_dir(&id).ok_or_else(not_found)?;
     let _ = std::fs::remove_file(dir.join(WEAPON));
     Ok(Json(json!({ "weapon": "" })))
+}
+
+#[derive(Deserialize)]
+struct Pieces {
+    pieces: Value,
+}
+
+/// Which triangles of the finished model belong to the part that these clicks describe.
+async fn pick_part(State(app): Shared, Path(id): Path<String>, Json(body): Json<Pieces>) -> Result<Json<Value>, ApiError> {
+    if app.hub.get(&id).is_none() {
+        return Err(not_found());
+    }
+    crate::pick::answer(&app.hub, &id, &body.pieces).await.map(Json).map_err(|e| (StatusCode::CONFLICT, e))
+}
+
+/// The tool was closed: the graphics card is free again.
+async fn stop_picking(State(app): Shared, Path(_): Path<String>) -> StatusCode {
+    app.hub.picker.close().await;
+    StatusCode::NO_CONTENT
 }
 
 /// Free space on every job that is not in progress.

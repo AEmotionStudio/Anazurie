@@ -8,6 +8,7 @@ mod jobs;
 mod logo;
 mod manifest;
 mod models;
+mod pick;
 mod sysinfo;
 mod term;
 mod uv;
@@ -302,6 +303,7 @@ async fn serve(hub: Arc<Hub>, port: u16) -> Result<(), String> {
             term::log(&term::yellow("Stopping…"));
             hub.cancel_all();
             hub.downloads.stop();
+            hub.picker.close().await;
             // Give a running stage a moment to shut its processes down.
             for _ in 0..150 {
                 if hub.is_idle() && !hub.downloads.running() {

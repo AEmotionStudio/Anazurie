@@ -97,6 +97,14 @@ export class Ui {
   choose(key: string) {
     if (key !== this.#studio.shown?.key) this.leave(() => this.#studio.choose(key));
   }
+  /** Open the tool that picks parts, on the model it works on. */
+  pickParts() {
+    const key = this.#studio.pickable;
+    if (!key) return;
+    this.show(null);
+    if (this.#studio.shown?.key !== key) this.choose(key);
+    this.tool = "parts";
+  }
   async start() {
     const made = await this.#studio.start();
     if (!made.length || this.#studio.problem) return;

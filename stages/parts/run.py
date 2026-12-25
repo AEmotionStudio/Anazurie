@@ -9,6 +9,9 @@ What trying it showed, and what is done about it:
 * Asked for fewer than ten parts it can leave out most of the model. It is never asked for fewer; parts are joined here.
 * It can skip some of the surface. Large skipped patches become parts of their own, small ones join a neighbour.
 
+Parts the user picked by clicking on the model (pick.py, GeoSAM2) are cut out as they were shown. PartLLM splits what is
+left, or it stays in one piece and PartLLM is not needed.
+
 Runs in the bridge stage's environment (`.venv` is a link to it).
 """
 
@@ -39,6 +42,9 @@ WEIGHTS = "partllm_int8.safetensors"
 PROGRESS_PREFIX = "[partllm progress]"
 POINTS = 81_920  # what PartLLM was trained on
 FEWEST_ASKED = 10
+PICK_PYTHON = STAGE_DIR.parent / "geometry" / ".venv" / "bin" / "python"
+PICK_FILES = (PICK_PYTHON, STAGE_DIR / "vendor" / "GeoSAM2" / "sam2" / "configs" / "geosam2.yaml", STAGE_DIR / "vendor" / "geosam2-bf16.pt")
+SCRAP = 0.15  # a part of PartLLM's of which less than this is left beside the picked ones is given up
 OWN_PART = 0.02  # a skipped patch with at least this share of the surface becomes a part
 GAME_SAMPLES = 400_000
 
@@ -48,7 +54,10 @@ def models_dir() -> Path:
 
 
 def check_setup(models: Path) -> None:
-    needed = (MODEL_PYTHON, STAGE_DIR / "vendor" / "PartLLM" / "verl" / "models" / "transformers" / "qwen3_vl.py", models / WEIGHTS)
+    check_files((MODEL_PYTHON, STAGE_DIR / "vendor" / "PartLLM" / "verl" / "models" / "transformers" / "qwen3_vl.py", models / WEIGHTS))
+
+
+def check_files(needed: tuple[Path, ...]) -> None:
     missing = [str(p) for p in needed if not p.is_file()]
     if missing:
         raise SystemExit("parts: not set up (missing " + ", ".join(missing) + "). Run `scripts/studio.sh models`.")
@@ -181,12 +190,65 @@ def game_labels(stage: Stage, game: Model, model: Model, labels: np.ndarray) -> 
     return pl.join_specks(result, game.area, game.near, float(stage.params["min_part_fraction"]))
 
 
+def picked_parts(text: str) -> list[dict]:
+    """What the `picked` setting says: [{"name": ..., "pieces": [{"at": [x, y, z], "add": true, "guess": 0}, ...]}, ...]."""
+    if not text.strip():
+        return []
+    try:
+        parts = json.loads(text)
+        found = [{"name": " ".join(str(part.get("name", "")).split())[:40], "pieces": [
+            {"at": [float(x) for x in piece["at"]], "add": bool(piece.get("add", True)), "guess": int(piece.get("guess", 0))} for piece in part["pieces"]]}
+            for part in parts]
+    except (ValueError, TypeError, KeyError, AttributeError) as error:
+        raise SystemExit("parts: the setting for picked parts cannot be read; pick them again in the 3D view") from error
+    return [part for part in found if part["pieces"]]
+
+
+def ask_geosam2(stage: Stage, source: Path, parts: list[dict], faces: int) -> np.ndarray:
+    """Which triangles each picked part has: a row for each. Clicks made on this very model were kept by the 3D view."""
+    given, answer = stage.out_dir / "picked.json", stage.out_dir / "picked.npz"
+    given.write_text(json.dumps(parts))
+    process = subprocess.run([str(PICK_PYTHON), "-u", str(STAGE_DIR / "pick.py"), "write", str(source), str(stage.job_dir / "picks"), str(given), str(answer)],
+                             cwd=str(STAGE_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    if process.returncode != 0:
+        why = (process.stdout.strip().splitlines() or ["no error message was printed"])
+        for line in why:
+            stage.log(line)
+        raise SystemExit(f"parts: the picked parts could not be found on the model: {why[-1].removeprefix('ValueError: ')}")
+    with np.load(answer) as got:
+        rows = np.unpackbits(got["faces"], axis=1, count=faces).astype(bool)
+    given.unlink()
+    answer.unlink()
+    return rows
+
+
+def put_picked(model: Model, labels: np.ndarray, rows: np.ndarray, smallest: float, whole: bool) -> tuple[np.ndarray, np.ndarray]:
+    """The picked parts over the labels there are; where two overlap, the later one has it. Returns the labels, and which
+    of them each picked part became (-1: nothing of it is left). ``whole``: the rest is one piece, wherever its bits are."""
+    first = int(labels.max()) + 1
+    before = np.bincount(labels, weights=model.area, minlength=first)
+    labels = labels.copy()
+    for n, row in enumerate(rows):
+        labels[row] = first + n
+    after = np.bincount(labels, weights=model.area, minlength=first + len(rows))[:first]
+    scraps = np.flatnonzero((after > 0) & (after < SCRAP * before))
+    if len(scraps):
+        # They join a part beside them that was not picked, where there is one.
+        free = (labels[model.near.first] < first) & (labels[model.near.second] < first)
+        near = pl.Neighbours(model.near.first[free], model.near.second[free], model.near.length[free])
+        none = first + len(rows)
+        labels = pl.claim_skipped(np.where(np.isin(labels, scraps), none, labels), none, model.middle, model.area, near, 2.0)[0]
+    mine = np.arange(first, first + len(rows))
+    labels = pl.join_specks(labels, model.area, model.near, smallest, scattered=(*mine.tolist(), *(range(first) if whole else ())))
+    return labels, np.where(np.isin(mine, labels), mine, -1)
+
+
 def linear(colour: np.ndarray) -> list[float]:
     c = np.clip(colour / 255.0, 0.0, 1.0)
     return [round(float(x), 5) for x in np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)] + [1.0]
 
 
-def write_parts(model: Model, labels: np.ndarray, order: list[int], guesses: dict[int, str], close: bool, target: Path) -> dict:
+def write_parts(model: Model, labels: np.ndarray, order: list[int], guesses: dict[int, str], given: dict[int, str], close: bool, target: Path) -> dict:
     """One object per part, in ``order``. Filled cuts are a second surface of their part, in one plain colour."""
     corner = model.weld[model.faces]
     cuts = pl.cut(model.places, corner, labels)
@@ -240,12 +302,12 @@ def write_parts(model: Model, labels: np.ndarray, order: list[int], guesses: dic
             colour = model.colours(uv[used[rim]]).mean(axis=0) if uv is not None and rim.any() else np.full(3, 180.0)
             doc["materials"].append({"name": f"{name}_cut", "pbrMetallicRoughness": {"baseColorFactor": linear(colour), "metallicFactor": 0.0, "roughnessFactor": 0.8}})
             primitives.append(surface({"POSITION": np.vstack(places_used), "NORMAL": np.vstack(normals)}, np.vstack(triangles), len(doc["materials"]) - 1))
-        extras = {"guess": guesses[part]} if guesses.get(part) else {}
+        extras = {key: names[part] for key, names in (("given", given), ("guess", guesses)) if names.get(part)}
         doc["meshes"].append({"name": f"{name}_mesh", "primitives": primitives})
         doc["nodes"].append({"name": name, "mesh": len(doc["meshes"]) - 1, **({"extras": extras} if extras else {})})
         doc["scenes"][0]["nodes"].append(len(doc["nodes"]) - 1)
         still_open = pl.open_edges(whole)
-        report.append({"name": name, "guess": guesses.get(part, ""), "triangles": int(len(faces)), "cut_triangles": int(sum(len(c) for c in caps)),
+        report.append({"name": name, "given": given.get(part, ""), "guess": guesses.get(part, ""), "triangles": int(len(faces)), "cut_triangles": int(sum(len(c) for c in caps)),
                        "surface": round(float(model.area[labels == part].sum() / model.area.sum()), 4), "open_edges": still_open, "closed": still_open == 0})
     write_glb(target, doc, out.blob())
     return {"parts": len(order), "closed_parts": sum(r["closed"] for r in report), "open_edges_before": pl.open_edges(corner),
@@ -265,12 +327,19 @@ def main() -> None:
     wanted = int(p["parts"])
     if wanted == 1:
         raise SystemExit("parts: the number of parts must be 0 (let the model decide) or at least 2")
+    picked = picked_parts(str(p["picked"]))
+    split = p["rest"] == "split"
+    if not picked and not split:
+        raise SystemExit("parts: nothing was picked in the 3D view, and splitting by itself is off")
     models = models_dir()
-    check_setup(models)
+    if split:
+        check_setup(models)
+    if picked:
+        check_files(PICK_FILES)
     source = find_model(stage, ("bake", "texture"))
     if source is None:
         raise SystemExit("parts: there is no textured model to split yet")
-    stage.require_free_gpu("partllm", 8000)
+    stage.require_free_gpu("partllm" if split else "geosam2", 8000 if split else 2500)
 
     timings: dict[str, float] = {}
     stage.progress("read", 0.0, "Reading the model")
@@ -278,30 +347,48 @@ def main() -> None:
     model = Model(source)
     timings["read"] = time.monotonic() - t
 
-    t = time.monotonic()
-    points, scores, names = ask_partllm(stage, model, models, max(wanted, FEWEST_ASKED) if wanted else 0)
-    timings["partllm"] = time.monotonic() - t
-
+    names: list[str] = []
+    info: dict = {}
+    labels = np.zeros(len(model.faces), np.int64)
+    if picked:  # first: when a click cannot be used, that is known in seconds
+        t = time.monotonic()
+        stage.progress("picked", 0.01, "Finding the parts you picked")
+        rows = ask_geosam2(stage, source, picked, len(model.faces))
+        timings["picked"] = time.monotonic() - t
+    if split:
+        t = time.monotonic()
+        points, scores, names = ask_partllm(stage, model, models, max(wanted, FEWEST_ASKED) if wanted else 0)
+        timings["partllm"] = time.monotonic() - t
     stage.progress("borders", 0.82, "Finding clean borders")
     t = time.monotonic()
-    labels, info = detailed_labels(stage, model, points, scores, wanted)
+    if split:
+        labels, info = detailed_labels(stage, model, points, scores, wanted)
+        if wanted and len(np.unique(labels)) < wanted:
+            stage.log(f"asked for about {wanted} parts; PartLLM found {len(np.unique(labels))}")
+    became = np.zeros(0, np.int64)
+    if picked:
+        labels, became = put_picked(model, labels, rows, float(p["min_part_fraction"]), not split)
     # Numbered by size, the largest first.
     sizes = np.bincount(labels, weights=model.area)
     by_size = [int(k) for k in np.argsort(-sizes, kind="stable") if sizes[k] > 0]
     number = np.full(len(sizes), -1)
     number[by_size] = np.arange(len(by_size))
     labels = number[labels]
-    guesses = {n: names[k] if k < len(names) else "" for n, k in enumerate(by_size)}
+    guesses = {n: names[k] if k < len(names) and k not in became else "" for n, k in enumerate(by_size)}
+    given = {int(number[k]): part["name"] for k, part in zip(became, picked) if k >= 0}
+    gone = [part["name"] or f"picked part {n + 1}" for n, (k, part) in enumerate(zip(became, picked)) if k < 0]
+    if len(by_size) < 2:
+        raise SystemExit("parts: the picked parts leave nothing to separate; pick less of the model")
     timings["borders"] = time.monotonic() - t
-    if wanted and len(by_size) < wanted:
-        stage.log(f"asked for about {wanted} parts; PartLLM found {len(by_size)}")
 
     stage.progress("cut", 0.9, f"Cutting into {len(by_size)} parts")
     t = time.monotonic()
     close = bool(p["cap_cuts"])
-    detailed = write_parts(model, labels, list(range(len(by_size))), guesses, close, targets["mesh"])
+    detailed = write_parts(model, labels, list(range(len(by_size))), guesses, given, close, targets["mesh"])
     outputs = {"mesh": stage.relative(targets["mesh"])}
-    metrics = {"from": stage.relative(source), "asked": wanted, **info, "partllm_names": names, **detailed}
+    metrics = {"from": stage.relative(source), "asked": wanted, **info, "partllm_names": names, "picked": len(picked), **detailed}
+    if gone:
+        metrics["warning"] = f"Nothing was left of {', '.join(gone)}: another picked part covers it, or it is too small."
     timings["cut"] = time.monotonic() - t
 
     low = find_model(stage, ("lowbake",)) if p["split_game_model"] else None
@@ -311,7 +398,7 @@ def main() -> None:
         game = Model(low)
         game_label = game_labels(stage, game, model, labels)
         left = sorted(int(k) for k in np.unique(game_label))
-        metrics["game"] = write_parts(game, game_label, left, guesses, close, targets["game_mesh"])
+        metrics["game"] = write_parts(game, game_label, left, guesses, given, close, targets["game_mesh"])
         metrics["game"]["missing"] = [f"part_{k + 1:02d}" for k in range(len(by_size)) if k not in left]
         outputs["game_mesh"] = stage.relative(targets["game_mesh"])
         timings["game"] = time.monotonic() - t

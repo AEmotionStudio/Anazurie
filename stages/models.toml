@@ -459,6 +459,22 @@ files = [
 run = ["scripts/setup-parts.sh"]
 
 [[model]]
+id = "geosam2"
+title = "GeoSAM2"
+use = "Finds the part of a finished model you click on in the 3D view"
+step = "Separate parts"
+size_gb = 0.3
+licence = "Apache-2.0"
+url = "https://huggingface.co/VAST-AI/GeoSAM2"
+terms = "open"
+sets = ["commercial", "best"]
+files = [
+  "stages/parts/vendor/GeoSAM2/sam2/configs/geosam2.yaml",
+  "stages/parts/vendor/geosam2-bf16.pt",
+]
+run = ["scripts/setup-geosam2.sh"]
+
+[[model]]
 id = "ict-facekit"
 title = "ICT-FaceKit Light"
 use = "The face template whose 53 expression shapes are moved onto a character's face. No graphics card needed"

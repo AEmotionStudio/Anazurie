@@ -145,6 +145,7 @@ async fn run(hub: &Hub, step: &Step, log: &mut Option<tokio::fs::File>) -> Resul
             _ = stopped(&mut stop) => return Err("stopped".into()),
         };
         hub.downloads.lock().waiting = false;
+        hub.picker.close().await; // it runs on those programs
         Some(held)
     } else {
         None

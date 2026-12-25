@@ -2227,6 +2227,33 @@ drawing. On the game model small parts are coarse: the sunglasses kept 3 open ed
 **Checked:** the whole way through in a browser (pick, correct, name, undo, leave, cut, come back, cut again; also 800 pixels wide), refused
 input, a job started while picking. **Not checked:** characters other than the trial's five, a first install on a clean machine, other graphics cards.
 
+## Installed from nothing on a clean Ubuntu 22.04 (2026-12-25)
+
+A bare Ubuntu 22.04 (its 30 MB base image) in bubblewrap: the graphics card, the driver's libraries and the network, nothing else of this computer. Followed the
+README: tools, a clone, `scripts/studio.sh`, "Commercial set" in the page, then a character from a description.
+
+| | |
+|---|---|
+| First build and start | 1 min |
+| Programs (geometry, clean-up, texture) | 14 min, nearly all downloading |
+| All 21 steps | about 50 min, with most of the large weights copied instead of downloaded |
+| Animated character, Kimodo | about 13 min, with other programs busy on the same computer |
+
+**Found and fixed**
+- *A step that is off was still started,* and Hair has a program only when HairDeck is chosen, so every animated character stopped there. The server now writes the "skipped" result itself when a
+  step is off and its program is missing.
+- *`unavailable` took a need of one setting (`with`) for a need of the whole step:* no Mesh2Motion, no clips at all; no GeoSAM2, no parts, not even with PartLLM.
+- *`setup-library.sh` called the system's `python3`,* which a bare Ubuntu lacks.
+- *Files asked for one by one from raw.githubusercontent.com came back as 503,* over 600 of them for the clips and 56 for the face template. Both scripts now use one sparse git fetch. The clips and the
+  template it gives are the same as before, array for array.
+- The README did not name git, curl or a Node version (Ubuntu's own is 12; the page needs 20.19 or 22.12).
+
+**Worked:** stopping a setup and taking it up again, a setup waiting for a job and the other way round, Pick parts, ready clips, all eight export formats, Face saying that a visor is no face.
+All 100 files of the mirror and their 96 originals can be fetched without an account.
+
+**Not checked:** the "best quality" set (its non-commercial models, HairDeck, NeDO, HY-Motion, face parsing), Hi3D and VecShape; another graphics card, driver or computer; a real download of the
+largest weights; stages under a memory cap (there is no systemd in the container). The repository is not public yet, so the clone came from a bundle of the pushed commit.
+
 ## MoCapAnything V2, a video drives our own rigs: tried, works, not built (2026-12-25)
 
 Question: can a video drive our rigs, animals above all? Yes, if the bones are named rightly and its answer is corrected.

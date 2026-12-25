@@ -142,6 +142,12 @@ fn knobs() -> Vec<String> {
     found
 }
 
+fn add(parts: &mut Vec<String>, part: String) {
+    if !parts.contains(&part) {
+        parts.push(part);
+    }
+}
+
 /// One row per stage: is its environment there, and its models.
 fn stage_rows(root: &Path, manifests: &[Manifest], models: &[Model], warnings: &mut Vec<String>) -> Vec<String> {
     let mut out = Vec::new();
@@ -163,11 +169,12 @@ fn stage_rows(root: &Path, manifests: &[Manifest], models: &[Model], warnings: &
             // Not the setup script itself: some of those download models, and only the page and `studio models` ask about licences.
             parts.push(term::red("environment missing → Models in the page"));
         }
-        for f in &found {
+        // "Nothing" is how a manifest says that a choice needs none. A model that several choices need is listed once.
+        for f in found.iter().filter(|f| f.name != "Nothing") {
             let option = !f.by_default && m.on_by_default();
             let name = if option { format!("{} {}", f.name, term::dim("(option)")) } else { f.name.clone() };
             if f.ok() {
-                parts.push(if option { term::dim(&name) } else { name });
+                add(&mut parts, if option { term::dim(&name) } else { name });
             } else {
                 let how = f.setup.as_deref().map(|s| format!(" → {s}")).unwrap_or_default();
                 let why = match &f.problem {
@@ -175,8 +182,8 @@ fn stage_rows(root: &Path, manifests: &[Manifest], models: &[Model], warnings: &
                     _ => "",
                 };
                 let text = format!("✗ {name}{why}{how}");
-                parts.push(if f.by_default { term::red(&text) } else { term::yellow(&text) });
-                if f.by_default {
+                add(&mut parts, if f.by_default { term::red(&text) } else { term::yellow(&text) });
+                if f.by_default && !missing_default.contains(&f.name) {
                     missing_default.push(f.name.clone());
                 }
             }

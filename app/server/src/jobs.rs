@@ -1111,6 +1111,21 @@ impl Hub {
         };
 
         let program = m.dir.join(&m.command[0]);
+        // A step that is off needs no program, and there is none when no model for it was chosen. It leaves what its program would.
+        if !program.exists() && self.get(id).is_some_and(|j| !runs_in(&j, m)) {
+            let result = serde_json::json!({ "stage": m.name, "params": params, "outputs": {}, "metrics": { "skipped": true }, "seconds": 0.0 });
+            if let Err(e) = tokio::fs::write(out_dir.join("result.json"), serde_json::to_vec_pretty(&result).unwrap_or_default()).await {
+                return fail(self, format!("could not write its result: {e}"));
+            }
+            self.update(id, |j| {
+                let mut s = StageState::new(finished);
+                s.skipped = true;
+                s.fraction = Some(1.0);
+                s.seconds = Some(0.0);
+                j.stages.insert(stage.clone(), s);
+            });
+            return Status::Done;
+        }
         let capped = self.root.join("scripts").join("capped.sh");
         let unit = format!("studio-{id}-{}-{}", m.name, now());
         let scoped = capped.is_file() && has_systemd_run().await;
@@ -1395,6 +1410,29 @@ mod tests {
         drop(busy);
         until(&hub, &id, |j| j.status == Status::Done).await;
         let _ = std::fs::remove_dir_all(&hub.root);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_step_that_is_off_needs_no_program() {
+        let first = hub("off");
+        let root = first.root.clone();
+        drop(first);
+        let two = root.join("stages/two/stage.toml");
+        let text = std::fs::read_to_string(&two).unwrap() + "[[settings]]\nkey = \"enabled\"\ntype = \"bool\"\ndefault = false\n";
+        std::fs::write(&two, text).unwrap();
+        std::fs::remove_file(root.join("stages/two/run.sh")).unwrap();
+        let hub = open_again(&root);
+        hub.spawn_worker();
+        let id = job(&hub);
+        hub.enqueue(&id, None, false).unwrap();
+        let done = until(&hub, &id, |j| !j.status.is_active()).await;
+        assert_eq!(done.status, Status::Done, "{done:?}");
+        assert!(done.stages["two"].skipped && root.join("jobs").join(&id).join("two/result.json").is_file());
+        // Switched on, it still says that its program is missing.
+        hub.rerun(&id, "two", serde_json::json!({ "two": { "enabled": true } }).as_object().unwrap()).unwrap();
+        let failed = until(&hub, &id, |j| !j.status.is_active()).await;
+        assert!(failed.stages["two"].error.as_ref().is_some_and(|e| e.contains("could not start")), "{failed:?}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test(flavor = "multi_thread")]

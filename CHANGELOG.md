@@ -2,6 +2,16 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-25: installed from nothing on a clean Ubuntu
+
+A complete installation on a bare Ubuntu 22.04 with the commercial set of models, up to a finished animated character. What it brought to light is fixed:
+
+- **Fixed: an animated character failed at Hair, although Hair was off,** when no model for hair had been chosen. A step that is off no longer needs its program.
+- **Fixed: Clips could not be used at all without the Mesh2Motion clips, nor Separate parts without GeoSAM2.** Each is now asked for only when it is used.
+- **Fixed: the Mesh2Motion clips could not be set up on a system without Python,** and they and the face template often failed because GitHub refuses hundreds of single files. Each now comes in one transfer, in under half a minute. Models offers to run these two setups again; nothing is lost if you do not.
+- **The start-up screen** no longer lists a model twice or a model called "Nothing".
+- **The README names every tool that is needed,** with the version of Node.
+
 ## 2026-12-25: pick parts by clicking
 
 - **Pick parts:** click on a shirt, a hat or a tail of a finished model and it becomes a piece of its own. GeoSAM2 finds the whole part from one click, in about a second. **Other guess**, more clicks and **Take away** put a wrong one right, and each part can have a name. The rest stays in one piece, or PartLLM splits it. The parts can be exported like any others, also as one STL each.

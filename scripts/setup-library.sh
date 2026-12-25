@@ -18,25 +18,39 @@ OUT=$STAGE/vendor/mesh2motion
 
 # Pinned source. Change it deliberately, then re-run.
 COMMIT=342da14956893dab0d2a4687588c2ce09f423e01
-RAW=https://raw.githubusercontent.com/Mesh2Motion/mesh2motion-app/$COMMIT
+REPO=https://github.com/Mesh2Motion/mesh2motion-app
 MESHOPT=meshoptimizer==0.2.30a0
 
 say() { printf '\n== %s\n' "$*"; }
-fetch() {  # fetch <path in the repository> <file>
-  [ -s "$2" ] && return 0
-  mkdir -p "$(dirname "$2")"
-  curl -fsSL --retry 3 -o "$2.part" "$RAW/$(printf '%s' "$1" | sed 's/ /%20/g')"
-  mv "$2.part" "$2"
+# One transfer for all files: asked for one by one, GitHub starts refusing them (503).
+checkout() {  # checkout <repository> <commit> <empty folder> <path in it>...
+  local folder=$3
+  git init --quiet "$folder"
+  git -C "$folder" remote add origin "$1"
+  git -C "$folder" config remote.origin.promisor true
+  git -C "$folder" config remote.origin.partialclonefilter blob:none
+  git -C "$folder" sparse-checkout init --no-cone
+  git -C "$folder" sparse-checkout set "${@:4}"
+  local try
+  for try in 1 2 3 4; do
+    git -C "$folder" fetch --quiet --depth 1 --filter=blob:none origin "$2" \
+      && git -C "$folder" -c advice.detachedHead=false checkout --quiet FETCH_HEAD && return 0
+    [ "$try" = 4 ] || sleep $((try * 10))
+  done
+  return 1
 }
 
-say "List of clips and licence"
-fetch static/assets/manifest.json "$OUT/manifest.json.new"
-mv "$OUT/manifest.json.new" "$OUT/manifest.json"
-fetch LICENSE-CC0.MD "$OUT/LICENSE-CC0.md"
-echo "$COMMIT" > "$OUT/commit.txt"
-
-say "Clips for people (about 37 MB) and their videos (about 5 MB)"
-python3 -I - "$OUT/manifest.json" <<'PY' > "$OUT/files.txt"
+if [ "$(cat "$OUT/commit.txt" 2>/dev/null)" != "$COMMIT" ] || [ ! -f "$OUT/fetched" ]; then
+  say "Clips (about 41 MB) and their videos"
+  WORK=$(mktemp -d)
+  trap 'rm -rf "$WORK"' EXIT
+  checkout "$REPO" "$COMMIT" "$WORK/repo" /LICENSE-CC0.MD /static/assets/manifest.json \
+    '/static/assets/*/animations/*.glb' '/static/animpreviews/*/dark_*.mp4'
+  rm -f "$OUT/fetched"
+  mkdir -p "$OUT"
+  cp "$WORK/repo/static/assets/manifest.json" "$OUT/manifest.json"
+  cp "$WORK/repo/LICENSE-CC0.MD" "$OUT/LICENSE-CC0.md"
+  uv run --no-project --python 3.12 python -I - "$OUT/manifest.json" <<'PY' > "$OUT/files.txt"
 import json, sys
 rigs = json.load(open(sys.argv[1]))["rigs"]
 for skeleton in ("human", "fox", "horse", "bird", "dragon", "kaiju", "shark", "snake", "spider"):
@@ -44,13 +58,14 @@ for skeleton in ("human", "fox", "horse", "bird", "dragon", "kaiju", "shark", "s
         # People's files go straight in, as before; an animal's under its skeleton's name.
         print(skeleton, clip["file"], "." if skeleton == "human" else skeleton, clip["name"], sep="\t")
 PY
-count=0
-while IFS=$'\t' read -r skeleton file under name; do
-  fetch "static/assets/$file" "$OUT/glb/$under/$(basename "$file")"
-  fetch "static/animpreviews/$skeleton/dark_$name.mp4" "$OUT/videos/$under/$(basename "$file" .glb).mp4" || echo "no video for $skeleton $name"
-  count=$((count + 1))
-  [ $((count % 50)) -eq 0 ] && echo "$count clips"
-done < "$OUT/files.txt"
+  while IFS=$'\t' read -r skeleton file under name; do
+    mkdir -p "$OUT/glb/$under" "$OUT/videos/$under"
+    cp "$WORK/repo/static/assets/$file" "$OUT/glb/$under/"
+    cp "$WORK/repo/static/animpreviews/$skeleton/dark_$name.mp4" "$OUT/videos/$under/$(basename "$file" .glb).mp4" || echo "no video for $skeleton $name"
+  done < "$OUT/files.txt"
+  echo "$COMMIT" > "$OUT/commit.txt"
+  touch "$OUT/fetched"
+fi
 for f in "$OUT"/glb/*.glb; do
   [ "$(head -c 4 "$f")" = "glTF" ] || { echo "not a GLB file: $f" >&2; exit 1; }
 done

@@ -266,7 +266,8 @@ impl<'a> Shelf<'a> {
     /// For the page: `setting=value` choices that cannot be used, and why.
     pub fn unavailable(&self, m: &Manifest) -> BTreeMap<String, String> {
         let mut out = BTreeMap::new();
-        for r in &m.requires {
+        // What is needed only once a setting is filled in, such as a list of ready clips, does not stand in the stage's way.
+        for r in m.requires.iter().filter(|r| r.with.is_none()) {
             let Some(problem) = self.problem(r) else { continue };
             match &r.when {
                 Some(when) if !when.contains(" + ") => out.entry(when.clone()).or_insert(problem),
@@ -880,6 +881,21 @@ mod tests {
         let error = Shelf::open(&root, &models).resolve(&stage, asked.as_object().unwrap()).unwrap_err();
         assert!(error.contains("has not been downloaded"), "{error}");
         assert!(Shelf::open(&root, &models).unavailable(&stage).contains_key("painter=sharp"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn what_only_a_filled_in_setting_needs_does_not_block_the_stage() {
+        let models = parse(LIST).unwrap();
+        let text = format!("{STAGE}\n[[settings]]\nkey = \"ready\"\ntype = \"string\"\ndefault = \"\"\n[[requires]]\nmodel = \"base\"\nwith = \"ready\"\n");
+        let stage = Manifest::parse(&text, Path::new("/x/texture")).unwrap();
+        let root = folder("with", &["open"]);
+        Accepted { using: ["open".to_string()].into(), ..Default::default() }.write(&root).unwrap();
+        let shelf = Shelf::open(&root, &models);
+        assert!(!shelf.unavailable(&stage).contains_key("enabled=true"));
+        assert!(shelf.resolve(&stage, &Map::new()).is_ok());
+        let ready = serde_json::json!({"ready": "Walk"});
+        assert!(shelf.resolve(&stage, ready.as_object().unwrap()).is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -223,7 +223,7 @@ To see whether a change made the characters better or worse, `scripts/benchmark.
 
 ## Setting up on a new machine
 
-Needs: an NVIDIA card with 12 GB (RTX 20 series or newer), Linux as new as Ubuntu 22.04, `uv`, a Rust toolchain, a C++ compiler, Node with `pnpm`, and 80 to 130 GB of disk for the two ready-made choices with their Python environments.
+Needs: an NVIDIA card with 12 GB (RTX 20 series or newer), Linux as new as Ubuntu 22.04, `git`, `curl`, a C++ compiler (`g++`), [`uv`](https://docs.astral.sh/uv/), a [Rust](https://rustup.rs) toolchain, [Node](https://nodejs.org) 20.19, 22.12 or newer with `pnpm` (Ubuntu's own Node is too old), and 80 to 130 GB of disk for the two ready-made choices with their Python environments.
 
 ```sh
 scripts/studio.sh

@@ -26,7 +26,7 @@ OUT=$STAGE/vendor
 
 # Pinned sources. Change them deliberately, then re-run.
 ICT_COMMIT=da5f95a607f5e6b37755b38d3385d7f2853732e5
-ICT_RAW=https://raw.githubusercontent.com/ICT-VGL/ICT-FaceKit/$ICT_COMMIT
+ICT_REPO=https://github.com/ICT-VGL/ICT-FaceKit
 MP_RELEASE=https://github.com/yakhyo/mediapipe-face-mesh-onnx/releases/download/weights
 MP_LICENSE=https://raw.githubusercontent.com/yakhyo/mediapipe-face-mesh-onnx/main/LICENSE
 PARSE_RELEASE=https://github.com/yakhyo/face-parsing/releases/download/weights
@@ -45,9 +45,27 @@ say() { printf '\n== %s\n' "$*"; }
 fetch() {  # fetch <url> <file> [sha256]
   [ -s "$2" ] && return 0
   mkdir -p "$(dirname "$2")"
-  curl -fsSL --retry 3 -o "$2.part" "$1"
+  curl -fsSL --retry 6 -o "$2.part" "$1"
   if [ -n "${3:-}" ]; then echo "$3  $2.part" | sha256sum --check --quiet; fi
   mv "$2.part" "$2"
+}
+
+# One transfer for all files: asked for one by one, GitHub starts refusing them (503).
+checkout() {  # checkout <repository> <commit> <empty folder> <path in it>...
+  local folder=$3
+  git init --quiet "$folder"
+  git -C "$folder" remote add origin "$1"
+  git -C "$folder" config remote.origin.promisor true
+  git -C "$folder" config remote.origin.partialclonefilter blob:none
+  git -C "$folder" sparse-checkout init --no-cone
+  git -C "$folder" sparse-checkout set "${@:4}"
+  local try
+  for try in 1 2 3 4; do
+    git -C "$folder" fetch --quiet --depth 1 --filter=blob:none origin "$2" \
+      && git -C "$folder" -c advice.detachedHead=false checkout --quiet FETCH_HEAD && return 0
+    [ "$try" = 4 ] || sleep $((try * 10))
+  done
+  return 1
 }
 
 say "Python environment"
@@ -71,13 +89,11 @@ if [ ! -s "$OUT/ict/ict_light.npz" ]; then
   say "ICT-FaceKit Light: the face template (143 MB fetched, 5 MB kept)"
   WORK=$(mktemp -d)
   trap 'rm -rf "$WORK"' EXIT
-  fetch "$ICT_RAW/FaceXModel/generic_neutral_mesh.obj" "$WORK/generic_neutral_mesh.obj"
-  fetch "$ICT_RAW/FaceXModel/vertex_indices.json" "$WORK/vertex_indices.json"
-  for name in $EXPRESSIONS; do
-    fetch "$ICT_RAW/FaceXModel/$name.obj" "$WORK/$name.obj"
-  done
+  paths=(/LICENSE /FaceXModel/generic_neutral_mesh.obj /FaceXModel/vertex_indices.json)
+  for name in $EXPRESSIONS; do paths+=("/FaceXModel/$name.obj"); done
+  checkout "$ICT_REPO" "$ICT_COMMIT" "$WORK/repo" "${paths[@]}"
   mkdir -p "$OUT/ict"
-  fetch "$ICT_RAW/LICENSE" "$OUT/ict/LICENSE"
-  "$PY" -I "$STAGE/pack_ict.py" "$WORK" "$OUT/ict/ict_light.npz"
+  cp "$WORK/repo/LICENSE" "$OUT/ict/LICENSE"
+  "$PY" -I "$STAGE/pack_ict.py" "$WORK/repo/FaceXModel" "$OUT/ict/ict_light.npz"
 fi
 "$ROOT/scripts/setup-done.sh" "$0" "$@"

@@ -35,7 +35,7 @@ sys.path.insert(0, str(STAGE_DIR))
 import partslib as pl  # noqa: E402
 from bakelib import Appender, smooth_normals, write_glb  # noqa: E402
 from glblib import accessor, image_bytes, read_glb  # noqa: E402
-from stagelib import Stage  # noqa: E402
+from stagelib import Stage, child_failed  # noqa: E402
 
 MODEL_PYTHON = STAGE_DIR / "vendor" / ".venv" / "bin" / "python"
 WEIGHTS = "partllm_int8.safetensors"
@@ -124,9 +124,11 @@ def ask_partllm(stage: Stage, model: Model, models: Path, count: int) -> tuple[n
     process = subprocess.Popen(command, cwd=str(STAGE_DIR), env={**os.environ, "PYTHONUNBUFFERED": "1"}, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1)
     assert process.stdout is not None
+    said: list[str] = []
     try:
         for line in process.stdout:
             line = line.rstrip("\n")
+            said.append(line)
             if line.startswith(PROGRESS_PREFIX):
                 number, _, text = line[len(PROGRESS_PREFIX):].strip().partition(" ")
                 stage.progress("partllm", round(0.02 + 0.78 * float(number) / 100.0, 3), text or None)
@@ -136,7 +138,7 @@ def ask_partllm(stage: Stage, model: Model, models: Path, count: int) -> tuple[n
         process.kill()  # do not leave it on the graphics card
         raise
     if process.wait() != 0:
-        raise SystemExit(f"parts: PartLLM failed with exit code {process.returncode}; see the log above")
+        raise child_failed(f"parts: PartLLM failed with exit code {process.returncode}; see the log above", process.returncode, "\n".join(said[-40:]))
     answer = stage.out_dir / f"parts_{count}.npz"
     with np.load(answer) as got:
         scores, names = got["scores"].astype(np.float32), [str(n) for n in got["names"]]
@@ -214,7 +216,7 @@ def ask_geosam2(stage: Stage, source: Path, parts: list[dict], faces: int) -> np
         why = (process.stdout.strip().splitlines() or ["no error message was printed"])
         for line in why:
             stage.log(line)
-        raise SystemExit(f"parts: the picked parts could not be found on the model: {why[-1].removeprefix('ValueError: ')}")
+        raise child_failed(f"parts: the picked parts could not be found on the model: {why[-1].removeprefix('ValueError: ')}", process.returncode, why[-1])
     with np.load(answer) as got:
         rows = np.unpackbits(got["faces"], axis=1, count=faces).astype(bool)
     given.unlink()

@@ -126,6 +126,50 @@ const EXTRAS: [&str; 2] = ["parts", EXPORT];
 /// Takes seconds and changes no model, so running it again keeps no earlier version.
 const EXPORT: &str = "export";
 
+/// Why a stage that failed is run once more, and how long after: a fault of the moment, not one that would come again.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Again {
+    /// The stage or a program it started died, or the graphics card failed it.
+    Crashed,
+    /// Another program had the graphics card. The one that ran just before may still be letting go of it.
+    GpuBusy,
+}
+
+impl Again {
+    /// What a stage says of its own failure: an `error` event with a reason (stages/stagelib.py).
+    fn from_event(event: &Map<String, Value>) -> Option<Again> {
+        match (event.get("event")?.as_str()?, event.get("reason")?.as_str()?) {
+            ("error", "crashed") => Some(Again::Crashed),
+            ("error", "gpu_busy") => Some(Again::GpuBusy),
+            _ => None,
+        }
+    }
+
+    /// Ended by a signal that means a crash or too much memory, seen as such or in the way a shell passes it on.
+    /// Being asked to stop (SIGTERM, SIGINT, SIGHUP) is not a crash.
+    fn from_exit(exit: &std::process::ExitStatus) -> Option<Again> {
+        use std::os::unix::process::ExitStatusExt;
+        let signal = exit.signal().or_else(|| exit.code().filter(|c| *c > 128).map(|c| c - 128))?;
+        // SIGILL, SIGTRAP, SIGABRT, SIGBUS, SIGFPE, SIGKILL and SIGSEGV on Linux.
+        [4, 5, 6, 7, 8, 9, 11].contains(&signal).then_some(Again::Crashed)
+    }
+
+    fn after(self) -> Duration {
+        match self {
+            _ if cfg!(test) => Duration::from_millis(300),
+            Again::Crashed => Duration::from_secs(5),
+            Again::GpuBusy => Duration::from_secs(20),
+        }
+    }
+
+    fn message(self) -> &'static str {
+        match self {
+            Again::Crashed => "This step crashed, so it is run once more",
+            Again::GpuBusy => "Another program is using the graphics card; one more try in a moment",
+        }
+    }
+}
+
 /// One turn of a job in the queue.
 #[derive(Debug, Clone)]
 struct Turn {
@@ -1127,99 +1171,135 @@ impl Hub {
             return Status::Done;
         }
         let capped = self.root.join("scripts").join("capped.sh");
-        let unit = format!("studio-{id}-{}-{}", m.name, now());
+        let began = now();
         let scoped = capped.is_file() && has_systemd_run().await;
-        let mut cmd = if scoped {
-            let mut c = Command::new(&capped);
-            c.arg(&program).env("STUDIO_UNIT", &unit);
-            c
-        } else {
-            Command::new(&program)
-        };
-        cmd.args(&m.command[1..])
-            .arg("--job")
-            .arg(&job_dir)
-            .current_dir(&m.dir)
-            // The unwrap stage asks this program for its UV work (`studio uv`).
-            .envs(std::env::current_exe().ok().map(|exe| ("STUDIO_PROGRAM", exe)))
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        let mut child = match cmd.spawn() {
-            Ok(child) => child,
-            Err(e) => {
-                let script = self.root.join("scripts").join(format!("setup-{}.sh", m.name));
-                let hint = if script.is_file() { format!("run scripts/setup-{}.sh first", m.name) } else { "has this stage been set up?".into() };
-                return fail(self, format!("could not start {}: {e}; {hint}", program.display()));
-            }
-        };
-        self.update(id, |j| {
-            let mut s = StageState::new(Status::Running);
-            s.started = Some(now());
-            j.stages.insert(stage.clone(), s);
-        });
-
-        let mut out = BufReader::new(child.stdout.take().expect("stdout is piped"));
-        let mut err = BufReader::new(child.stderr.take().expect("stderr is piped"));
-        let (mut out_buf, mut err_buf) = (Vec::new(), Vec::new());
-        let (mut out_open, mut err_open, mut stopping) = (true, true, false);
-        let mut last_error_line: Option<String> = None;
-        while out_open || err_open {
-            tokio::select! {
-                line = read_line(&mut out, &mut out_buf), if out_open => match line {
-                    Some(line) => {
-                        let _ = log.write_all(format!("{line}\n").as_bytes()).await;
-                        if let Ok(Value::Object(event)) = serde_json::from_str::<Value>(&line)
-                            && event.get("event").and_then(Value::as_str) == Some("progress") {
-                                let fraction = event.get("fraction").and_then(Value::as_f64).map(|f| f.clamp(0.0, 1.0));
-                                let message = event.get("message").and_then(Value::as_str).map(|s| s.chars().take(200).collect::<String>());
-                                self.update(id, |j| if let Some(s) = j.stages.get_mut(&stage) {
-                                    s.fraction = fraction.or(s.fraction);
-                                    s.message = message;
-                                });
-                            }
-                    }
-                    None => out_open = false,
-                },
-                line = read_line(&mut err, &mut err_buf), if err_open => match line {
-                    Some(line) => {
-                        // Progress bars redraw with carriage returns; keep only the final state.
-                        let line = line.rsplit('\r').find(|s| !s.trim().is_empty()).unwrap_or("").to_string();
-                        if !line.trim().is_empty() {
-                            let _ = log.write_all(format!("{line}\n").as_bytes()).await;
-                            last_error_line = Some(line.trim().chars().take(400).collect());
-                        }
-                    }
-                    None => err_open = false,
-                },
-                _ = cancel.notify.notified(), if !stopping => {
-                    stopping = true;
-                    if scoped {
-                        stop_unit(&unit, "SIGTERM").await;
-                        let unit = unit.clone();
-                        tokio::spawn(async move {
-                            tokio::time::sleep(Duration::from_secs(10)).await;
-                            stop_unit(&unit, "SIGKILL").await;
-                        });
-                    } else {
-                        let _ = child.start_kill();
-                    }
-                },
-                else => break,
-            }
-        }
-        let exit = child.wait().await;
-        let _ = log.flush().await;
-        let seconds = started.elapsed().as_secs_f64();
-
-        if stopping || cancel.flag.load(Ordering::SeqCst) {
-            self.update(id, |j| if let Some(s) = j.stages.get_mut(&stage) {
-                s.status = Status::Cancelled;
-                s.seconds = Some(seconds);
+        let mut attempt = 1;
+        let (exit, last_error_line, seconds) = loop {
+            let unit = format!("studio-{id}-{}-{}-{attempt}", m.name, now());
+            let mut cmd = if scoped {
+                let mut c = Command::new(&capped);
+                c.arg(&program).env("STUDIO_UNIT", &unit);
+                c
+            } else {
+                Command::new(&program)
+            };
+            cmd.args(&m.command[1..])
+                .arg("--job")
+                .arg(&job_dir)
+                .current_dir(&m.dir)
+                // The unwrap stage asks this program for its UV work (`studio uv`).
+                .envs(std::env::current_exe().ok().map(|exe| ("STUDIO_PROGRAM", exe)))
+                .env("STUDIO_TRY", attempt.to_string())
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true);
+            let mut child = match cmd.spawn() {
+                Ok(child) => child,
+                Err(e) => {
+                    let script = self.root.join("scripts").join(format!("setup-{}.sh", m.name));
+                    let hint = if script.is_file() { format!("run scripts/setup-{}.sh first", m.name) } else { "has this stage been set up?".into() };
+                    return fail(self, format!("could not start {}: {e}; {hint}", program.display()));
+                }
+            };
+            self.update(id, |j| {
+                let mut s = StageState::new(Status::Running);
+                s.started = Some(began);
+                if attempt > 1 {
+                    s.message = j.stages.get(&stage).and_then(|before| before.message.clone());
+                }
+                j.stages.insert(stage.clone(), s);
             });
-            return Status::Cancelled;
-        }
+
+            let mut out = BufReader::new(child.stdout.take().expect("stdout is piped"));
+            let mut err = BufReader::new(child.stderr.take().expect("stderr is piped"));
+            let (mut out_buf, mut err_buf) = (Vec::new(), Vec::new());
+            let (mut out_open, mut err_open, mut stopping) = (true, true, false);
+            let mut last_error_line: Option<String> = None;
+            let mut again = None;
+            while out_open || err_open {
+                tokio::select! {
+                    line = read_line(&mut out, &mut out_buf), if out_open => match line {
+                        Some(line) => {
+                            let _ = log.write_all(format!("{line}\n").as_bytes()).await;
+                            if let Ok(Value::Object(event)) = serde_json::from_str::<Value>(&line) {
+                                again = Again::from_event(&event).or(again);
+                                if event.get("event").and_then(Value::as_str) == Some("progress") {
+                                    let fraction = event.get("fraction").and_then(Value::as_f64).map(|f| f.clamp(0.0, 1.0));
+                                    let message = event.get("message").and_then(Value::as_str).map(|s| s.chars().take(200).collect::<String>());
+                                    self.update(id, |j| if let Some(s) = j.stages.get_mut(&stage) {
+                                        s.fraction = fraction.or(s.fraction);
+                                        s.message = message;
+                                    });
+                                }
+                            }
+                        }
+                        None => out_open = false,
+                    },
+                    line = read_line(&mut err, &mut err_buf), if err_open => match line {
+                        Some(line) => {
+                            // Progress bars redraw with carriage returns; keep only the final state.
+                            let line = line.rsplit('\r').find(|s| !s.trim().is_empty()).unwrap_or("").to_string();
+                            if !line.trim().is_empty() {
+                                let _ = log.write_all(format!("{line}\n").as_bytes()).await;
+                                last_error_line = Some(line.trim().chars().take(400).collect());
+                            }
+                        }
+                        None => err_open = false,
+                    },
+                    _ = cancel.notify.notified(), if !stopping => {
+                        stopping = true;
+                        if scoped {
+                            stop_unit(&unit, "SIGTERM").await;
+                            let unit = unit.clone();
+                            tokio::spawn(async move {
+                                tokio::time::sleep(Duration::from_secs(10)).await;
+                                stop_unit(&unit, "SIGKILL").await;
+                            });
+                        } else {
+                            let _ = child.start_kill();
+                        }
+                    },
+                    else => break,
+                }
+            }
+            let exit = child.wait().await;
+            if scoped && !exit.as_ref().is_ok_and(|code| code.success()) {
+                // A program the stage had started outlives it when it crashes, and would keep the graphics card.
+                stop_unit(&unit, "SIGKILL").await;
+            }
+            let again = match &exit {
+                Ok(code) if !code.success() && attempt == 1 && !stopping => again.or_else(|| Again::from_exit(code)),
+                _ => None,
+            };
+            if let Some(why) = again {
+                let _ = log.write_all(format!("\n--- {} ---\n\n", why.message()).as_bytes()).await;
+                self.update(id, |j| if let Some(s) = j.stages.get_mut(&stage) {
+                    s.fraction = None;
+                    s.message = Some(why.message().into());
+                });
+                tokio::select! {
+                    _ = tokio::time::sleep(why.after()) => {}
+                    _ = cancel.notify.notified() => stopping = true,
+                }
+            }
+            let _ = log.flush().await;
+            let seconds = started.elapsed().as_secs_f64();
+
+            if stopping || cancel.flag.load(Ordering::SeqCst) {
+                self.update(id, |j| if let Some(s) = j.stages.get_mut(&stage) {
+                    s.status = Status::Cancelled;
+                    s.seconds = Some(seconds);
+                });
+                return Status::Cancelled;
+            }
+            if again.is_none() {
+                break (exit, last_error_line, seconds);
+            }
+            // Written just before a crash, it would pass for the second try's.
+            let _ = tokio::fs::remove_file(out_dir.join("result.json")).await;
+            attempt += 1;
+        };
         let result = tokio::fs::read(out_dir.join("result.json")).await.ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
         match (exit, result) {
             (Ok(code), Some(result)) if code.success() => {
@@ -1249,7 +1329,8 @@ impl Hub {
                     Some(n) => format!("exit code {n}"),
                     None => "stopped by the system, most likely for using too much memory".into(),
                 };
-                fail(self, format!("{detail} ({how})"))
+                let tries = if attempt > 1 { "; tried twice" } else { "" };
+                fail(self, format!("{detail} ({how}{tries})"))
             }
             (Err(e), _) => fail(self, format!("lost track of the stage process: {e}")),
         }
@@ -1568,6 +1649,66 @@ mod tests {
         hub.enqueue(&id, Some("export"), false).unwrap();
         let job = until(&hub, &id, |j| j.stages["export"].status == Status::Done).await;
         assert_eq!(job.status, Status::Failed);
+        std::fs::remove_dir_all(&hub.root).unwrap();
+    }
+
+    /// Makes stage `two` fail in the given way as long as `trouble` lies in the root, which a first try takes away if `once`.
+    fn trouble(hub: &Hub, how: &str, once: bool) {
+        let run = hub.root.join("stages/two/run.sh");
+        let script = std::fs::read_to_string(&run).unwrap();
+        let away = if once { "rm ../../trouble; " } else { "" };
+        std::fs::write(&run, script.replacen("cd \"$2\"\n", &format!("cd \"$2\"\n[ -e ../../trouble ] && {{ {away}echo x >> ../../tries; {how}; }}\n"), 1)).unwrap();
+        std::fs::write(hub.root.join("trouble"), "").unwrap();
+    }
+
+    fn tries(hub: &Hub) -> usize {
+        std::fs::read_to_string(hub.root.join("tries")).unwrap_or_default().lines().count()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_step_that_crashed_is_run_once_more() {
+        let said = |reason: &str| format!("echo '{{\"event\":\"error\",\"reason\":\"{reason}\"}}'; echo oh no >&2; exit 1");
+        for (k, how) in ["kill -SEGV $$".to_string(), "exit 137".into(), said("crashed"), said("gpu_busy"), "echo '{\"outputs\":{}}' > two/result.json; kill -ABRT $$".into()].iter().enumerate() {
+            let hub = hub(&format!("crash{k}"));
+            hub.spawn_worker();
+            trouble(&hub, how, true);
+            let id = job(&hub);
+            hub.enqueue(&id, None, false).unwrap();
+            let done = until(&hub, &id, |j| !j.status.is_active()).await;
+            assert_eq!((done.status, tries(&hub)), (Status::Done, 1), "{how}: {done:?}");
+            assert_eq!(made(&hub, &id, "two"), "{}{}");
+            let log = std::fs::read_to_string(hub.root.join("jobs").join(&id).join("logs/two.log")).unwrap();
+            assert!(log.contains("once more") || log.contains("one more try"), "{log}");
+            std::fs::remove_dir_all(&hub.root).unwrap();
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn only_a_crash_is_tried_again_and_only_once() {
+        for (k, (how, times)) in [("kill -SEGV $$", 2), ("echo no picture >&2; exit 1", 1), ("kill -TERM $$", 1)].iter().enumerate() {
+            let hub = hub(&format!("again{k}"));
+            hub.spawn_worker();
+            trouble(&hub, how, false);
+            let id = job(&hub);
+            hub.enqueue(&id, None, false).unwrap();
+            let failed = until(&hub, &id, |j| !j.status.is_active()).await;
+            assert_eq!((failed.status, tries(&hub)), (Status::Failed, *times), "{how}: {failed:?}");
+            assert_eq!(failed.stages["two"].error.as_ref().unwrap().contains("tried twice"), *times == 2);
+            std::fs::remove_dir_all(&hub.root).unwrap();
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_job_can_be_cancelled_before_the_second_try() {
+        let hub = hub("cancelcrash");
+        hub.spawn_worker();
+        trouble(&hub, "kill -SEGV $$", false);
+        let id = job(&hub);
+        hub.enqueue(&id, None, false).unwrap();
+        until(&hub, &id, |j| j.stages.get("two").is_some_and(|s| s.message.as_deref() == Some(Again::Crashed.message()))).await;
+        hub.cancel(&id).unwrap();
+        let job = until(&hub, &id, |j| !j.status.is_active()).await;
+        assert_eq!((job.status, job.stages["two"].status, tries(&hub)), (Status::Cancelled, Status::Cancelled, 1));
         std::fs::remove_dir_all(&hub.root).unwrap();
     }
 

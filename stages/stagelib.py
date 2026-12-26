@@ -14,6 +14,9 @@ Every stage is started as::
 * Progress is reported as one JSON object per line on stdout.
 * On success ``<job>/<stage name>/result.json`` is written and the exit code
   is 0. Any other exit code means failure; ``result.json`` is not written.
+* A failure that may not happen again is told apart by an ``error`` event with
+  the reason ``crashed`` or ``gpu_busy``: the server then runs the stage once
+  more. So it does when the stage itself is ended by a crash.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -28,9 +32,30 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+GPU_CRASH = re.compile(r"out ?of ?memory|CUDA error|cuDNN error|CUBLAS|NVML", re.IGNORECASE)
+
+
+def crashed(message: str) -> SystemExit:
+    """What to raise when something broke that may well work on a second try, such as a program that died."""
+    print(json.dumps({"event": "error", "reason": "crashed"}), flush=True)
+    return SystemExit(message)
+
+
+def child_failed(message: str, code: int, said: str = "") -> SystemExit:
+    """What to raise when a program the stage started has failed: a crash if a signal ended it or the graphics card let
+    it down, and otherwise a fault that would come again."""
+    return crashed(message) if code < 0 or code > 128 or GPU_CRASH.search(said) else SystemExit(message)
+
+
+def _uncaught(kind: type[BaseException], error: BaseException, trace: Any) -> None:
+    if issubclass(kind, MemoryError) or GPU_CRASH.search(f"{kind.__name__}: {error}"):
+        crashed("")
+    sys.__excepthook__(kind, error, trace)
+
 
 class Stage:
     def __init__(self, stage_dir: Path, argv: list[str] | None = None) -> None:
+        sys.excepthook = _uncaught
         self.stage_dir = stage_dir.resolve()
         with open(self.stage_dir / "stage.toml", "rb") as fh:
             self.manifest = tomllib.load(fh)

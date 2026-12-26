@@ -19,7 +19,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from riglib import Rig, edges_of, rotation, skinned, torn_edges  # noqa: E402
-from stagelib import Stage  # noqa: E402
+from stagelib import Stage, child_failed  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
 CODE = STAGE_DIR / "vendor" / "unimate"
@@ -346,8 +346,8 @@ def write_motion(stage: Stage, guide: Guide, wanted: list[tuple[str, str]], kept
             log.write(line)
             if line.startswith('{"done"'):
                 stage.progress("motion", round(0.1 + 0.7 * json.loads(line)["done"], 3), "Writing the motion")
-        if running.wait():
-            raise SystemExit("animate: UniMate stopped with an error; see animate/unimate.log")
+    if code := running.wait():
+        raise child_failed("animate: UniMate stopped with an error; see animate/unimate.log", code, (stage.out_dir / "unimate.log").read_text(errors="replace"))
     return [kept / f"clip{i:02d}.npz" for i in range(len(wanted))]
 
 

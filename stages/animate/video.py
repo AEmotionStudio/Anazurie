@@ -26,6 +26,7 @@ from bakelib import keep_note, shape_of, take_over  # noqa: E402
 from beastnames import four_legged  # noqa: E402
 from glblib import accessor, image_bytes  # noqa: E402
 from riglib import BONES, Rig  # noqa: E402
+from stagelib import child_failed  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 PYTHON = HERE.parent / "cutout" / ".venv" / "bin" / "python"
@@ -237,8 +238,8 @@ def watch(stage, rig: Rig, source: Path, person: bool, convention: str, paths: l
             log.write(line)
             if line.startswith('{"done"'):
                 stage.progress("video", round(0.03 + 0.07 * json.loads(line)["done"], 3), "Reading the motion from the video")
-        if running.wait():
-            raise SystemExit("animate: reading the video stopped with an error; see animate/video.log")
+    if code := running.wait():
+        raise child_failed("animate: reading the video stopped with an error; see animate/video.log", code, (stage.out_dir / "video.log").read_text(errors="replace"))
     keep_note(kept, made_from)
     return kept, known
 

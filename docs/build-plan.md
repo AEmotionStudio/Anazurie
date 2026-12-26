@@ -2486,3 +2486,22 @@ The jog is as borderline as before: one run of each had to leave out the arm tub
 
 **Not tested.** Loose cloth of the other characters with the new weights (the dancer has no loose pieces, so hers are unchanged); how much NeDO's depths vary from run to run.
 Scripts and pictures: `3DStudio-trials/loose-parts/`.
+
+### A second try after a crash (2026-12-25)
+
+A step that fails is run once more if the fault may have been of the moment. `Again` in `app/server/src/jobs.rs` decides:
+
+| How it ended | Second try |
+|---|---|
+| The step was ended by a crash or for its memory (SIGSEGV, SIGABRT, SIGKILL and the like) | after 5 s |
+| It said `crashed`: ComfyUI or another program it started died, or the graphics card failed it or ran out of memory | after 5 s |
+| It said `gpu_busy`: too little graphics memory free at the start | after 20 s |
+| It stopped with any other message, was asked to end (SIGTERM), or was cancelled | none |
+
+The step says so itself, with an `error` event on its output (`crashed` and `child_failed` in `stages/stagelib.py`); the server does not read the error text. Both tries are in the step's log, and in `comfy.log`.
+
+Whatever the first try left running is stopped first: ComfyUI outlives a step that crashes, and it would have kept the graphics card. This needs `systemd-run`; without it, such a program stays. Files the first try left do no harm, since kept work counts only with its `made_from.json`, which is written last.
+
+**Tested** on a copy of the pirate, with the real server: ComfyUI killed with SIGSEGV during Skeleton (done after 66 s in all), the Skeleton program itself killed (58 s, and its ComfyUI gone within 1.5 s), and too little graphics memory asked for by hand (one wait, then the usual message). Cancelling during the wait, both tries failing, and faults that are not crashes are covered by tests with stand-in steps.
+
+**Not tested.** A real out-of-memory error on the card, and a stop for too much memory by the system.

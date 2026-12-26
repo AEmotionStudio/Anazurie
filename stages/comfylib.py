@@ -24,7 +24,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from stagelib import Stage
+from stagelib import Stage, child_failed, crashed
 
 TEXTURE_DIR = Path(__file__).resolve().parent / "texture"
 COMFY_DIR = TEXTURE_DIR / "ComfyUI"
@@ -92,7 +92,7 @@ class Comfy:
         self.dirs = {name: work / name for name in ("input", "output", "temp", "user")}
         for d in self.dirs.values():
             d.mkdir(parents=True, exist_ok=True)
-        self.log = open(log_path, "wb")
+        self.log = open(log_path, "ab" if os.environ.get("STUDIO_TRY") == "2" else "wb")  # what the first try said is kept
         self.process = subprocess.Popen(
             [
                 python or sys.executable, str(COMFY_DIR / "main.py"),
@@ -112,13 +112,13 @@ class Comfy:
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
-                raise SystemExit(f"{self.stage.name}: ComfyUI exited during start-up (code {self.process.returncode}); see comfy.log")
+                raise crashed(f"{self.stage.name}: ComfyUI exited during start-up (code {self.process.returncode}); see comfy.log")
             try:
                 http("GET", f"{self.base}/system_stats", timeout=3.0)
                 return
             except (urllib.error.URLError, ConnectionError, TimeoutError):
                 time.sleep(1.0)
-        raise SystemExit(f"{self.stage.name}: ComfyUI did not start in time; see comfy.log")
+        raise crashed(f"{self.stage.name}: ComfyUI did not start in time; see comfy.log")
 
     def stop(self) -> None:
         if self.process.poll() is None:
@@ -154,7 +154,7 @@ class Comfy:
             last_report = 0.0
             while True:
                 if self.process.poll() is not None:
-                    raise SystemExit(f"{stage.name}: ComfyUI stopped unexpectedly (code {self.process.returncode}); see comfy.log")
+                    raise crashed(f"{stage.name}: ComfyUI stopped unexpectedly (code {self.process.returncode}); see comfy.log")
                 try:
                     entry = http("GET", f"{self.base}/history/{prompt_id}").get(prompt_id)
                 except (urllib.error.URLError, ConnectionError, TimeoutError):
@@ -168,7 +168,7 @@ class Comfy:
                         reason = str(info.get("exception_message") or "see comfy.log").strip().splitlines()[0][:300]
                         if "out of memory" in reason.lower():
                             reason = "the graphics card ran out of memory. Was another program using it?"
-                        raise SystemExit(f"{stage.name}: the {info.get('node_type', 'workflow')} step failed: {reason}")
+                        raise child_failed(f"{stage.name}: the {info.get('node_type', 'workflow')} step failed: {reason}", 1, reason)
                     return entry
                 now = time.monotonic()
                 if now > deadline:

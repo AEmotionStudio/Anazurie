@@ -257,7 +257,8 @@ The concept, pose, enhance, turnaround, texture and rig stages, Hi3D, TRELLIS.2 
 
 ## When something goes wrong
 
-- **"another program is using the graphics card"** — a stage checks for enough free graphics memory before it starts, about 9.5 GB for the larger ones. Close the other program (a second ComfyUI, a game, a local LLM) and use **Run again from here**. If another program takes the card while a stage is running, that stage fails with an out-of-memory message; the fix is the same.
+- **"another program is using the graphics card"** — a stage checks for enough free graphics memory before it starts, about 9.5 GB for the larger ones. If there is too little, it waits 20 seconds and looks once more. Close the other program (a second ComfyUI, a game, a local LLM) and use **Run again from here**. If another program takes the card while a stage is running, that stage runs out of memory, is tried once more, and then fails; the fix is the same.
+- **"tried twice"** — a step that crashes is run once more by itself. This one crashed both times, so trying again seldom helps. Its log has the output of both tries.
 - **Dents or dark specks on thin parts of a low-poly model** (a sword blade, for example) — 20,000 triangles is too few for that part. Raise **Triangles** under Mesh preparation with **Change settings or add steps**.
 - **Loose fragments or a wrong shape** — run Shape again with a new seed, or turn on the rough-shape check and retry until the shape is right.
 - **Ragged edges or a seam that came from the cut-out** — look at the cut-out picture. If its edges are rough, choose the other **Cut-out model** with **Change settings or add steps**.

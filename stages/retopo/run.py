@@ -35,7 +35,7 @@ import trimesh
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from meshlib import keep_large_parts, reduce_faces  # noqa: E402
-from stagelib import Stage  # noqa: E402
+from stagelib import Stage, child_failed  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
 LATO_MOST = 5000  # vertices
@@ -375,7 +375,7 @@ def run_autoremesher(stage: Stage, prepared: trimesh.Trimesh, work: Path, quads_
     for line in done.stdout.splitlines():
         stage.log(line)
     if done.returncode != 0 or not out.is_file():
-        raise SystemExit(f"retopo: AutoRemesher failed with exit code {done.returncode}; see the log above")
+        raise child_failed(f"retopo: AutoRemesher failed with exit code {done.returncode}; see the log above", done.returncode)
     vertices, polygons = read_polygons(out)
     polygons, dropped = clean_polygons(polygons)
     if not polygons:
@@ -486,7 +486,7 @@ def run_runner(stage: Stage, command: list[str], raw_out: Path, start: float, sp
         process.kill()  # do not leave the runner on the graphics card
         raise
     if process.wait() != 0:
-        raise SystemExit(f"retopo: LATO.2 failed with exit code {process.returncode}; see the log above")
+        raise child_failed(f"retopo: LATO.2 failed with exit code {process.returncode}; see the log above", process.returncode, "\n".join(lines[-40:]))
     if not raw_out.is_file():
         raise SystemExit("retopo: LATO.2 finished without writing a mesh; see the log above")
     return lines

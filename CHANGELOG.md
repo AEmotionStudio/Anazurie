@@ -2,6 +2,12 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-25: a crash no longer ends a job
+
+- **A step that crashes is run once more by itself,** also when the graphics card runs out of memory or the step is stopped for using too much. Work it had finished, such as the motion, is used again. If the second try fails too, the job stops as before and the message says that it was tried twice. A step that stops for a reason, such as a picture it cannot use, is not repeated.
+- **If another program has the graphics card,** the step waits 20 seconds and looks once more before it gives up.
+- **Fixed: a program that a crashed step had started could stay on the graphics card.**
+
 ## 2026-12-25: loose pieces stay on the body
 
 - **Fixed: limbs that are pieces of their own came apart from the body in motion.** Skeleton tied every small loose piece to one bone. A skeleton pirate's leg, one piece from hip to ankle, swung loose of the hip, and its feet came off the ankles. Long pieces that several bones hold (a bony leg, a hand in a sleeve, a forearm, a belt's end) now bend.

@@ -45,7 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from bakelib import Appender, keep_note, shape_of, take_over, write_glb  # noqa: E402
 from glblib import accessor, image_bytes, read_glb  # noqa: E402
 from riglib import BONES, Rig, draw, edges_of, humanoid, rotation, shortest_turn, skinned, torn_edges, unit  # noqa: E402
-from stagelib import Stage  # noqa: E402
+from stagelib import Stage, child_failed  # noqa: E402
 
 import beasts  # noqa: E402
 import clearance  # noqa: E402
@@ -937,8 +937,8 @@ def run_kimodo(stage: Stage, wanted: list[tuple[str, str]], kept: Path) -> list[
             if line.startswith('{"done"'):
                 done = json.loads(line)["done"] / len(wanted)
                 stage.progress("motion", round(0.1 + 0.7 * done, 3), "Writing the motion")
-        if running.wait():
-            raise SystemExit("animate: Kimodo stopped with an error; see animate/kimodo.log")
+    if code := running.wait():
+        raise child_failed("animate: Kimodo stopped with an error; see animate/kimodo.log", code, (stage.out_dir / "kimodo.log").read_text(errors="replace"))
     return [kept / f"clip{i:02d}.npz" for i in range(len(wanted))]
 
 

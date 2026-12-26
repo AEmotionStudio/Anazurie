@@ -67,7 +67,7 @@ key = "clips"
 type = "string"
 default = "Idle: A person stands still, relaxed, shifting their weight a little; Walk: A person walks forward at a steady pace; Run: A person runs forward"
 label = "Clips"
-help = "Write each clip as Name: what the person does, with semicolons between clips. Describe plain body movement in English, and say \"a person\" rather than naming your character: the motion model only knows people. For a creature, also one that stands upright, start every clip with \"it\" and describe one simple movement: \"Fly: it flies in place, flapping its wings; Slither: it slithers in place\"."
+help = "Write each clip as Name: what the person does, with semicolons between clips. Describe plain body movement in English, and say \"a person\" rather than naming your character: the motion model only knows people. For a creature, also one that stands upright, start every clip with \"it\" and describe one simple movement: \"Fly: it flies in place, flapping its wings; Slither: it slithers in place\". An animal on four legs may also be named: \"a fox walks forward\"."
 
 [[settings]]
 key = "library"

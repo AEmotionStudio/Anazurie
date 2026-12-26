@@ -1074,7 +1074,7 @@ def main() -> None:
         stage.log(f"{guide.kind}: {dict(zip((rig.names[k] for k in guide.bones), guide.labels))}")
     # The motion takes most of the time. For a person it follows from the words alone, for a creature from its skeleton too;
     # when neither changed, as after a new texture, it is fitted again without being written again.
-    made_from = {"version": 1, "model": model, "clips": wanted, "shape": shape_of(source) if guide else None,
+    made_from = {"version": 2 if guide else 1, "model": model, "clips": wanted, "shape": shape_of(source) if guide else None,
                  **{key: params[key] for key in ("seconds", "seed", "steps", "guidance")}}
     same = take_over(stage.job_dir, "animate", "_motion", made_from)
     given = [Path(p) for p in sorted((stage.out_dir / "_motion").glob("clip*.npz"))] if wanted and (same or params["reuse_motion"]) else []
@@ -1127,7 +1127,7 @@ def main() -> None:
             clip = creature.fitted(guide, weights, file, params["in_place"], f"{name}: {prompt}")
             fit = guide
             rotations, place = tracks(guide, clip["turn"], clip["at"])
-            clip["metrics"] = {"prompt": creature.described(prompt), **clip["metrics"]}
+            clip["metrics"] = {"prompt": creature.described(prompt, params["loop"] and params["in_place"]), **clip["metrics"]}
             stage.log(f"{name}: {clip['metrics']}")
             clips.append({"name": name, "frames": clip["frames"], "tracks": rotations, "place": place,
                           "metrics": clip["metrics"], "shapes": clip["shapes"]})

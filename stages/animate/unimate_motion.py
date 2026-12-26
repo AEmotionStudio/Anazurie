@@ -50,6 +50,7 @@ TAKES = 4  # of the first window, for a walk and other movements that repeat
 OVERLAP = 10  # frames that two windows share
 ACROSS = 2.0  # the model's size for every skeleton: the longest way from one joint to another along the bones
 COMES_BACK = 0.6  # of its own reach: a motion that ends nearer than this to how it began is made into a loop
+STRIDES_BACK = 0.9  # the same for a walk and other movements that repeat: a horse's stride is not over in one window
 CALM = 0.05  # of a model that is ACROSS in size: a motion that gets no further than this is measured against this instead
 CONSTANT = 1e-6  # channels that vary less than this are always the same in the training data
 UNTURNED = np.array([1.0, 0.0, 0.0, 0.0, 1.0, 0.0])
@@ -272,10 +273,11 @@ def main() -> None:
             if (comes_back(take) < COMES_BACK, keeps_moving(take)) > (comes_back(chains[i]) < COMES_BACK, keeps_moving(chains[i])):
                 chains[i] = take
     back = [comes_back(chain) for chain in chains]
-    looped = [clip["loop"] and clip["windows"] > 1 and share < COMES_BACK for clip, share in zip(clips, back)]
+    near = [share < (STRIDES_BACK if clip["repeats"] else COMES_BACK) for clip, share in zip(clips, back)]
+    looped = [clip["loop"] and clip["windows"] > 1 and close for clip, close in zip(clips, near)]
     print(json.dumps({"done": 1 / rounds}), flush=True)
     for n in range(1, rounds):
-        which = [i for i, clip in enumerate(clips) if n < clip["windows"] and back[i] < COMES_BACK]
+        which = [i for i, clip in enumerate(clips) if n < clip["windows"] and near[i]]
         if not which:
             break
         given, turns = [], []

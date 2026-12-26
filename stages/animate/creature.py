@@ -48,22 +48,48 @@ AIRBORNE = re.compile(r"\b(fl(y|ies|ying)|soar\w*|glid\w*|hover\w*)\b", re.IGNOR
 AIR = 0.2  # of the model's size: a clip that flies keeps its lowest point at least this far off the floor
 GROUNDED = re.compile(r"\b(walk|crawl|creep|stalk|sneak|prowl|stroll|stand|sit|lie|lies|rest|idle|breath)\w*\b", re.IGNORECASE)
 REPEATS = re.compile(r"\b(walk|run|running|trot|gallop|canter|jog|march|crawl|creep|slither|undulat|swim|fly|flies|flying|flap|hover|glid|soar)\w*\b", re.IGNORECASE)
-SOMEONE = re.compile(r"^\s*(an?|the)\s+(person|man|woman|human|figure|character|animal|creature|bird|eagle|snake|dog|cat|horse|dragon|"
-                     r"fish|robot|monster|beast|insect|spider|lizard|it)\b|^\s*(it|he|she|they|someone|somebody)\b", re.IGNORECASE)
-
+ENDS = re.compile(r"\b(falls?|collapses?|dies?|death|stops?|lands?|sits?|lies|stumbles?|trips?|then|begins?|starts?)\b", re.IGNORECASE)
+# Who a clip is about ends at the first word that ends as a verb does, or, after "a fox with long legs", at one of these.
+DOES = re.compile(r"\b(is|walks|runs|trots|gallops|canters|jogs|jumps|leaps|hops|stands|sits|lies|rests|sleeps|looks|turns|flies|flaps|glides|soars|"
+                  r"hovers|swims|crawls|creeps|slithers|strikes|bites|attacks|eats|drinks|grazes|sniffs|digs|barks|howls|roars|growls|wags|shakes|"
+                  r"nods|raises|lowers|lifts|opens|stretches|rears|kicks|falls|dies|rolls|shifts|breathes|bows|crouches|moves|swings|waves|dances)\b", re.IGNORECASE)
+VERB = re.compile(r"\b(?!its\b|this\b|always\b|as\b)[a-z]*[a-z](?<![su'])s\b", re.IGNORECASE)
+IT = re.compile(r"\s*(an object|it|he|she|they|someone|somebody)\b\s*", re.IGNORECASE)
+SOMEONE = re.compile(r"\s*(an?|the|my)\b", re.IGNORECASE)
+GAIT = re.compile(r"\b(walks|runs|trots|gallops|canters|jogs|marches)((?: \w+ly)?)(?: forwards?)?"
+                  r"(?=\s*[.,;]|\s*$|\s+(?:at|with|while|and|like|as|very|\w+ly)\b)", re.IGNORECASE)
 
 def meant(wanted: list[tuple[str, str]]) -> bool:
     """Whether every clip is written the way the settings ask for with a creature: "it walks forward"."""
     return bool(wanted) and all(re.match(r"\s*(it|its|an object)\b", prompt, re.IGNORECASE) for _, prompt in wanted)
 
 
-def described(text: str) -> str:
-    """The description the way UniMate's training descriptions are written: they all begin with "An object"."""
-    text = SOMEONE.sub("An object", text.strip(), count=1)
-    text = re.sub(r"\btheir\b", "its", text)
-    if not text.lower().startswith("an object"):
+def repeats(prompt: str) -> bool:
+    """Whether the movement is one that goes on and on, such as a walk, and not one that ends as something else."""
+    return bool(REPEATS.search(prompt)) and not ENDS.search(prompt)
+
+
+def described(text: str, on_the_spot: bool = False) -> str:
+    """The description the way UniMate's training descriptions are written. They all begin with "An object" and never say
+    which animal it is: told "An object a fox walks forward", the model took one step and stood still. ``on_the_spot``,
+    for a clip that is kept in place anyway: nine in ten of the walks and runs it learnt from are "in place", few go
+    "forward", and it steps wider and more steadily when told so."""
+    text = re.sub(r"\btheir\b", "its", text.strip())
+    if it := IT.match(text):
+        text = "An object " + text[it.end():]
+    elif someone := SOMEONE.match(text):
+        rest = text[someone.end():]
+        does, known = VERB.search(rest), DOES.search(rest)
+        if known and re.search(r"\b(with|of|in|on|that|who)\b", rest[:does.start()] if does else ""):
+            does = known
+        text = "An object " + rest[does.start() if does else 0:].strip()
+    elif not re.match(r"its\b", text, re.IGNORECASE) and (does := DOES.search(text)):  # "fox walks", "walks"
+        text = "An object " + text[does.start():]
+    else:
         text = "An object " + text[0].lower() + text[1:]
-    return text if text.endswith(".") else text + "."
+    if on_the_spot and "in place" not in text:
+        text = GAIT.sub(r"\1\2 in place", text, count=1)
+    return text.rstrip(". ") + "."
 
 
 # -- the skeleton shown to the model ------------------------------------------------------------------
@@ -336,8 +362,8 @@ def write_motion(stage: Stage, guide: Guide, wanted: list[tuple[str, str]], kept
         "out": str(kept), "skeleton": str(kept / "skeleton.npz"), "labels": guide.labels,
         "model": "animals" if guide.limbless else "general", "steps": params["steps"],
         "guidance": params["guidance"],
-        "clips": [{"prompt": described(prompt), "seed": params["seed"] + i, "windows": windows, "loop": params["loop"],
-                   "repeats": bool(REPEATS.search(prompt))}
+        "clips": [{"prompt": described(prompt, params["loop"] and params["in_place"]), "seed": params["seed"] + i, "windows": windows, "loop": params["loop"],
+                   "repeats": repeats(prompt)}
                   for i, (_, prompt) in enumerate(wanted)]}))
     with open(stage.out_dir / "unimate.log", "w") as log:
         running = subprocess.Popen([sys.executable, str(STAGE_DIR / "unimate_motion.py"), str(request)],

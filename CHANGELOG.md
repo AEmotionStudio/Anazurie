@@ -2,6 +2,14 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-26: animals walk properly
+
+- **Fixed: an animal hardly moved its legs when its clip named it,** as in "A fox walks forward". Only some names, such as dog and horse, were understood; now any animal can be named, or called "it".
+- **Walks and runs of animals step wider and more steadily,** as long as "Loops stay on the spot" is on (it is unless you change it).
+- **A slow walk, such as a horse's, now always loops** instead of sometimes stopping after two seconds.
+
+For an animal made before this, run Clips again.
+
 ## 2026-12-26: hair and capes hang right in motion
 
 - **Fixed: a lock of hair could flip up over the head as a character walked or ran.** Long chains of hair bones swung further with each bone. They now swing about where the head carries them.

@@ -2273,7 +2273,7 @@ NeDO, HY-Motion, face parsing; 28 minutes without the cloth), the same split int
 **Worked:** the page keeps the download shut until all four licences are accepted, warns that the set does not fit on the disk, and says on the Models button that a setup failed. With another
 program on the graphics card a step waited, tried again and said so.
 
-**Weak spots seen in the results,** one run each: UniMate's "a fox walks forward" is mostly the tail; a lock of the woman's hair flips up in her walk; NeDO flings her cape high in one frame of the walk
+**Weak spots seen in the results,** one run each: UniMate's "a fox walks forward" is mostly the tail (fixed since, see "The fox that stood still"); a lock of the woman's hair flips up in her walk; NeDO flings her cape high in one frame of the walk
 (stretch 1.6, and without the arms' tubes; both fixed since, see "Hair that flips up, and the cape"); PartLLM left one hand with the coat.
 
 **Not checked:** PartLLM's own download (9.8 GB) and its conversion on the clean system; the same on another computer. Scripts and pictures: `3DStudio-trials/clean-install/`.
@@ -2566,3 +2566,30 @@ No warnings and no clip fell back to the springs. The bones follow NeDO's cape t
 
 **Not checked:** other capes and open coats; the woman running; the changed models in Blender or an engine. NeDO on a skirt of separate folds without a cape may still let a thigh through. The pirate's run joins its loop over a gap of up to 27 cm in the coat, blended over 10 frames; not looked at in motion.
 Scripts and pictures: `3DStudio-trials/hair-cape/`.
+
+### The fox that stood still (2026-12-26)
+
+UniMate was told "An object a fox walks forward." `described` in `stages/animate/creature.py` put "An object" in place of the animal only for a fixed list of names, and the fox was not on it. Neither were wolf, bear or lion. Now everything before the verb goes, whatever the animal.
+
+**"In place".** In the captions UniMate's makers publish, about 2,600 walks and runs are "in place" and about 300 go "forward"; the fox's own is "An object walks in place with its tail swaying". So when loops stay on the spot, a walk or run is asked for "in place". With that setting off, the wording stays "forward", so that the animal travels.
+
+How far a foot goes back and forth in each fifth of a 5 s clip, as a share of the leg's length, lowest to highest (about 0.6 over a whole stride in Mesh2Motion's hand-made fox and horse walks; one or two seeds each):
+
+| | "An object a fox walks forward" | "walks forward" | "walks in place" |
+|---|---|---|---|
+| Fox, 2 seeds | 0.04 to 0.51 | 0.31 to 0.73 | 0.52 to 0.73 |
+| Dog, 2 seeds | 0.01 to 0.12 | 0.19 to 0.58 | 0.35 to 0.66 |
+| Horse, 1 seed | 0.08 to 0.31 | 0.20 to 0.54 | 0.32 to 0.52 |
+
+Over eight single takes of 2 s, the middle one stepped 0.68, 0.48 and 0.58 with "forward", and 0.75, 0.66 and 0.67 with "in place" (fox, dog, horse). Adding the tail to the wording did not help.
+
+**Loops.** The horse's stride is not over within the first 2 s, so its walk could count as a movement that does not come back (0.55 to 0.77 of its reach; limit 0.6) and stay 2 s long. For movements that repeat the limit is now 0.9. A clip that says it ends in something else (falls, stops, sits) keeps 0.6 and gets no extra takes.
+
+Animal motion kept from before is written again the next time Clips runs, as its wording has changed.
+
+**Checked** through the Clips step, by eye: the fox (Walk, Look), the dog called a wolf (Walk, Run), the horse (Walk, Gallop). All loop.
+
+**Weak spots.** The horse did not fall when told to: both such clips just ran or walked on, with the old limit too. An old job's beaver cannot walk at all, as its skeleton has no legs (15 bones on one spot).
+
+**Not checked:** birds, snakes and the dragon through the whole step with the new wording (flying, swimming and slithering are worded as before); a walk with "Loops stay on the spot" off.
+Scripts and pictures: `3DStudio-trials/fox-walk/`.

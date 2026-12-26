@@ -132,6 +132,31 @@ def test_clips_and_descriptions_are_read():
     assert creature.described("A dog wags their tail") == "An object wags its tail."
 
 
+@pytest.mark.parametrize("said, told, on_the_spot", [
+    # an animal nobody listed: the model was told "An object a fox walks forward", and stood still
+    ("A fox walks forward", "An object walks forward.", "An object walks in place."),
+    ("the old grey wolf with long legs runs", "An object runs.", "An object runs in place."),
+    ("A bird takes off and flies", "An object takes off and flies.", "An object takes off and flies."),
+    ("A hippopotamus yawns", "An object yawns.", "An object yawns."),
+    ("fox walks slowly forward", "An object walks slowly forward.", "An object walks slowly in place."),
+    ("It takes off and flies", "An object takes off and flies.", "An object takes off and flies."),
+    ("It walks forward, wagging its tail.", "An object walks forward, wagging its tail.", "An object walks in place, wagging its tail."),
+    # these are about where it goes, so they are left alone
+    ("It walks backward", "An object walks backward.", "An object walks backward."),
+    ("A bear walks in a circle", "An object walks in a circle.", "An object walks in a circle."),
+    ("It walks in place", "An object walks in place.", "An object walks in place."),
+    ("An object", "An object.", "An object."),
+])
+def test_a_creature_is_described_as_the_model_learnt(said, told, on_the_spot):
+    assert creature.described(said) == told
+    assert creature.described(said, True) == on_the_spot
+
+
+def test_a_walk_repeats_and_one_that_ends_in_a_fall_does_not():
+    assert all(creature.repeats(p) for p in ("A fox walks forward", "It gallops", "it swims, waving its tail"))
+    assert not any(creature.repeats(p) for p in ("It runs, stumbles and falls over", "It walks and then sits down", "It stands", "It runs and stops"))
+
+
 def test_clips_written_for_a_creature_are_told_apart():
     assert creature.meant(run.clips_wanted("Walk: it walks forward; Fly: It flaps its wings"))
     assert not creature.meant(run.clips_wanted("Walk: it walks; Wave: A person waves"))

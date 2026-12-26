@@ -8,7 +8,9 @@ connected pieces there), and each ring is one of:
 - a leg: anything else.
 
 A run of skirt slices from the top is the pelvis, not cloth, when it ends where the body is recessed between the legs
-(trousers, a body suit), or when the legs hold less of it than the hips (a round body). Below the ankles, the hem is
+(trousers, a body suit), or when the legs hold less of it than the hips (a round body). The first
+does not count when both legs already stand free inside the run, as under a skirt with a cape round it: a pelvis ends
+where the legs begin. Below the ankles, the hem is
 whatever the cloth above reaches that is further from the shins and feet than they reach themselves. Small pieces, short
 pieces and pieces that start well below the hips are dropped.
 """
@@ -29,6 +31,7 @@ LEG_SHARE = 0.5  # a run of skirt the legs hold less of than this is the pelvis 
 SMALLEST = 40  # vertices: a piece of cloth smaller than this is left out
 SHORTEST = 0.15  # of the leg's length: a piece of cloth shorter than this is left out
 LOWEST_TOP = 0.3  # of the leg's length: a piece of cloth starting further below the hips than this is left out
+ROUND = 0.9  # of the directions round a leg: a ring that covers this many of one leg's, and few of the other's, is that leg
 LEG_NAMES = ("UpLeg", "Leg", "Foot")
 
 
@@ -117,6 +120,7 @@ def classify(rig, weld: np.ndarray) -> Found:
     band_of = np.full(len(pos), -1)
     skirt_band = np.zeros(BANDS, bool)
     recess = np.zeros(BANDS)
+    free = np.zeros((BANDS, 2), bool)  # this leg is a ring of its own here
     kinds = {"skirt": 0, "flap": 0, "leg": 0}
     tri_y = pos[faces][:, :, 1]
     lo_t, hi_t = tri_y.min(axis=1), tri_y.max(axis=1)
@@ -164,6 +168,8 @@ def classify(rig, weld: np.ndarray) -> Found:
                 cover.append((np.histogram(ang, bins=12, range=(-np.pi, np.pi))[0] > 0).mean())
             kind = "skirt" if on_mid.sum() >= 2 else ("flap" if max(cover) < 0.5 else "leg")
             kinds[kind] += 1
+            if kind == "leg" and max(cover) >= ROUND and min(cover) < 0.5:
+                free[b, int(np.argmax(cover))] = True
             vs = np.unique(faces[tris[sel]])
             vs = vs[np.abs(pos[vs, 1] - h) <= step / 2]
             seen[vs] = True
@@ -180,7 +186,8 @@ def classify(rig, weld: np.ndarray) -> Found:
     in_run = cloth & (band_of >= 0) & (band_of < run)
     leg_held = share_of(rig, ["LeftUpLeg", "RightUpLeg"])
     held = float(leg_held[in_run].mean()) if in_run.any() else 0.0
-    pelvis = bool(run and (recess[max(run - 3, 0):run].max() > RECESS or held < LEG_SHARE))
+    legs_free = run and free[:run].all(axis=1).mean() > 0.5
+    pelvis = bool(run and (held < LEG_SHARE or (not legs_free and recess[max(run - 3, 0):run].max() > RECESS)))
     if pelvis:
         cloth[in_run] = False
 

@@ -68,7 +68,9 @@ def main() -> None:
     for command in listed[wanted].get("run", []):
         code = subprocess.call(shlex.split(command), cwd=ROOT)
         if code:
-            sys.exit(f"{command} stopped with code {code}")
+            # Not on stderr: the page shows its last line as the reason, and that is the script's own.
+            print(f"{command} stopped with code {code}", flush=True)
+            sys.exit(1)
 
 
 if __name__ == "__main__":

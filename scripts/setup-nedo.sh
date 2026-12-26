@@ -8,6 +8,7 @@
 #     read at the commit below; the checkpoint ships in the repository     Apache-2.0
 #     https://github.com/zhojyu/nedo
 #   PyMeshLab, to remesh the garment evenly for the solver                    GPL-3.0
+# PyMeshLab uses the system libraries libGL and libOpenGL (libgl1 and libopengl0 on Ubuntu), which a server may lack.
 # About 4 MB kept, plus the PyTorch environment (shared files with the other stages) and PyMeshLab (about 300 MB).
 set -euo pipefail
 
@@ -47,5 +48,19 @@ if [ "$(git -C "$CODE" rev-parse HEAD 2>/dev/null)" != "$CODE_COMMIT" ]; then
 fi
 echo "$CHECKPOINT_SHA256  $CODE/$CHECKPOINT" | sha256sum --check --quiet
 
-"$PY" -c "import torch, warp, pymeshlab, trimesh, yaml; print(f'NeDO is ready (torch {torch.__version__}, CUDA {torch.cuda.is_available()}, Warp {warp.__version__})')"
+"$PY" - <<'EOF'
+import sys
+try:
+    import pymeshlab
+    # A real remesh, not only the import: with libGL but no libOpenGL it loads without the very filter that is needed.
+    meshes = pymeshlab.MeshSet()
+    meshes.create_sphere()
+    meshes.meshing_isotropic_explicit_remeshing(iterations=1, targetlen=pymeshlab.PureValue(0.2))
+except Exception as error:
+    print(f"{type(error).__name__}: {error}", file=sys.stderr)
+    sys.exit("PyMeshLab, which NeDO needs, does not work here. It uses the system libraries libGL and libOpenGL; on Ubuntu or "
+             "Debian, run: sudo apt install libgl1 libopengl0 (on Fedora: sudo dnf install libglvnd-glx libglvnd-opengl). Then try again.")
+import torch, trimesh, warp, yaml  # noqa: E401,F401
+print(f"NeDO is ready (torch {torch.__version__}, CUDA {torch.cuda.is_available()}, Warp {warp.__version__})")
+EOF
 "$ROOT/scripts/setup-done.sh" "$0" "$@"

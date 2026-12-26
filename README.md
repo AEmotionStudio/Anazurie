@@ -38,8 +38,8 @@ scripts/studio.sh
 
 Anazurie comes without models, so at the first start the page opens its **Models** window. Models for commercial use are on one side, those for non-commercial or research use on the other. Tick the ones you want, or begin with a ready-made choice:
 
-- **Commercial set** (62 GB): only models whose licences allow commercial use, some within limits. It is ticked to begin with.
-- **Best quality** (98 GB): the sharpest texture and more, but some of these models are for non-commercial use only, or not for every country.
+- **Commercial set** (65 GB): only models whose licences allow commercial use, some within limits. It is ticked to begin with.
+- **Best quality** (101 GB): the sharpest texture and more, but some of these models are for non-commercial use only, or not for every country.
 
 Each model is listed with its size, its licence, a link and a plain warning where there is one. Models for commercial use have nothing to accept; a non-commercial one is downloaded only after you accept its licence, which is between you and its publisher. Your answers stay on this computer, in `models/accepted.json`. Jobs use only the models you chose and never download anything themselves. **Models**, at the bottom of the rail, opens the window again at any time: to add a model you left out, one that a newer version of Anazurie can use, or to leave one out. The download goes on in the background and can be stopped; jobs with the models you have can run meanwhile, and wait only while a setup script is busy. In a terminal, `scripts/studio.sh models` and `scripts/studio.sh models add <id>` do the same.
 
@@ -193,7 +193,7 @@ Other folders:
 - `app/ui` — the browser page (Svelte, TypeScript, Three.js).
 - `scripts/` — setup scripts, the launcher, and `capped.sh`, which runs every stage under a memory limit so a runaway stage is stopped without taking the desktop down.
 - `stages/models.toml` — every model, with its licence, size and source.
-- `models/` — downloaded weights (about 62 GB or 98 GB for the two ready-made choices), your choice of models and the licences you accepted. `jobs/` — one folder per job. Neither is tracked by git.
+- `models/` — downloaded weights (about 65 GB or 101 GB for the two ready-made choices), your choice of models and the licences you accepted. `jobs/` — one folder per job. Neither is tracked by git.
 - `docs/img/anazurie-logo.svg` and `docs/img/anazurie-mark.svg` — the logo, with and without the name; `scripts/make-logo.py` draws both.
 - `docs/build-plan.md` — the build log: decisions, measurements and open items.
 - `docs/model-catalogue.md` — the models and tools considered for each step, with licences.
@@ -223,7 +223,7 @@ To see whether a change made the characters better or worse, `scripts/benchmark.
 
 ## Setting up on a new machine
 
-Needs: an NVIDIA card with 12 GB (RTX 20 series or newer), Linux as new as Ubuntu 22.04, `git`, `curl`, a C++ compiler (`g++`), [`uv`](https://docs.astral.sh/uv/), a [Rust](https://rustup.rs) toolchain, [Node](https://nodejs.org) 20.19, 22.12 or newer with `pnpm` (Ubuntu's own Node is too old), and 80 to 130 GB of disk for the two ready-made choices with their Python environments.
+Needs: an NVIDIA card with 12 GB (RTX 20 series or newer), Linux as new as Ubuntu 22.04, `git`, `curl`, a C++ compiler (`g++`), for NeDO the libraries `libgl1` and `libopengl0` (most desktops have the first), [`uv`](https://docs.astral.sh/uv/), a [Rust](https://rustup.rs) toolchain, [Node](https://nodejs.org) 20.19, 22.12 or newer with `pnpm` (Ubuntu's own Node is too old), and 80 to 130 GB of disk for the two ready-made choices with their Python environments.
 
 ```sh
 scripts/studio.sh

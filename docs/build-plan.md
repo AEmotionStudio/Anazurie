@@ -2251,8 +2251,32 @@ README: tools, a clone, `scripts/studio.sh`, "Commercial set" in the page, then 
 **Worked:** stopping a setup and taking it up again, a setup waiting for a job and the other way round, Pick parts, ready clips, all eight export formats, Face saying that a visor is no face.
 All 100 files of the mirror and their 96 originals can be fetched without an account.
 
-**Not checked:** the "best quality" set (its non-commercial models, HairDeck, NeDO, HY-Motion, face parsing), Hi3D and VecShape; another graphics card, driver or computer; a real download of the
-largest weights; stages under a memory cap (there is no systemd in the container). The repository is not public yet, so the clone came from a bundle of the pushed commit.
+**Not checked:** Hi3D and VecShape; another graphics card, driver or computer; a real download of the largest weights; stages under a memory cap (there is no systemd in the container). The
+repository is not public yet, so the clone came from a bundle of the pushed commit. The "best quality" set was checked afterwards:
+
+### The same with "Best quality" (2026-12-25)
+
+A second bare Ubuntu, "Best quality" in the page, its four non-commercial licences accepted there. All of it took 42 minutes; files over 600 MB were copied, except DINOv3. The
+programs, the tools and the small models took about 16 GB of the disk (compressed), besides the 101 GB of models. Then a woman in a skirt and a cape (Qwen-Image, Direct3D at 1536, UltraTex, HairDeck,
+NeDO, HY-Motion, face parsing; 28 minutes without the cloth), the same split into 8 parts by PartLLM, all closed (83 s), and a fox (four views, Pixal3D, UniMate; about 14 minutes).
+
+**Found and fixed**
+- *NeDO could not be set up:* PyMeshLab uses the system's libGL, which a server lacks, and libOpenGL, which a desktop may lack too. With only the first, the old check passed and NeDO would have failed in
+  the job. The check now remeshes a ball and names the packages; the README lists them.
+- *The page said only "stopped with code 1"* for every model that a script sets up. `get-model.py` wrote that after the script's own reason. The reason is shown now.
+- *Direct3D kept each finished denoiser in memory.* At 1536 the step held 13.2 GB while sampling and 16.9 GB while the mesh was reduced; the whole computer ran out of memory once (the test had no swap
+  and no cap for each step, which made it worse). They are let go
+  now: 8.8 GB while sampling, 11.8 GB at most, and the same mesh to the byte.
+- *Loose cloth took a skirt with a cape round it for a pelvis.* The run of skirt slices went on into the cape, whose wavy back counted as the recess between two legs. That test no longer counts when both
+  legs already stand free inside the run. Of 25 earlier rigs only one changed: the goblin, whose loincloth is now found.
+
+**Worked:** the page keeps the download shut until all four licences are accepted, warns that the set does not fit on the disk, and says on the Models button that a setup failed. With another
+program on the graphics card a step waited, tried again and said so.
+
+**Weak spots seen in the results,** one run each: UniMate's "a fox walks forward" is mostly the tail; a lock of the woman's hair flips up in her walk; NeDO flings her cape high in one frame of the walk
+(stretch 1.6, and without the arms' tubes); PartLLM left one hand with the coat.
+
+**Not checked:** PartLLM's own download (9.8 GB) and its conversion on the clean system; the same on another computer. Scripts and pictures: `3DStudio-trials/clean-install/`.
 
 ## MoCapAnything V2, a video drives our own rigs: tried, works, not built (2026-12-25)
 

@@ -271,6 +271,12 @@ def tokens_that_fit(free_mib: float, resolution: int, released: bool = False) ->
     return max(20000, int((free_mib - 350.0 - fixed) / 0.0948))
 
 
+def let_go(denoiser) -> None:
+    """Free a denoiser's weights, on the card and in memory. Each is used for one stage only, holds about 6 GB, and the
+    reduction of the finished mesh needs that memory: at 1536 it all took 17 GB together."""
+    denoiser.to("meta")
+
+
 class FastStages:
     """Stands in for the pipeline's `_generate_stage`: each denoiser runs through lean_forward.py, in INT8 when asked and
     where the card can. When the INT8 kernels fail, the pass is done again without them, from the same random numbers, and
@@ -316,6 +322,7 @@ class FastStages:
                     made = self.run_stage(vertices, faces, pixels, res, sampling, generator, threshold, max_tokens, on_step)
                 self.used[str(res)] = self.arithmetic
                 self.tokens[str(res)] = running.tokens
+                let_go(denoiser)
                 return made
             except torch.OutOfMemoryError:  # without INT8 it needs more, not less
                 raise
@@ -384,7 +391,7 @@ def step_refine(stage: Stage) -> None:
             try:
                 return run_stage(vertices, faces, pixels, res, *args, **kwargs)
             finally:
-                denoiser.cpu()
+                let_go(denoiser)
                 torch.cuda.empty_cache()
 
         pipe._generate_stage = FastStages(stage, pipe, run_stage, p["detail_speed"] == "int8") if fast else run_stage_alone

@@ -2,6 +2,16 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-25: "Best quality" installed from nothing
+
+The same test as before with the "Best quality" set, on a bare Ubuntu 22.04. What it brought to light is fixed:
+
+- **Fixed: NeDO could not be set up on a system without two graphics libraries,** and on some desktops it would have failed only in the job. Setup now says what to install (`sudo apt install libgl1 libopengl0`), and the README lists it. Models offers to run NeDO's setup again; it takes seconds, and nothing is lost if you do not.
+- **Fixed: when a model could not be set up, the page said only "stopped with code 1".** It now gives the reason.
+- **Fixed: Loose cloth found nothing on a character with a cape round a skirt.** Both now swing. Some loincloths that were missed are found too. For a model made before this, run Loose cloth again.
+- **The Direct3D detail pass needs a third less of the computer's memory,** 11.8 GB instead of 16.9 GB at 1536. The shapes are the same.
+- **The README gives the right sizes** for the two ready-made sets: 65 GB and 101 GB.
+
 ## 2026-12-25: a crash no longer ends a job
 
 - **A step that crashes is run once more by itself,** also when the graphics card runs out of memory or the step is stopped for using too much. Work it had finished, such as the motion, is used again. If the second try fails too, the job stops as before and the message says that it was tried twice. A step that stops for a reason, such as a picture it cannot use, is not repeated.

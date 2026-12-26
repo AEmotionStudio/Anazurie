@@ -52,9 +52,21 @@ def test_the_second_pass_is_left_out_only_where_guidance_is_off(lean):
     assert asked == [False, False, True, False]
 
 
+class Weights:
+    """A denoiser that only notes where it was sent."""
+
+    def __init__(self):
+        self.place = "memory"
+
+    def to(self, place):
+        self.place = place
+
+
 class Pipe:
     device = "cpu"
-    _denoisers = {512: ({}, "denoiser"), 1024: ({}, "denoiser")}
+
+    def __init__(self):
+        self._denoisers = {res: ({}, Weights()) for res in (512, 1024)}
 
 
 @pytest.fixture
@@ -118,6 +130,12 @@ def test_working_kernels_leave_no_warning(stages):
     fast = stages(None)
     assert fast(None, None, None, 512, {}, stages.random, None, 120000, lambda *step: None) == "mesh"
     assert fast.report() == {"arithmetic": {"512": "int8"}, "tokens": {"512": 7}}
+
+
+def test_a_finished_stage_gives_its_memory_back(stages):
+    fast = stages(RuntimeError("no compiler"))  # tried twice, so it has to be there for the second time
+    fast(None, None, None, 512, {}, stages.random, None, 120000, lambda *step: None)
+    assert [weights.place for _, weights in fast.pipe._denoisers.values()] == ["meta", "memory"]
 
 
 def test_full_precision_never_touches_the_kernels(stages, monkeypatch):

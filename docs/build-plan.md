@@ -2622,3 +2622,18 @@ So the dancer's extra torn edges come from the triangles of `lato2_parts` in the
 
 **Not checked:** VecShape (left out on purpose), a second computer or another graphics card, Unreal and Godot themselves, and the downloads of PartLLM, GeoSAM2 and MoCapAnything from nothing in this test.
 Scripts, logs and pictures: `3DStudio-trials/release-test/`.
+
+## Skin on the shoulders (2026-12-26)
+
+**Built.** `stages/texture/poles.py`. The graph now runs in two parts on the same ComfyUI, which keeps what it has painted:
+
+- The first part paints the six views and bakes the four sides alone. It then renders that bake, and how well the sides saw each place, from above and below.
+- `compare` looks for connected spots where the painted view and the sides differ by more than 25 (CIE Lab, averaged over a few pixels). A spot is left out as a whole if a side sees at least a quarter of it, even at a slant, and if it is at most 3 % of the model in that view.
+- The second part bakes with a mask per view, for colour and for metal and roughness. `unseen.py` then colours what is left poorly seen, as before.
+- A view from above or below with a picture of its own is not masked. `result.json` tells the masked share as `poles_overruled`.
+
+**Why whole spots.** The sides see the collar's edge at a slant (median 0.004 of 1). Judged pixel by pixel, at limits that keep the top of a head, the spots stayed.
+
+**Checked** with the same seeds before and after: the businessman in three settings, the dancer, the wizard, the man with crossed arms, the dog and the snake. The spots are gone in all three settings; of the other models at most 0.7 % of the surface changed visibly. The dog had paw pads painted on its chin, which are gone too. 3 to 9 seconds more per model. The dancer, wizard, crossed arms and snake were run with a slightly wider limit (a fifth of a spot seen instead of a quarter), which leaves out more, not less. 221 stage tests (5 new), 58 cargo tests.
+
+**Limits.** The margin is thin: the dog's chin was seen to 26 %, two of its paws, which are right, to 22 and 24 %. The toe pads of one front paw were seen to 42 % and are blurred now. A slip that no side sees at all stays.

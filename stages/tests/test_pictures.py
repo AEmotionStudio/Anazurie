@@ -58,6 +58,24 @@ def test_side_pictures_reach_the_camera_on_their_side():
     assert shown == {"right": "left.png", "left": "right.png", "back": "back.png", "top": "top.png", "bottom": "bottom.png"}
 
 
+def test_the_views_are_compared_before_they_are_baked():
+    texture = load("texture")
+    p = {"view_resolution": 1024, "texture_size": 2048, "seed": 1, "front_yaw": 0, "camera_distance": 2, "camera_fov": 35, "fill_unseen": True,
+         "metallic_roughness": True, "steps_albedo": 4, "steps_metallic_roughness": 8}
+    first = texture.build_workflow(p, "mesh.glb", "front.png", {})
+    assert "bake_albedo" not in first and not any(n["class_type"] == "SaveGLB" for n in first.values())
+    second = texture.build_workflow(p, "mesh.glb", "front.png", {}, pole_masks=["top.png", "bottom.png"])
+    # What was painted is the same node with the same inputs, so ComfyUI does not paint it again.
+    assert all(second[n] == first[n] for n in first if n in second)
+    assert "decode_albedo" in first and "decode_albedo" in second
+    assert second["with_pole_1"]["inputs"] == {"image1": ["with_pole_0", 0], "image2": ["pole_mask_1", 0]}
+    for graph in (first, second):
+        links = [v[0] for n in graph.values() for v in n["inputs"].values() if isinstance(v, list)]
+        assert set(links) <= set(graph)
+    for bake in (n for n in second.values() if n["class_type"] == "BakeTextureFromViews"):
+        assert bake["inputs"]["mask"] == ["masks", 0]
+
+
 def test_the_detail_pass_stays_within_the_graphics_memory():
     geometry = load("geometry")
     assert 75000 < geometry.tokens_that_fit(10800, 1024, released=True) < 78000

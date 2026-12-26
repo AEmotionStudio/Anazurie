@@ -22,6 +22,8 @@ import numpy as np
 from PIL import Image
 
 STAGE_DIR = Path(__file__).resolve().parent
+SIDE_MASK = "all.png"
+OUTSIDE = "#0000FF"  # around the model in the picture of how well the sides see it, which is grey itself
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 EXTRA_VIEWS = ("right", "back", "left", "top", "bottom")  # the object's own sides, as the four views are named
 # UltraTex's node names its sides the other way round: it calls the orbit's second camera "right", and that camera
@@ -40,12 +42,16 @@ MODELS = {
 
 sys.path.insert(0, str(STAGE_DIR.parent))
 from comfylib import MODEL_PATHS, Comfy, need_model, newest  # noqa: E402
+from poles import compare  # noqa: E402
 from stagelib import Stage  # noqa: E402
 from unseen import refill  # noqa: E402
 
 
-def build_workflow(p: dict, mesh_name: str, image_name: str, extra_views: dict[str, str], unwrap: bool = False) -> dict:
-    """The UltraTex graph in ComfyUI API format. Values are literals or [node id, output index]."""
+def build_workflow(p: dict, mesh_name: str, image_name: str, extra_views: dict[str, str], unwrap: bool = False,
+                   pole_masks: list[str] | None = None) -> dict:
+    """The UltraTex graph in ComfyUI API format. Values are literals or [node id, output index]. Without `pole_masks` it
+    stops at the painted colours and what the four sides alone make of the model; with them, pictures of where the views
+    from above and below count, it paints the rest and writes the model."""
     r = int(p["view_resolution"])
     t = int(p["texture_size"])
     seed = int(p["seed"])
@@ -106,13 +112,34 @@ def build_workflow(p: dict, mesh_name: str, image_name: str, extra_views: dict[s
     )
     latent = node("latent", "EmptyFlux2LatentImage", width=r, height=r, batch_size=6)
 
-    def paint(name: str, model: list, pass_seed: int, steps: int) -> list:
+    if pole_masks:
+        shown = node("sides_count", "RepeatImageBatch", image=node("side_mask", "LoadImage", image=SIDE_MASK), amount=4)
+        for i, name in enumerate(pole_masks):
+            shown = node(f"with_pole_{i}", "ImageBatch", image1=shown, image2=node(f"pole_mask_{i}", "LoadImage", image=name))
+        shown = node("masks", "ImageToMask", image=shown, channel="red")
+
+    def painted(name: str, model: list, pass_seed: int, steps: int) -> list:
         sampled = node(f"sample_{name}", "KSampler", model=model, seed=pass_seed, steps=steps, cfg=1.0,
                        sampler_name="euler", scheduler="simple", positive=conditioning, negative=conditioning,
                        latent_image=latent, denoise=1.0)
-        decoded = node(f"decode_{name}", "VAEDecode", samples=sampled, vae=vae)
-        return node(f"bake_{name}", "BakeTextureFromViews", mesh=mesh, images=decoded, resolution=t,
-                    blend_exponent=4.0, fill_unseen=bool(p["fill_unseen"]), camera_info=rig)
+        return node(f"decode_{name}", "VAEDecode", samples=sampled, vae=vae)
+
+    def paint(name: str, model: list, pass_seed: int, steps: int) -> list:
+        return node(f"bake_{name}", "BakeTextureFromViews", mesh=mesh, images=painted(name, model, pass_seed, steps), resolution=t,
+                    blend_exponent=4.0, fill_unseen=bool(p["fill_unseen"]), camera_info=rig, mask=shown)
+
+    if not pole_masks:
+        views = painted("albedo", model_albedo, seed, int(p["steps_albedo"]))
+        around = node("around", "CreateCameraOrbit", camera_info=camera, count=4, yaw=360.0, pitch=0.0, poles="none")
+        sides = node("bake_sides", "BakeTextureFromViews", mesh=mesh, images=node("sides", "ImageFromBatch", image=views, batch_index=0, length=4),
+                     resolution=min(t, 2048), blend_exponent=4.0, fill_unseen=True, camera_info=around)
+        for name, texture in (("colour", sides), ("seen", node("sides_seen", "MaskToImage", mask=["bake_sides", 1]))):
+            render = node(f"render_{name}", "RenderMesh", mesh=mesh, mode="texture", width=r, height=r, background=OUTSIDE, camera_info=rig, texture=texture)
+            node(f"save_{name}", "SaveImageAdvanced", images=node(f"poles_{name}", "ImageFromBatch", image=render, batch_index=4, length=2),
+                 filename_prefix=f"pole_{name}", **png, **{"format.channels": "auto"})
+        node("save_painted", "SaveImageAdvanced", images=node("poles_painted", "ImageFromBatch", image=views, batch_index=4, length=2),
+             filename_prefix="pole_painted", **png, **{"format.channels": "auto"})
+        return g
 
     albedo = paint("albedo", model_albedo, seed, int(p["steps_albedo"]))
     albedo_saved = node("save_albedo", "SaveImageAdvanced", images=albedo, filename_prefix="albedo",
@@ -213,6 +240,7 @@ STEP_LABELS = {
     "normals": "Rendering the six views",
     "sample_albedo": "Painting colour",
     "decode_albedo": "Decoding colour views",
+    "bake_sides": "Comparing the views",
     "bake_albedo": "Baking colour onto the mesh",
     "sample_mr": "Painting metal and roughness",
     "decode_mr": "Decoding metal and roughness views",
@@ -239,6 +267,22 @@ def pick_image(stage: Stage, key: str) -> Path | None:
     if not found:
         raise SystemExit(f"texture: no image in {stage.job_dir / 'input'}")
     return found[0]
+
+
+def pole_masks(comfy: Comfy, extra: dict[str, str]) -> tuple[list[str], dict[str, float]]:
+    """Write where the views from above and below count, as pictures for the graph. Returns their names and the share of
+    each view that does not. A view with a photo of its own is not doubted."""
+    found = {key: sorted(comfy.dirs["output"].rglob(f"pole_{key}*.png")) for key in ("painted", "colour", "seen")}
+    names, shares = [], {}
+    for i, side in enumerate(("top", "bottom")):
+        painted, colour, seen = (np.asarray(Image.open(found[key][i]).convert("RGB")) for key in ("painted", "colour", "seen"))
+        model = seen[..., 2] < seen[..., 0].astype(int) + 128
+        counts = np.ones(painted.shape[:2]) if side in extra else compare(painted, colour, seen[..., 0] / 255.0, model)
+        names.append(f"counts_{side}.png")
+        Image.fromarray(np.round(counts * 255).astype(np.uint8)).convert("RGB").save(comfy.dirs["input"] / names[-1])
+        shares[side] = round(float((counts < 0.5).sum() / max(1, model.sum())), 4)
+    Image.new("RGB", painted.shape[1::-1], "white").save(comfy.dirs["input"] / SIDE_MASK)
+    return names, shares
 
 
 def drawn_views(stage: Stage) -> dict[str, Path]:
@@ -325,10 +369,12 @@ def main() -> None:
             metrics |= paint_with_trellis(stage, comfy, mesh_name, unwrap)
         else:
             comfy.wait_ready()
-            workflow = build_workflow(p, mesh_name, image_name, extra, unwrap)
-            (stage.out_dir / "workflow.json").write_text(json.dumps(workflow, indent=2))
-
             stage.progress("queue", 0.03, "Submitting workflow")
+            comfy.run(build_workflow(p, mesh_name, image_name, extra, unwrap), STEP_LABELS, STEP_WEIGHTS, int(p["timeout_minutes"]), until=0.44)
+            names, metrics["poles_overruled"] = pole_masks(comfy, extra)
+            # The same server still has the model, the UVs and the painted colours, and only goes on from there.
+            workflow = build_workflow(p, mesh_name, image_name, extra, unwrap, names)
+            (stage.out_dir / "workflow.json").write_text(json.dumps(workflow, indent=2))
             comfy.run(workflow, STEP_LABELS, STEP_WEIGHTS, int(p["timeout_minutes"]))
 
         stage.progress("collect", 0.96, "Collecting files")

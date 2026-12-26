@@ -71,6 +71,35 @@ def test_bones_added_under_the_head_and_written_with_their_binding(tmp_path):
     assert [rig.names[k] for k in springs.loose_bones(rig, [made])] == ["hair_01_01", "hair_01_02"]
 
 
+def test_a_lock_of_many_bones_swings_about_where_the_head_carries_it(tmp_path):
+    """Swinging about its parent's swung pose alone, each bone added to the one before and the lock turned over."""
+    from scipy.spatial.transform import Rotation
+
+    def turns(held):
+        model = skinlib.Model(write_figure(tmp_path / "figure.glb"))
+        head = model.rig.names.index("Head")
+        chain = np.array([[0.05, 0.98 - 0.03 * j, -0.05] for j in range(6)])
+        columns = skinlib.add_bones(model, head, [chain])
+        near = np.nonzero(model.held_by([head]) > 0.5)[0][:5]
+        model.weights[near] = 0
+        model.weights[near, columns[0][:-1]] = 1
+        if held:
+            hair.hold_to_head(model, head, columns)
+        skinlib.write(model, tmp_path / "haired.glb")
+        rig = Rig(tmp_path / "haired.glb")
+        # up and down and forward twice a second, as the head goes in a run
+        t = np.arange(31) / 30 * 2 * np.pi * 2
+        tracks = {k: np.tile([0.0, 0.0, 0.0, 1.0], (31, 1)) for k, name in enumerate(rig.names) if not name.startswith("hair_")}
+        made = {"frames": 31, "tracks": tracks, "place": {rig.names.index("Hips"): np.stack([0 * t, 0.5 + 0.03 * np.cos(t), 0.03 * np.sin(t)], 1)}}
+        springs.swing(rig, made, springs.loose_bones(rig, [made]), looped=True)
+        world = springs._posed(rig, made)[:, columns[0][:-1], :3, :3]
+        return np.degrees([Rotation.from_matrix(world[:, j]).magnitude().max() for j in range(5)])
+
+    assert turns(held=False).max() > 90
+    held = turns(held=True)
+    assert 5 < held[0] <= 30.5 and 5 < held[-1] and held.max() < 60
+
+
 def test_rings_count_in_from_where_the_hair_ends():
     n = 8
     ys, xs = np.mgrid[0:n, 0:n] / (n - 1)

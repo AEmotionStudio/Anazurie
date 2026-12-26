@@ -32,10 +32,11 @@ def tube(cx, cz, r, top, bottom, rows, around=24):
     return v, np.array(f)
 
 
-def dressed(tmp_path, hem=None, held_by_hips=False, cape=False):
+def dressed(tmp_path, hem=None, held_by_hips=False, cape=False, cape_top=.49):
     """The block figure's bones with a body of tubes: two legs from the hips to the ankles and, when `hem` is given, a
     skirt round both from the hips down to that height. The skirt's left half is held by the left leg, the right half
-    by the right (or all of it by the hips). `cape`: one that hangs lower than the skirt, its back drawn in along the middle."""
+    by the right (or all of it by the hips). `cape`: one that hangs lower than the skirt, its back drawn in along the middle, from
+    `cape_top` down."""
     model = skinlib.Model(write_figure(tmp_path / "figure.glb"))
     names = model.rig.names
     parts = []
@@ -52,7 +53,7 @@ def dressed(tmp_path, hem=None, held_by_hips=False, cape=False):
                          np.where(knee, names.index("RightUpLeg"), names.index("RightLeg")))
         parts.append((v, f, np.full(len(v), names.index("Hips")) if held_by_hips else bones))
     if cape:
-        v, f = tube(0, 0, .22, .49, .12, 38, 32)
+        v, f = tube(0, 0, .22, cape_top, .12, int(round((cape_top - .12) / .01)) + 1, 32)
         v[:, 2] += .08 * np.exp(-(v[:, 0] / .08) ** 2) * (v[:, 2] < 0)
         f = f[(v[f][:, :, 2] < .1).all(axis=1)]  # open in front
         parts.append((v, f, np.where(v[:, 0] >= 0, names.index("LeftUpLeg"), names.index("RightUpLeg"))))
@@ -92,6 +93,67 @@ def test_a_cape_round_a_skirt_does_not_make_it_a_pelvis(tmp_path):
     below = (rig.positions[:, 1] < f.top) & np.isin(np.arange(len(legs)), rig.faces)  # some of the cape's are of no triangle
     assert not f.pelvis
     assert f.cloth[~legs & below].mean() > 0.95 and not f.cloth[legs].any()
+
+
+def test_a_cape_from_above_the_waist_hangs_from_the_hips_and_a_skirt_does_not(tmp_path):
+    """Bound to the thighs behind it, the cape's edge was pulled apart with each step."""
+    path = dressed(tmp_path, hem=.25, cape=True)
+    model = skinlib.Model(path)
+    rig, where = found(path)
+    assert not clothfind.find_cape(rig, welded(rig.positions), where.cloth).any()  # it begins below the waist here
+
+    # the same cape, a leg touching it (they were taken for the coat of a pirate, whose feet came off), taken up to the shoulders
+    lifted = rig.positions[:, 1].copy()
+    back = np.zeros(len(lifted), bool)
+    back[-38 * 32:] = True  # the cape's own vertices come last
+    model.pos[back, 1] = .12 + (lifted[back] - .12) * (.85 - .12) / (.49 - .12)
+    rig.positions = model.rig.positions = model.pos.copy()
+    leg = np.nonzero(rig.weights[:, model.rig.names.index("LeftUpLeg")] > .5)[0][:2]
+    low = np.nonzero(back & (model.pos[:, 1] < .4) & (model.pos[:, 2] < -.1))[0][:1]
+    rig.faces = np.concatenate([rig.faces, [[leg[0], leg[1], low[0]]]])
+    cape = clothfind.find_cape(rig, welded(rig.positions), where.cloth | back)
+    assert cape[back & (model.pos[:, 1] < .5) & np.isin(np.arange(len(back)), rig.faces)].all() and not cape[~back].any()
+
+    names = model.rig.names
+    legs = [k for k, name in enumerate(names) if name.endswith(("UpLeg", "Leg"))]
+    before = model.weights.copy()
+    clothes.hang_from_hips(model, cape)
+    for weights in (model.weights, model.rig.weights):
+        assert np.allclose(weights[cape][:, legs], 0) and np.allclose(weights[cape].sum(axis=1), 1)
+        assert np.allclose(weights[~cape], before[~cape])
+
+
+def test_nedo_gets_the_cape_and_the_skirt_under_it_keeps_its_springs(tmp_path):
+    """Simulated together they tangled, and the thighs came out between the folds of the skirt."""
+    model = skinlib.Model(dressed(tmp_path, hem=.25, cape=True, cape_top=.75))
+    before = len(model.rig.names)
+    made = clothes.dress(model, 8)
+    far = np.linalg.norm(model.pos[:, [0, 2]], axis=1)
+    front = np.isclose(far, .16, atol=1e-4) & (model.pos[:, 2] > .1)  # where the cape is open, only the skirt
+    skirt = front & (model.pos[:, 1] < .3)
+    surface = made["_surface"]
+    assert surface.any() and skirt.any() and not surface[front].any()
+    assert made["cape_vertices"] > 0
+    # no bone holds both, and each has some
+    held_cape, held_skirt = (model.weights[rows][:, before:].sum(axis=0) > 0 for rows in (surface, skirt))
+    assert held_cape.any() and held_skirt.any() and not (held_cape & held_skirt).any()
+    names = model.rig.names
+    thighs = [names.index("LeftUpLeg"), names.index("RightUpLeg")]
+    top = front & (model.pos[:, 1] > .47)
+    assert model.weights[top][:, thighs].sum(axis=1).min() > .5  # the skirt still goes with the thighs
+
+
+def test_a_fold_of_a_skirt_with_few_points_is_cloth(tmp_path):
+    """A light mesh gives a fold points only at the hips and the hem: dropped as too small, it stayed on the thigh."""
+    rig, _ = found(dressed(tmp_path, hem=.25))
+    count = len(rig.positions)
+    fold = np.array([[x, y, .19] for y in (.52, .28, .26) for x in (.02, .06, .10)])
+    rig.positions = np.concatenate([rig.positions, fold])
+    rig.weights = np.concatenate([rig.weights, np.tile(np.eye(len(rig.names))[rig.names.index("LeftUpLeg")], (9, 1))])
+    squares = count + np.array([[r * 3 + c, r * 3 + 3 + c, r * 3 + c + 1, r * 3 + c + 4] for r in range(2) for c in range(2)])
+    rig.faces = np.concatenate([rig.faces, squares[:, [0, 1, 2]], squares[:, [2, 1, 3]]])
+    cloth = clothfind.classify(rig, welded(rig.positions)).cloth
+    assert cloth[count + 3:count + 6].all() and not cloth[count:count + 3].any()  # above the hips' joints nothing is called cloth
 
 
 def test_legs_alone_have_no_cloth(tmp_path):

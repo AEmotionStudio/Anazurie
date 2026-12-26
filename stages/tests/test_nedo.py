@@ -463,3 +463,16 @@ def test_no_arms_nothing_to_keep_off(tmp_path):
     tracks = {k: q.copy() for k, q in clip["tracks"].items()}
     assert clearance.keep_off_arms(rig, clip, looped=False) == {}
     assert all(np.array_equal(clip["tracks"][k], q) for k, q in tracks.items())
+
+
+def test_a_leg_narrows_only_where_the_cloth_is_near():
+    """One width for all of it, and the point where a dress lies close to the hip made the whole thigh thin."""
+    heads, names = np.array([[0.0, .5, 0.0], [0.0, .1, 0.0]]), ["LeftUpLeg", "LeftLeg"]
+    close, far = [.03, .42, 0.0], [.2, .2, 0.0]
+    (_, v, f), = drape.body_tubes(heads, names, [(0, 1, .08)], np.array([close, far]))
+    rings = v[:-2].reshape(drape.ROWS, -1, 3)
+    wide = np.linalg.norm(rings[:, :, [0, 2]], axis=2)
+    assert np.allclose(wide, wide[:, :1])  # each ring round
+    assert np.isclose(wide[0, 0], drape.TUBE_INSET * .03) and np.allclose(wide[2:, 0], .08)
+    edges = np.sort(np.r_[f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]], axis=1)
+    assert (np.unique(edges, axis=0, return_counts=True)[1] == 2).all()  # still closed

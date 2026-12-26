@@ -2,6 +2,15 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-26: hair and capes hang right in motion
+
+- **Fixed: a lock of hair could flip up over the head as a character walked or ran.** Long chains of hair bones swung further with each bone. They now swing about where the head carries them.
+- **Fixed: a cape crumpled or flew up in motion,** most of all with NeDO. The cape hung from the thighs, which pulled it apart at each step. It now hangs from the hips, as does a coat that is open in front. Over a skirt it has bones of its own; with NeDO chosen, NeDO moves the cape and the springs move the skirt.
+- **Fixed: with NeDO, thighs could come out through a dress** that lies close at the hips.
+- **Fixed: some folds of a skirt stayed stiff** because they have few points.
+
+For a model made before this, run Hair, Loose cloth and Clips again.
+
 ## 2026-12-25: "Best quality" installed from nothing
 
 The same test as before with the "Best quality" set, on a bare Ubuntu 22.04. What it brought to light is fixed:

@@ -37,6 +37,8 @@ VENDOR = STAGE_DIR / "vendor"
 FACE_MODELS = STAGE_DIR.parent / "face" / "vendor"
 ASSIGN = 0.4  # of the face width: a card follows the nearest chain closer than this, else it stays with the head
 OWN_REACH = 1.5  # of the face width: the model's own hair follows the nearest chain closer than this
+MOST_SWING = 30.0  # degrees: how far a hair bone may swing from where the head would carry it
+FOLLOW = 0.4  # how much of a hair bone's pose comes from its parent as it swung; the rest from where the head carries it
 RAMP = 0.05  # of the face width: from a chain's root, the binding grows from none to full over this length
 INSET = 0.03  # of the face width: how far the model's own hair is drawn in under the cards
 EDGE_RINGS = 3  # the own hair's binding and inset grow over this many rings of vertices from where the hair ends
@@ -101,6 +103,18 @@ def hair_samples(model: Model, hair_tris: np.ndarray, seq_model: np.ndarray, tre
         h, w = pixels.shape[:2]
         out[key] = pixels[np.clip((mid[:, 1] * h).astype(int), 0, h - 1), np.clip((mid[:, 0] * w).astype(int), 0, w - 1)].astype(np.float64)
     return out
+
+
+def hold_to_head(model: Model, head_bone: int, columns: list[list[int]]) -> None:
+    """What springs.py reads on the chains' bones: each swings about a pose between its parent's, as that swung, and where
+    the head would carry it, and only so far from there. From its parent's alone, each bone added to the one before: a
+    lock of four bones stood up from the head in a walk and turned over in a run. From the head's alone, the lock bent
+    at its root and hung stiff below."""
+    for cols in columns:
+        for k in cols:
+            extras = model.doc["nodes"][model.skin["joints"][k]].setdefault("extras", {})
+            extras["carried"], extras["follow"] = [[model.rig.names[head_bone], 1.0]], FOLLOW
+        model.doc["nodes"][model.skin["joints"][cols[0]]]["extras"]["max_angle"] = MOST_SWING
 
 
 # -- the own hair -----------------------------------------------------------------------------
@@ -260,6 +274,7 @@ def main() -> None:
     columns = add_bones(model, head_bone, chains)
     for c, cols in enumerate(columns):
         model.doc["nodes"][model.skin["joints"][cols[0]]].setdefault("extras", {})["spring_stiffness"] = round(stiffness[c], 3)
+    hold_to_head(model, head_bone, columns)
     reach, ramp = ASSIGN * head.width, RAMP * head.width
     bones_total = model.weights.shape[1]
     old_count = len(model.pos)

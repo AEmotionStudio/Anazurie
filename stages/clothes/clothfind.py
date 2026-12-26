@@ -12,7 +12,7 @@ A run of skirt slices from the top is the pelvis, not cloth, when it ends where 
 does not count when both legs already stand free inside the run, as under a skirt with a cape round it: a pelvis ends
 where the legs begin. Below the ankles, the hem is
 whatever the cloth above reaches that is further from the shins and feet than they reach themselves. Small pieces, short
-pieces and pieces that start well below the hips are dropped.
+pieces and pieces that start well below the hips are dropped, but for folds of a skirt that hang from the hips.
 """
 
 from __future__ import annotations
@@ -32,6 +32,8 @@ SMALLEST = 40  # vertices: a piece of cloth smaller than this is left out
 SHORTEST = 0.15  # of the leg's length: a piece of cloth shorter than this is left out
 LOWEST_TOP = 0.3  # of the leg's length: a piece of cloth starting further below the hips than this is left out
 ROUND = 0.9  # of the directions round a leg: a ring that covers this many of one leg's, and few of the other's, is that leg
+OPEN = 0.85  # of the directions round the body: a sheet hanging from above the waist that covers more is a robe or the body
+WIDE = 0.25  # the same: one that covers less is a belt's end, a pouch or a scabbard, no cape
 LEG_NAMES = ("UpLeg", "Leg", "Foot")
 
 
@@ -102,6 +104,43 @@ def _adjacency(weld: np.ndarray, faces: np.ndarray):
     adj = coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(n, n)).tocsr()
     adj.data[:] = 1
     return adj
+
+
+def find_cape(rig, weld: np.ndarray, cloth: np.ndarray) -> np.ndarray:
+    """Per vertex: a cape, or a coat open in front, below the waist: a piece of the mesh there that is joined to the rest
+    only above the waist, goes part of the way round the body and has loose cloth in it. The rig binds it to the thighs
+    behind it like a skirt, but it hangs from the shoulders."""
+    pos, faces = rig.positions, rig.faces
+    none = np.zeros(len(pos), bool)
+    chest = next((bone(rig, name) for name in ("Spine2", "Spine1", "Spine") if bone(rig, name) is not None), None)
+    if chest is None:
+        return none
+    legs = [leg_line(rig, s) for s in ("Left", "Right")]
+    top = float(min(line[0, 1] for line in legs))
+    waist = (top + float(rig.heads[chest, 1])) / 2
+    if waist <= top:
+        return none
+    n = int(weld.max()) + 1
+    under = np.zeros(n, bool)
+    under[weld[(pos[:, 1] < waist) & ~(share_of(rig, ["LeftShoulder", "RightShoulder"]) > 0.5)]] = True
+    under[weld[(pos[:, 1] < top) & ~cloth]] = False  # no legs, which may touch it
+    inside = faces[under[weld[faces]].all(axis=1)]
+    _, piece = connected_components(_adjacency(weld, inside) if len(inside) else coo_matrix((n, n)), directed=False)
+    piece = np.where(under, piece, -1)[weld]
+    heights = np.linspace(top, waist, 6)[1:-1]
+    low, high = pos[inside][:, :, 1].min(axis=1), pos[inside][:, :, 1].max(axis=1)
+    out = none
+    for k in np.unique(piece[cloth & (piece >= 0)]):
+        own = piece[inside[:, 0]] == k
+        round_body = []
+        for h in heights:
+            cut = _crossings(pos, inside[own & (low < h) & (high > h)], h)
+            off = cut - (at_height(legs[0], h) + at_height(legs[1], h)) / 2
+            angles = np.arctan2(off[:, 0], off[:, 2])
+            round_body.append((np.histogram(angles, bins=24, range=(-np.pi, np.pi))[0] > 0).mean())
+        if all(WIDE <= share <= OPEN for share in round_body):
+            out = out | (piece == k)
+    return out
 
 
 def classify(rig, weld: np.ndarray) -> Found:
@@ -242,6 +281,14 @@ def classify(rig, weld: np.ndarray) -> Found:
         np.minimum.at(low, piece, y_w[ids])
         np.maximum.at(high, piece, y_w[ids])
         small = (sizes < SMALLEST) | (high - low < SHORTEST * leg_len) | (high < top - LOWEST_TOP * leg_len)
+        if run and not pelvis:
+            # a fold of the skirt that is a piece of its own: few points on a light mesh, their triangles from the hips
+            corner = np.concatenate([weld[faces[:, [i, j]]] for i, j in ((0, 1), (1, 2), (2, 0), (1, 0), (2, 1), (0, 2))])
+            above = np.zeros(n, bool)
+            above[corner[y_w[corner[:, 1]] >= top, 0]] = True
+            hangs = np.zeros(len(sizes), bool)
+            hangs[piece[above[ids]]] = True
+            small &= ~(hangs & (top - low >= SHORTEST * leg_len))
         drop = np.zeros(n, bool)
         drop[ids[small[piece]]] = True
         cloth &= ~drop[weld]

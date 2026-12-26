@@ -147,17 +147,20 @@ def swing(rig: Rig, clip: dict, bones: list[int], looped: bool, looseness: float
         b = (a + 1) % period if looped else min(a + 1, frames - 1)
         return world[a, k] * (1.0 - share) + world[b, k] * share
 
-    # What the clothes stage writes for cloth bones, in the glTF extras of their nodes:
+    # What the clothes and hair stages write for their bones, in the glTF extras of their nodes:
     # - on a chain's first bone, "colliders": capsules the chain keeps out of (the legs and arms), [bone, bone at its
     #   far end, radius], and "max_angle": how far, in degrees, its bones may swing from where they would be carried;
     # - on each bone, "carried": the bones that would carry its end, and how much ([bone, weight]).
-    # Bones without them (hair, tails) swing freely, from their parent's pose.
+    # Hair has "max_angle" and "carried" (by the head), and on each bone "follow": how much of its pose comes from its
+    # parent as that swung all the same (none for cloth), so that a lock bends along its length.
+    # Bones without them (tails, ears) swing freely, from their parent's pose.
     def extras(k: int) -> dict:
         return rig.doc["nodes"][rig.joint_nodes[k]].get("extras", {})
 
     capsules: dict[int, list[tuple[int, int, float]]] = {}
     carried: dict[int, list[tuple[int, np.ndarray, float]]] = {}
     widest: dict[int, float] = {}
+    follow: dict[int, float] = {}
     for k in bones:
         root = k
         while rig.parents[root] in loose:
@@ -165,6 +168,7 @@ def swing(rig: Rig, clip: dict, bones: list[int], looped: bool, looseness: float
         named = extras(root).get("colliders", [])
         capsules[k] = [(rig.names.index(a), rig.names.index(b), float(r)) for a, b, r in named if a in rig.names and b in rig.names]
         widest[k] = np.radians(float(extras(root).get("max_angle", 180.0)))
+        follow[k] = float(extras(k).get("follow", 0.0))
         own = [(rig.names.index(b), float(w)) for b, w in extras(k).get("carried", []) if b in rig.names and w > 0]
         weight = sum(w for _, w in own)
         carried[k] = [(b, np.linalg.inv(rig.rest_world[b]) @ np.append(end[k], 1.0), w / weight) for b, w in own]
@@ -198,10 +202,10 @@ def swing(rig: Rig, clip: dict, bones: list[int], looped: bool, looseness: float
             head = target[:3, 3]
             goal = posed = head + target[:3, :3] @ reach[k]
             if carried.get(k):
-                # cloth: it goes where the bones that held it before would carry it (a skirt, as the legs carry it),
+                # cloth and hair: it goes where the bones that held it before would carry it (a skirt, as the legs carry it),
                 # and swings from there
                 led = sum(w * (animated(b, at) @ held)[:3] for b, held, w in carried[k])
-                goal = head + unit(led - head) * length[k]
+                goal = head + unit(follow[k] * unit(posed - head) + (1.0 - follow[k]) * unit(led - head)) * length[k]
             if first:
                 tip[k], before[k] = goal.copy(), goal.copy()
             now = tip[k]

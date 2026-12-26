@@ -2274,7 +2274,7 @@ NeDO, HY-Motion, face parsing; 28 minutes without the cloth), the same split int
 program on the graphics card a step waited, tried again and said so.
 
 **Weak spots seen in the results,** one run each: UniMate's "a fox walks forward" is mostly the tail; a lock of the woman's hair flips up in her walk; NeDO flings her cape high in one frame of the walk
-(stretch 1.6, and without the arms' tubes); PartLLM left one hand with the coat.
+(stretch 1.6, and without the arms' tubes; both fixed since, see "Hair that flips up, and the cape"); PartLLM left one hand with the coat.
 
 **Not checked:** PartLLM's own download (9.8 GB) and its conversion on the clean system; the same on another computer. Scripts and pictures: `3DStudio-trials/clean-install/`.
 
@@ -2529,3 +2529,40 @@ Whatever the first try left running is stopped first: ComfyUI outlives a step th
 **Tested** on a copy of the pirate, with the real server: ComfyUI killed with SIGSEGV during Skeleton (done after 66 s in all), the Skeleton program itself killed (58 s, and its ComfyUI gone within 1.5 s), and too little graphics memory asked for by hand (one wait, then the usual message). Cancelling during the wait, both tries failing, and faults that are not crashes are covered by tests with stand-in steps.
 
 **Not tested.** A real out-of-memory error on the card, and a stop for too much memory by the system.
+
+### Hair that flips up, and the cape (2026-12-26)
+
+Both were weak spots of the "Best quality" test.
+
+**Hair.** Each hair bone swung about its parent's pose as that had swung, so every bone added to the one before, without a limit. A lock of four bones turned over the head. In `hold_to_head` (`stages/hair/run.py`) each bone now gets a pose to swing about: 40 % its parent's, 60 % where the head would carry it, and at most 30° from there. With the head's alone, the lock bent at its root and hung stiff below. Most that any chain turned from its rest on the head:
+
+| | Idle | Walk | Run | Wave |
+|---|---|---|---|---|
+| Dancer, before | 139° | 123° | 177° | |
+| Dancer, now | 29° | 31° | 52° | |
+| Woman, now | | 18° | | 5° |
+| Girl, now (chains of one bone; fine before) | 8° | 6° | 15° | |
+| Wizard, now (a tiny chain by his moustache) | 19° | 24° | 30° | |
+
+**The cape.** Skeleton had bound its lower part to the thighs, 99 % of the edge it hangs from by more than 30 %. Each step pulled that edge apart: the hem went from 0.26 to 0.55 of the height deep, and NeDO tore on the walk (12.5; tears at 3.0). Changes, in `stages/clothes`:
+
+- `find_cape`: cloth that goes 25 to 85 % of the way round between the hips and the waist, joined to the rest only above the waist. What the legs held of it goes to the hips. Of 24 saved rigs it finds the woman's cape and the pirate's open coat (both his versions), and nothing else.
+- Over a skirt, the cape has chains of its own. NeDO then moves the cape alone and the skirt stays on the springs. Simulated together they tangled, and the thighs came out between the skirt's separate folds.
+- A leg's tube in NeDO narrows only where cloth is near. One close point at the hip had made the whole thigh thin: 35 mm instead of 96 on the woman, 28 instead of 53 on the pirate.
+- Folds of a skirt with few points are kept if they reach from the hips far enough down. This changes only the woman among the 24 (863 to 961 cloth points).
+
+| NeDO's stretch, last run (tears at 3.0) | Idle | Walk | Run | Wave |
+|---|---|---|---|---|
+| Woman (cape) | | 1.10 | | 1.08 |
+| Pirate (coat) | 1.06 | 1.09 | 1.11 | |
+| Dancer | 1.15 | 1.51 | 1.45 | |
+| Wizard | 1.13 | 1.34 | 1.44 | |
+
+No warnings and no clip fell back to the springs. The bones follow NeDO's cape to 18 mm on average on the woman, 6 to 11 mm on the pirate.
+
+**Tried and dropped:** holding NeDO's cape only near the hips instead of down to the knees. With the changes above it made no difference (two runs each on the woman and the pirate).
+
+**Checked** by eye in the Clips pictures: the woman with NeDO and with springs, the pirate, the dancer, the wizard and the girl.
+
+**Not checked:** other capes and open coats; the woman running; the changed models in Blender or an engine. NeDO on a skirt of separate folds without a cape may still let a thigh through. The pirate's run joins its loop over a gap of up to 27 cm in the coat, blended over 10 frames; not looked at in motion.
+Scripts and pictures: `3DStudio-trials/hair-cape/`.

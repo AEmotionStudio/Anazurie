@@ -12,6 +12,9 @@ The animate stage swings these bones like any other loose bone, with three thing
 - where the old weights would carry each bone's end ("carried"): the swing starts from there, so cloth follows the legs
   as before and the springs add the sway.
 
+A cape, or a coat open in front, hangs from above the waist, so the hips carry it and not the legs it was bound to. Over
+a skirt it has chains of its own, and NeDO, when chosen, simulates the cape and leaves the skirt to the springs.
+
 Cloth all round the legs from the hips to the ankles (a long dress, a robe) hides legs that were never modelled whole:
 whatever is under it above the ankles goes with it, it is carried fully by the legs and swings less.
 
@@ -52,6 +55,19 @@ SECTOR_VERTICES = 15  # a direction needs this many cloth vertices for a chain
 BOTH_LEGS = 0.15  # below the knees, a vertex both legs hold more than this of is cloth (no leg's own skin)
 OWN_SKIN = 20  # vertices: a leg bone holding at least this many of its own is no wider than them
 CARRIED_FROM = 12  # cloth vertices around a bone's end whose old weights say where it is carried
+
+
+def hang_from_hips(model: Model, cape: np.ndarray) -> None:
+    """What the legs held of a cape goes to the hips, in the model and in the rig as read, which says where the springs'
+    bones are carried. Held by the thighs, the edge the cape hangs from was pulled apart with each step: the hem went
+    twice as deep, and NeDO tore it."""
+    rig = model.rig
+    legs = [k for side in ("Left", "Right") for k in rig.subtree(bone(rig, f"{side}UpLeg"))]
+    rows, hips = np.nonzero(cape)[0], bone(rig, "Hips")
+    for weights in (model.weights, rig.weights):
+        given = weights[np.ix_(rows, legs)].sum(axis=1)
+        weights[np.ix_(rows, legs)] = 0.0
+        weights[rows, hips] += given
 
 
 def leg_capsules(rig, pos: np.ndarray, idx: np.ndarray, cloth: np.ndarray, widest: float) -> list[list]:
@@ -227,10 +243,14 @@ def dress(model: Model, sectors: int) -> dict:
     rig = model.rig
     if not clothfind.has_legs(rig):
         return {"reason": "no Mixamo-named hips and legs in the rig"}
-    found = clothfind.classify(rig, welded(rig.positions))
+    places = welded(rig.positions)
+    found = clothfind.classify(rig, places)
     cloth = found.cloth
     if cloth.sum() < clothfind.SMALLEST:
         return {"reason": "no loose cloth found below the hips", "pelvis_run": found.run, "rings": found.kinds}
+    cape = clothfind.find_cape(rig, places, cloth)
+    if cape.any():
+        hang_from_hips(model, cape)
     top, bottom = found.top, found.bottom
     leg_len = top - bottom
     knees = (top + bottom) / 2
@@ -254,23 +274,36 @@ def dress(model: Model, sectors: int) -> dict:
         return (at_height(legs[0], y) + at_height(legs[1], y)) / 2
 
     idx = np.nonzero(cloth)[0]
-    chains, angles, theta = place_chains(pos, idx, centre, top, leg_len, sectors)
-    if not chains:
+    # A cape gets chains of its own, so that it and the skirt under it can each go their own way. NeDO then moves the
+    # cape alone and the skirt stays on the springs: together they tangled, and the thighs came out between the folds.
+    layers, surface = [idx], found.cloth
+    if cape.any():
+        own = np.concatenate([cape, np.zeros(cut, bool)])[idx]
+        apart = [place_chains(pos, part, centre, top, leg_len, sectors)[0] for part in (idx[own], idx[~own])]
+        if all(apart):
+            layers, surface = [idx[own], idx[~own]], found.cloth & cape
+    chains, angles, chain_layer = [], [], []
+    placed = [place_chains(pos, part, centre, top, leg_len, sectors) for part in layers]
+    if not placed[0][0]:
         return {"reason": "the cloth found is too short or too thin for chains of bones", "cloth_vertices": int(len(idx))}
     hips = bone(rig, "Hips")
-    columns = add_bones(model, hips, chains, prefix="cloth")
-    bind(model, idx, theta, chains, angles, columns, RAMP * leg_len, sectors)
+    columns = add_bones(model, hips, [chain for part in placed for chain in part[0]], prefix="cloth")
+    for part, (part_chains, part_angles, theta) in zip(layers, placed):
+        bind(model, part, theta, part_chains, part_angles, columns[len(chains):len(chains) + len(part_chains)], RAMP * leg_len, sectors)
+        chains += part_chains
+        angles += part_angles
+        chain_layer += [part] * len(part_chains)
     colliders = leg_capsules(rig, pos, idx, cloth, found.sep / 2) + arm_capsules(rig, cloth)
 
     # where the old weights would carry each bone's end: the cloth's old weights around it, mostly; the rest the hips
     from scipy.spatial import cKDTree
 
     old_w = rig.weights / np.maximum(rig.weights.sum(axis=1, keepdims=True), 1e-12)
-    rest_cloth = np.nonzero(cloth[:len(pos0)])[0]
-    tree = cKDTree(pos0[rest_cloth])
     carry, widest = (LONG_CARRY, LONG_SWING) if found.long_closed else (CARRY, SWING)
     nodes, joints = model.doc["nodes"], model.skin["joints"]
     for c, cols in enumerate(columns):
+        rest_cloth = chain_layer[c][chain_layer[c] < len(pos0)]
+        tree = cKDTree(pos0[rest_cloth])
         nodes[joints[cols[0]]].setdefault("extras", {}).update(colliders=colliders, max_angle=widest)
         for j, col in enumerate(cols[:-1]):
             _, near = tree.query(chains[c][j + 1], k=min(CARRIED_FROM, len(rest_cloth)))
@@ -281,10 +314,10 @@ def dress(model: Model, sectors: int) -> dict:
     return {
         "cloth_vertices": int(len(idx)), "chains": len(chains), "bones": int(sum(len(c) for c in columns)),
         "joints_per_chain": [len(c) for c in chains], "directions": [int(round(np.degrees(a))) for a in angles],
-        "long_closed": found.long_closed, "cut_vertices": int(cut), "carry": carry, "max_angle": widest,
+        "long_closed": found.long_closed, "cut_vertices": int(cut), "cape_vertices": int(cape.sum()), "carry": carry, "max_angle": widest,
         "colliders": colliders, "rings": found.kinds, "_chains": chains, "_cloth": cloth,
         # for NeDO: the cloth's own surface (not what goes with it under a long dress, nor the hem's cut copies)
-        "_surface": np.concatenate([found.cloth, np.zeros(cut, bool)]), "_knees": knees, "_old": old_weights,
+        "_surface": np.concatenate([surface, np.zeros(cut, bool)]), "_knees": knees, "_old": old_weights,
         "_riding": np.concatenate([underside, np.ones(cut, bool)]),
     }
 

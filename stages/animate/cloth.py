@@ -65,6 +65,9 @@ def drape(rig: Rig, clips: list[dict], drape_file: dict, work: Path, log=print) 
     count = min(len(garment), len(rig.positions))  # hair cards, added later, are no cloth
     surface = np.zeros(len(rig.positions), bool)
     surface[:count] = garment[:count]
+    cloth = [k for k in cloth if (rig.weights[surface, k] > 0).any()]  # a skirt under a cape stays on the springs
+    if not cloth:
+        return {"failed": "no cloth bone holds the cloth to simulate"}
     # the cloth's underside between the ankles and the hem's copies cut from them ride on the simulated cloth
     riding = np.zeros(len(rig.positions), bool)
     if "riding" in drape_file:

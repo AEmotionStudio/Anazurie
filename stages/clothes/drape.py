@@ -57,6 +57,7 @@ SUBSTEPS = 10  # solver steps per frame
 SWEEPS = 4  # rounds of fitting the bones
 ARM_ROOM = 0.02  # metres an arm's tube keeps clear of the legs' tubes and the floor, for the cloth between them
 NARROWEST = 0.1  # of its radius: the narrowest an arm's tube becomes to keep that room
+ROWS = 8  # rings along a tube
 TUBE_INSET = 0.85  # a tube reaches no further than this share of the cloth's nearest approach at rest
 # of the model's height: an arm's tube is no wider than an arm. The capsules are as wide as the arm's skin, sleeve and
 # all; the wizard's bell sleeves made his forearms' 7.5 cm, and NeDO's cloth went 4 cm through them or tore.
@@ -113,15 +114,16 @@ def legs_under(pos: np.ndarray, garment: np.ndarray, riding: np.ndarray, old_wei
     return bool(under.any()) and float(pos[under, 1].max()) - floor > 0.5 * (knees - floor)
 
 
-def tube(a: np.ndarray, b: np.ndarray, r: float, around: int = 16, rows: int = 8):
-    """A closed tube from a to b, facing out."""
+def tube(a: np.ndarray, b: np.ndarray, r: float | np.ndarray, around: int = 16, rows: int = ROWS):
+    """A closed tube from a to b, facing out; `r` one radius, or one for each row."""
     axis = (b - a) / np.linalg.norm(b - a)
     side = np.cross(axis, [1.0, 0, 0]) if abs(axis[0]) < 0.9 else np.cross(axis, [0, 0, 1.0])
     side /= np.linalg.norm(side)
     other = np.cross(axis, side)
     t = np.arange(around) * 2 * np.pi / around
     ring = np.cos(t)[:, None] * side + np.sin(t)[:, None] * other
-    v = np.concatenate([a + u * (b - a) + r * ring for u in np.linspace(0, 1, rows)] + [a[None], b[None]])
+    radii = np.broadcast_to(r, rows)
+    v = np.concatenate([a + u * (b - a) + wide * ring for u, wide in zip(np.linspace(0, 1, rows), radii)] + [a[None], b[None]])
     f = []
     for i in range(rows - 1):
         for j in range(around):
@@ -137,7 +139,9 @@ def body_tubes(heads: np.ndarray, names: list[str], colliders: list[tuple[int, i
                height: float = np.inf):
     """Tubes for the thighs, shins, upper arms, forearms and hands: [(bone, vertices, triangles)], no wider than the
     capsules nor than the cloth's nearest approach at rest, and the arms' no wider than an arm of a model this
-    `height`. A thigh's tube starts a fifth of the way down, clear of the hips."""
+    `height`. A thigh's tube starts a fifth of the way down, clear of the hips. A leg's tube narrows only where the
+    cloth is near: with one width for all of it, the one point at the hip where a dress lay close made the thighs a third
+    of their width, and they came through the dress."""
     out = []
     for a, b, r in colliders:
         if not names[a].endswith(("Leg", "Arm", "Hand")):
@@ -148,9 +152,14 @@ def body_tubes(heads: np.ndarray, names: list[str], colliders: list[tuple[int, i
         u = rel @ (pb - pa) / max(float((pb - pa) @ (pb - pa)), 1e-12)
         gap = np.linalg.norm(rel - np.clip(u, 0, 1)[:, None] * (pb - pa), axis=1)
         along = (u > 0.2) & (u < 1.0)
-        if along.any():
+        first = 0.2 if "UpLeg" in names[a] else 0.0
+        start = pa + first * (pb - pa)
+        if names[a].endswith("Leg"):
+            rows = np.linspace(first, 1.0, ROWS)
+            near = [np.abs(np.clip(u, 0, 1) - row) <= 1.01 * (1.0 - first) / (ROWS - 1) for row in rows]
+            r = np.array([min(r, TUBE_INSET * float(gap[close].min())) if close.any() else r for close in near])
+        elif along.any():
             r = min(r, TUBE_INSET * float(gap[along].min()))
-        start = pa + (0.2 if "UpLeg" in names[a] else 0.0) * (pb - pa)
         v, f = tube(start, pb, r)
         out.append((a, v, f))
     return out
@@ -167,7 +176,7 @@ def narrowed(tubes: list[np.ndarray], arm: list[bool], floor: float, room: float
     for v, is_arm in zip(tubes, arm):
         if not is_arm:
             a, b = axis(v)
-            legs.append((a, b, float(np.linalg.norm(np.cross(v[0] - a, b - a)) / np.linalg.norm(b - a))))
+            legs.append((a, b, float((np.linalg.norm(np.cross(v[:-2] - a, b - a), axis=1) / np.linalg.norm(b - a)).max())))
     out = []
     for v, is_arm in zip(tubes, arm):
         if not is_arm:

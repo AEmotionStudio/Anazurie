@@ -2461,5 +2461,18 @@ One piece got worse: a pouch of the knight's, 0.65 to 0.75. The pirate was run a
 
 **Weak spots.** A scrap in the knight's armpit still moves 7 % (8.5 before) and changes shape there. An elbow guard bends with the elbow, as cloth would, not as metal.
 
-**Not tested.** The Clothes step and NeDO with the new weights.
+**The pirate's coat with the new weights** (Clothes and Clips run on copies, old and new weights, springs and NeDO, four ready clips; one run each):
+
+| | Old weights | New weights |
+|---|---|---|
+| Right shin's capsule, radius at 1.7 m | 106 mm | 56 mm |
+| Sinks into the floor in Kneel, % of the height, springs / NeDO | 9.7 / 9.7 | 0.2 / 0.7 |
+| NeDO's stretch: walk, jog, Pick Up, Kneel (tears at 3.0) | 1.09, 1.66, 1.28, 1.10 | 1.10, 1.55, 1.25, 1.16 |
+| NeDO's fit, mean mm | 10.4, 16.8, 13.7, 13.4 | 10.3, 16.3, 13.2, 12.3 |
+| Cloth in the bony legs, deepest mm, springs: walk, jog, Pick Up, Kneel | 4, 42, 52, 61 | 4, 42, 47, 60 |
+| the same, NeDO | 0, 25, 38, 13 | 3, 58, 36, 22 |
+
+NeDO kept every clip. In the pictures the coat is whole and the legs hold together under it. NeDO's cloth reaches deeper into the legs in the jog and Kneel than before; most of those points are at the top of the thigh, where the thigh's tube leaves the hips clear, and the old right thigh was often not under the coat at all, so the two columns do not compare exactly.
+
+**Not tested.** The other characters' loose cloth with the new weights; how much NeDO's depths vary from run to run.
 Scripts and pictures: `3DStudio-trials/loose-parts/`.

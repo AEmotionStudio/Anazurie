@@ -2,6 +2,7 @@
 
     <python> scripts/fetch.py <repo> <file> [revision]     a file, named by its original repository
     <python> scripts/fetch.py --mirror <file>              a file that only our mirror has
+    <python> scripts/fetch.py --url <file>                 print where our mirror has it, for curl; needs no packages
 
 Every file comes from our mirror, which stages/mirror.json lists. Only when the mirror
 cannot be used does it come from the original repository, at the version listed there.
@@ -50,6 +51,14 @@ def from_mirror(path: str) -> str:
     if "sha256" in entry and sha256(Path(got)) != entry["sha256"]:
         raise SystemExit(f"{path} from {home['repo']} is damaged; delete {Path(got).resolve()} and try again")
     return got
+
+
+def url(path: str) -> str:
+    entry = next((f for f in MIRROR["files"] if f["path"] == path), None)
+    if entry is None:
+        raise SystemExit(f"{path} is not in the mirror")
+    home = entry.get("in", MIRROR)
+    return f"https://huggingface.co/{home['repo']}/resolve/{home['revision']}/{path}"
 
 
 def get(repo: str, file: str, revision: str | None = None) -> str:
@@ -107,6 +116,8 @@ def get_repository(repo: str, patterns: list[str] | None = None) -> None:
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--mirror":
         print(from_mirror(sys.argv[2]))
+    elif len(sys.argv) == 3 and sys.argv[1] == "--url":
+        print(url(sys.argv[2]))
     elif len(sys.argv) in (3, 4) and not sys.argv[1].startswith("-"):
         print(get(*sys.argv[1:]))
     else:

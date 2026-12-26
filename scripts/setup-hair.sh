@@ -10,7 +10,7 @@
 #   HairDeck's point-cloud card model, chain model and card decoder,
 #     and three small files of statistics (0.9 GB)                      Apache-2.0
 #     https://huggingface.co/hyz317/HairDeck
-#   Dora-VAE 1.1, its shape encoder (2.2 GB fetched, 0.77 GB kept)      Apache-2.0
+#   Dora-VAE 1.1, its shape encoder (0.77 GB; 2.2 GB without our mirror) Apache-2.0
 #     https://huggingface.co/Seed3D/Dora-VAE-1.1
 # About 1.7 GB kept, plus the PyTorch environment (shared files with the other stages).
 set -euo pipefail
@@ -48,12 +48,19 @@ TORCH_VERSION=2.14.1
 TORCH_INDEX=https://download.pytorch.org/whl/cu130
 
 say() { printf '\n== %s\n' "$*"; }
-fetch() {  # fetch <url> <file> [sha256]
-  [ -s "$2" ] && return 0
-  mkdir -p "$(dirname "$2")"
-  curl -fsSL --retry 3 -C - -o "$2.part" "$1"
-  if [ -n "${3:-}" ]; then echo "$3  $2.part" | sha256sum --check --quiet; fi
-  mv "$2.part" "$2"
+fetch() {  # fetch <file in our mirror> <url of the original> <file> <sha256>: from the mirror, or else from the original
+  [ -s "$3" ] && return 0
+  mkdir -p "$(dirname "$3")"
+  local from
+  for from in "$([ -z "$1" ] || "$PY" "$ROOT/scripts/fetch.py" --url "$1")" "$2"; do
+    [ -n "$from" ] || continue
+    if curl -fsSL --retry 3 -C - -o "$3.part" "$from"; then
+      if echo "$4  $3.part" | sha256sum --check --quiet; then mv "$3.part" "$3"; return 0; fi
+      rm -f "$3.part"
+    fi
+    echo "could not use $from" >&2
+  done
+  return 1
 }
 
 say "Python environment"
@@ -76,14 +83,16 @@ fi
 say "HairDeck's weights (0.9 GB)"
 echo "$FILES" | while read -r sha path; do
   [ -n "$path" ] || continue
-  fetch "$WEIGHTS/$path" "$DATA/$path" "$sha"
+  fetch "hairdeck/$path" "$WEIGHTS/$path" "$DATA/$path" "$sha"
 done
 
 KEPT=$DATA/third_party/weights/dora_vae_1_1/dora_vae_1_1_shape_model.safetensors
-if [ ! -s "$KEPT" ]; then
+say "Dora-VAE 1.1's shape encoder (0.8 GB)"
+# Ready-made from our mirror. Without it, the whole checkpoint comes from the original page and is converted here.
+if ! fetch hairdeck/dora_vae_1_1_shape_model.safetensors "" "$KEPT" "$DORA_KEPT_SHA256"; then
   say "Dora-VAE 1.1 (2.2 GB fetched, its shape encoder kept)"
   CKPT=$DATA/third_party/weights/dora_vae_1_1/dora_vae_1_1.ckpt
-  fetch "$DORA" "$CKPT" "$DORA_SHA256"
+  fetch "" "$DORA" "$CKPT" "$DORA_SHA256"
   # HairDeck's converter checks the sha256 again and unpickles with every class outside torch replaced by a stand-in
   HAIRDECK_ROOT=$DATA "$PY" "$CODE/scripts/setup/convert_dora_ckpt.py" --src "$CKPT" --dst "$KEPT"
   rm -f "$CKPT"

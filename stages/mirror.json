@@ -1,6 +1,6 @@
 {
  "repo": "AEmotionStudio/anazurie-models",
- "revision": "69d827d0113fdcbae4a362856d6e166416a8340b",
+ "revision": "914641a1cf37e6b80f7e7918dc1d1ff37d0e414e",
  "files": [
   {
    "path": "ben3/ben3.safetensors",
@@ -57,6 +57,15 @@
     "repo": "ZhengPeng7/BiRefNet",
     "revision": "ee8863f3d5a45cee9a24359528309b5b8b8ced06",
     "file": "model.safetensors"
+   }
+  },
+  {
+   "path": "dinov2-large/config.json",
+   "size": 549,
+   "from": {
+    "repo": "facebook/dinov2-large",
+    "revision": "47b73eefe95e8d44ec3623f8890bd894b6ea2d6c",
+    "file": "config.json"
    }
   },
   {
@@ -163,6 +172,15 @@
    }
   },
   {
+   "path": "face-parsing/LICENSE",
+   "size": 1085
+  },
+  {
+   "path": "face-parsing/segformer_b2.onnx",
+   "size": 111040184,
+   "sha256": "4df095146219eea64b344ac0fe1820dcaf8cc80a544d2b0e74ba09d3bd31af44"
+  },
+  {
    "path": "flan-t5-base/config.json",
    "size": 1404,
    "from": {
@@ -249,6 +267,105 @@
    }
   },
   {
+   "path": "geosam2/geosam2-bf16.pt",
+   "size": 308000410,
+   "sha256": "0d169ad2a4ee273646bd44685fdfb72d565dd775a89ec6c13a06bb93a2d4ea84",
+   "from": {
+    "repo": "VAST-AI/GeoSAM2",
+    "revision": "ba92f5f50418f2fe9af1078448b63176df13b1ee",
+    "file": "geosam2-bf16.pt"
+   }
+  },
+  {
+   "path": "hairdeck/ckpt/card_vae/latent_stats.json",
+   "size": 1321,
+   "from": {
+    "repo": "hyz317/HairDeck",
+    "revision": "7d2e07c5b4b22fbffa2df58d20b242db035ed69c",
+    "file": "ckpt/card_vae/latent_stats.json"
+   }
+  },
+  {
+   "path": "hairdeck/ckpt/card_vae/latent_stats_head.json",
+   "size": 1330,
+   "from": {
+    "repo": "hyz317/HairDeck",
+    "revision": "7d2e07c5b4b22fbffa2df58d20b242db035ed69c",
+    "file": "ckpt/card_vae/latent_stats_head.json"
+   }
+  },
+  {
+   "path": "hairdeck/ckpt/card_vae/model.safetensors",
+   "size": 32284540,
+   "sha256": "c19a8149ca07ea0710729475543cdc21f2bc35fbac684b21adb23671cd2c6fd8",
+   "from": {
+    "repo": "hyz317/HairDeck",
+    "revision": "7d2e07c5b4b22fbffa2df58d20b242db035ed69c",
+    "file": "ckpt/card_vae/model.safetensors"
+   }
+  },
+  {
+   "path": "hairdeck/ckpt/card_vae/stats.json",
+   "size": 181,
+   "from": {
+    "repo": "hyz317/HairDeck",
+    "revision": "7d2e07c5b4b22fbffa2df58d20b242db035ed69c",
+    "file": "ckpt/card_vae/stats.json"
+   }
+  },
+  {
+   "path": "hairdeck/ckpt/chain_model/model.safetensors",
+   "size": 122107892,
+   "sha256": "4d2b44ea9c9b81fb5c9973e050ffecd32b5dc13a7e47c5ca6ecf903cd83d31bf",
+   "from": {
+    "repo": "hyz317/HairDeck",
+    "revision": "7d2e07c5b4b22fbffa2df58d20b242db035ed69c",
+    "file": "ckpt/chain_model/model.safetensors"
+   }
+  },
+  {
+   "path": "hairdeck/ckpt/pointcloud_model/model.safetensors",
+   "size": 725204560,
+   "sha256": "4c7efe989455f80c183057c29b96a2ffbdf6293148f204c5d4488904247a77cf",
+   "from": {
+    "repo": "hyz317/HairDeck",
+    "revision": "7d2e07c5b4b22fbffa2df58d20b242db035ed69c",
+    "file": "ckpt/pointcloud_model/model.safetensors"
+   }
+  },
+  {
+   "path": "hairdeck/data/spring/chain_stats_head.json",
+   "size": 1176,
+   "from": {
+    "repo": "hyz317/HairDeck",
+    "revision": "7d2e07c5b4b22fbffa2df58d20b242db035ed69c",
+    "file": "data/spring/chain_stats_head.json"
+   }
+  },
+  {
+   "path": "hairdeck/data/token_stats.json",
+   "size": 367,
+   "from": {
+    "repo": "hyz317/HairDeck",
+    "revision": "7d2e07c5b4b22fbffa2df58d20b242db035ed69c",
+    "file": "data/token_stats.json"
+   }
+  },
+  {
+   "path": "hairdeck/data/token_stats_head.json",
+   "size": 366,
+   "from": {
+    "repo": "hyz317/HairDeck",
+    "revision": "7d2e07c5b4b22fbffa2df58d20b242db035ed69c",
+    "file": "data/token_stats_head.json"
+   }
+  },
+  {
+   "path": "hairdeck/dora_vae_1_1_shape_model.safetensors",
+   "size": 766401740,
+   "sha256": "8ff217e936c8ba3cf8164b7715785ca4d197b0425f1239ee0ad9f65b8ba7cd95"
+  },
+  {
    "path": "hi3d/checkpoints/hi3d_v1_int8.safetensors",
    "size": 4320712680,
    "sha256": "b9eb785f7adf47208223a9262a593df6a1645f790a7c452a5e1f79440498af89"
@@ -292,6 +409,15 @@
     "revision": "7d81be2d8f85c06f60ca2f90fbbf6bff1db82b6a",
     "file": "text_encoders/clip-vit-large-patch14.safetensors"
    }
+  },
+  {
+   "path": "ict-facekit/LICENSE",
+   "size": 1096
+  },
+  {
+   "path": "ict-facekit/ict_light.npz",
+   "size": 2109583,
+   "sha256": "2e12db86d5e54a3cca123852021736a620bde429b16cdc0ef48e4bac5e009747"
   },
   {
    "path": "kimodo-text-encoder/adapter/adapter.safetensors",
@@ -522,6 +648,35 @@
    }
   },
   {
+   "path": "mediapipe-face/LICENSE",
+   "size": 11353
+  },
+  {
+   "path": "mediapipe-face/face_detection_short_range.onnx",
+   "size": 470549,
+   "sha256": "2f2689b040becf555706d2cb978d2f0e3296ea82413734fba9a856c66c5f2b17"
+  },
+  {
+   "path": "mediapipe-face/face_landmarker_Nx3x256x256.onnx",
+   "size": 4864717,
+   "sha256": "111795f8703cdeb6d0c68a9f3cc966a0f23f8786bb00f4577a11f461fc4276ac"
+  },
+  {
+   "path": "mesh2motion/mesh2motion-342da1495689.tar",
+   "size": 30085120,
+   "sha256": "06fa5c1b7c6607fe98b43160505e991e485cad9aa4ec33e6819a85c2da33e079"
+  },
+  {
+   "path": "mocapanything/video2pos2rot_epoch60.pt",
+   "size": 463907650,
+   "sha256": "f201f553225e937c743486db05c1edf10af37dce096d0c0e8722dda90de0b28f",
+   "from": {
+    "repo": "kehong/MoCapAnythingV2-weights",
+    "revision": "4b8c28e69aea9e39610264818d83153d59219bd6",
+    "file": "video2pos2rot_epoch60.pt"
+   }
+  },
+  {
    "path": "moss-image/diffusion_models/moss_image_sft_int8_convrot.safetensors",
    "size": 5413698958,
    "sha256": "b4d1475bc7eeffd7b809e82ea13a1fba1fb85c4e18365af3813722faa5c0fe4f",
@@ -550,6 +705,11 @@
     "revision": "2929efe3cdd506c0a430bcfca70a9a8d805cc095",
     "file": "vae/flux2-vae.safetensors"
    }
+  },
+  {
+   "path": "nedo/2026-12-08.pt",
+   "size": 462235,
+   "sha256": "5df65e05d5b5f9247aa3b35abc78bd22505d395375afcaa14f8263476f85762a"
   },
   {
    "path": "pixal3d/clip_vision/dino_v3_L_naf_fp32.safetensors",
@@ -619,6 +779,34 @@
     "repo": "Aero-Ex/ComfyUI-SkinToken",
     "revision": "7dc9fa35c5255f485b3681e837d8dac827709cda",
     "file": "checkpoints/skintokens_int8_convrot.safetensors"
+   }
+  },
+  {
+   "path": "t5-base/config.json",
+   "size": 1208,
+   "from": {
+    "repo": "google-t5/t5-base",
+    "revision": "a9723ea7f1b39c1eae772870f3b547bf6ef7e6c1",
+    "file": "config.json"
+   }
+  },
+  {
+   "path": "t5-base/model.safetensors",
+   "size": 891646390,
+   "sha256": "a90903540cc02cbeb7ff9f823f1a80eb778c7e22426a0e620b01c77a5ec8f5b4",
+   "from": {
+    "repo": "google-t5/t5-base",
+    "revision": "a9723ea7f1b39c1eae772870f3b547bf6ef7e6c1",
+    "file": "model.safetensors"
+   }
+  },
+  {
+   "path": "t5-base/tokenizer.json",
+   "size": 1389353,
+   "from": {
+    "repo": "google-t5/t5-base",
+    "revision": "a9723ea7f1b39c1eae772870f3b547bf6ef7e6c1",
+    "file": "tokenizer.json"
    }
   },
   {

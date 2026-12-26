@@ -19,6 +19,7 @@ OUT=$STAGE/vendor/mesh2motion
 # Pinned source. Change it deliberately, then re-run.
 COMMIT=342da14956893dab0d2a4687588c2ce09f423e01
 REPO=https://github.com/Mesh2Motion/mesh2motion-app
+ARCHIVE_SHA256=06fa5c1b7c6607fe98b43160505e991e485cad9aa4ec33e6819a85c2da33e079  # the same files in our mirror, in one
 MESHOPT=meshoptimizer==0.2.30a0
 
 say() { printf '\n== %s\n' "$*"; }
@@ -44,13 +45,18 @@ if [ "$(cat "$OUT/commit.txt" 2>/dev/null)" != "$COMMIT" ] || [ ! -f "$OUT/fetch
   say "Clips (about 41 MB) and their videos"
   WORK=$(mktemp -d)
   trap 'rm -rf "$WORK"' EXIT
-  checkout "$REPO" "$COMMIT" "$WORK/repo" /LICENSE-CC0.MD /static/assets/manifest.json \
-    '/static/assets/*/animations/*.glb' '/static/animpreviews/*/dark_*.mp4'
   rm -f "$OUT/fetched"
   mkdir -p "$OUT"
-  cp "$WORK/repo/static/assets/manifest.json" "$OUT/manifest.json"
-  cp "$WORK/repo/LICENSE-CC0.MD" "$OUT/LICENSE-CC0.md"
-  uv run --no-project --python 3.12 python -I - "$OUT/manifest.json" <<'PY' > "$OUT/files.txt"
+  if from=$(uv run --no-project --python 3.12 python "$ROOT/scripts/fetch.py" --url "mesh2motion/mesh2motion-${COMMIT:0:12}.tar") \
+    && curl -fsSL --retry 3 -o "$WORK/clips.tar" "$from" && echo "$ARCHIVE_SHA256  $WORK/clips.tar" | sha256sum --check --quiet; then
+    tar xf "$WORK/clips.tar" -C "$OUT"
+  else
+    echo "our mirror could not be used; fetching the clips from their own page" >&2
+    checkout "$REPO" "$COMMIT" "$WORK/repo" /LICENSE-CC0.MD /static/assets/manifest.json \
+      '/static/assets/*/animations/*.glb' '/static/animpreviews/*/dark_*.mp4'
+    cp "$WORK/repo/static/assets/manifest.json" "$OUT/manifest.json"
+    cp "$WORK/repo/LICENSE-CC0.MD" "$OUT/LICENSE-CC0.md"
+    uv run --no-project --python 3.12 python -I - "$OUT/manifest.json" <<'PY' > "$OUT/files.txt"
 import json, sys
 rigs = json.load(open(sys.argv[1]))["rigs"]
 for skeleton in ("human", "fox", "horse", "bird", "dragon", "kaiju", "shark", "snake", "spider"):
@@ -58,11 +64,12 @@ for skeleton in ("human", "fox", "horse", "bird", "dragon", "kaiju", "shark", "s
         # People's files go straight in, as before; an animal's under its skeleton's name.
         print(skeleton, clip["file"], "." if skeleton == "human" else skeleton, clip["name"], sep="\t")
 PY
-  while IFS=$'\t' read -r skeleton file under name; do
-    mkdir -p "$OUT/glb/$under" "$OUT/videos/$under"
-    cp "$WORK/repo/static/assets/$file" "$OUT/glb/$under/"
-    cp "$WORK/repo/static/animpreviews/$skeleton/dark_$name.mp4" "$OUT/videos/$under/$(basename "$file" .glb).mp4" || echo "no video for $skeleton $name"
-  done < "$OUT/files.txt"
+    while IFS=$'\t' read -r skeleton file under name; do
+      mkdir -p "$OUT/glb/$under" "$OUT/videos/$under"
+      cp "$WORK/repo/static/assets/$file" "$OUT/glb/$under/"
+      cp "$WORK/repo/static/animpreviews/$skeleton/dark_$name.mp4" "$OUT/videos/$under/$(basename "$file" .glb).mp4" || echo "no video for $skeleton $name"
+    done < "$OUT/files.txt"
+  fi
   echo "$COMMIT" > "$OUT/commit.txt"
   touch "$OUT/fetched"
 fi

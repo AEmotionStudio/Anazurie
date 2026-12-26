@@ -33,6 +33,7 @@ PARSE_RELEASE=https://github.com/yakhyo/face-parsing/releases/download/weights
 PARSE_LICENSE=https://raw.githubusercontent.com/yakhyo/face-parsing/main/LICENSE
 DETECTOR_SHA256=2f2689b040becf555706d2cb978d2f0e3296ea82413734fba9a856c66c5f2b17
 LANDMARKER_SHA256=111795f8703cdeb6d0c68a9f3cc966a0f23f8786bb00f4577a11f461fc4276ac
+ICT_SHA256=2e12db86d5e54a3cca123852021736a620bde429b16cdc0ef48e4bac5e009747  # the packed file
 PARSER_SHA256=4df095146219eea64b344ac0fe1820dcaf8cc80a544d2b0e74ba09d3bd31af44
 EXPRESSIONS="browDown_L browDown_R browInnerUp_L browInnerUp_R browOuterUp_L browOuterUp_R cheekPuff_L cheekPuff_R
 cheekSquint_L cheekSquint_R eyeBlink_L eyeBlink_R eyeLookDown_L eyeLookDown_R eyeLookIn_L eyeLookIn_R eyeLookOut_L
@@ -42,12 +43,19 @@ mouthPress_L mouthPress_R mouthPucker mouthRight mouthRollLower mouthRollUpper m
 mouthSmile_L mouthSmile_R mouthStretch_L mouthStretch_R mouthUpperUp_L mouthUpperUp_R noseSneer_L noseSneer_R"
 
 say() { printf '\n== %s\n' "$*"; }
-fetch() {  # fetch <url> <file> [sha256]
-  [ -s "$2" ] && return 0
-  mkdir -p "$(dirname "$2")"
-  curl -fsSL --retry 6 -o "$2.part" "$1"
-  if [ -n "${3:-}" ]; then echo "$3  $2.part" | sha256sum --check --quiet; fi
-  mv "$2.part" "$2"
+fetch() {  # fetch <file in our mirror> <url of the original> <file> [sha256]: from the mirror, or else from the original
+  [ -s "$3" ] && return 0
+  mkdir -p "$(dirname "$3")"
+  local from
+  for from in "$([ -z "$1" ] || "$PY" "$ROOT/scripts/fetch.py" --url "$1")" "$2"; do
+    [ -n "$from" ] || continue
+    if curl -fsSL --retry 6 -o "$3.part" "$from"; then
+      if [ -z "${4:-}" ] || echo "$4  $3.part" | sha256sum --check --quiet; then mv "$3.part" "$3"; return 0; fi
+      rm -f "$3.part"
+    fi
+    echo "could not use $from" >&2
+  done
+  return 1
 }
 
 # One transfer for all files: asked for one by one, GitHub starts refusing them (503).
@@ -74,19 +82,21 @@ uv pip install --python "$PY" -q -r "$ROOT/scripts/versions/face.txt"
 
 if [ "${1:-}" = parsing ]; then
   say "Face parsing, SegFormer-B2 (111 MB)"
-  fetch "$PARSE_RELEASE/segformer_b2.onnx" "$OUT/face-parsing/segformer_b2.onnx" "$PARSER_SHA256"
-  fetch "$PARSE_LICENSE" "$OUT/face-parsing/LICENSE"
+  fetch face-parsing/segformer_b2.onnx "$PARSE_RELEASE/segformer_b2.onnx" "$OUT/face-parsing/segformer_b2.onnx" "$PARSER_SHA256"
+  fetch face-parsing/LICENSE "$PARSE_LICENSE" "$OUT/face-parsing/LICENSE"
   "$ROOT/scripts/setup-done.sh" "$0" "$@"
   exit 0
 fi
 
 say "MediaPipe's face models in ONNX (5 MB)"
-fetch "$MP_RELEASE/face_detection_short_range.onnx" "$OUT/mediapipe/face_detection_short_range.onnx" "$DETECTOR_SHA256"
-fetch "$MP_RELEASE/face_landmarker_Nx3x256x256.onnx" "$OUT/mediapipe/face_landmarker_Nx3x256x256.onnx" "$LANDMARKER_SHA256"
-fetch "$MP_LICENSE" "$OUT/mediapipe/LICENSE"
+fetch mediapipe-face/face_detection_short_range.onnx "$MP_RELEASE/face_detection_short_range.onnx" "$OUT/mediapipe/face_detection_short_range.onnx" "$DETECTOR_SHA256"
+fetch mediapipe-face/face_landmarker_Nx3x256x256.onnx "$MP_RELEASE/face_landmarker_Nx3x256x256.onnx" "$OUT/mediapipe/face_landmarker_Nx3x256x256.onnx" "$LANDMARKER_SHA256"
+fetch mediapipe-face/LICENSE "$MP_LICENSE" "$OUT/mediapipe/LICENSE"
 
-if [ ! -s "$OUT/ict/ict_light.npz" ]; then
-  say "ICT-FaceKit Light: the face template (143 MB fetched, 5 MB kept)"
+say "ICT-FaceKit Light: the face template (2 MB)"
+# Ready-made from our mirror. Without it, the faces come from the original page and are packed here.
+if ! { fetch ict-facekit/LICENSE "" "$OUT/ict/LICENSE" && fetch ict-facekit/ict_light.npz "" "$OUT/ict/ict_light.npz" "$ICT_SHA256"; }; then
+  say "ICT-FaceKit Light from its original page (143 MB fetched, 2 MB kept)"
   WORK=$(mktemp -d)
   trap 'rm -rf "$WORK"' EXIT
   paths=(/LICENSE /FaceXModel/generic_neutral_mesh.obj /FaceXModel/vertex_indices.json)

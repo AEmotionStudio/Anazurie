@@ -1725,7 +1725,7 @@ So the stage takes the point-cloud route. It also leaves out SAM 3 and DINOv3, w
 - The wizard's chains are short ones by his moustache, so his hair hardly swings.
 - Each chain's stiffness could go out as VRM spring bones.
 - Loose clothes (the dancer's dress, the wizard's robe) still have no bones of their own.
-- HairDeck's files are not in our model mirror yet; setup fetches them from their own pages at fixed versions, with checksums.
+- HairDeck's files are in our model mirror since 2026-12-26.
 
 
 ## Loose cloth on spring bones (2026-12-21)
@@ -2453,7 +2453,7 @@ a cat, good while it is whole in the picture; two people walking to the camera, 
 - A cut to another scene is not noticed.
 
 **Not tested.** Birds, dragons, snakes and other bodies without four legs or two; a camera that travels with an animal; phone videos turned on their side. GEM-X for people is still to be compared.
-The weights and T5 come from their own pages: they are not in our mirror. Scripts and pictures: `3DStudio-trials/mocapanything/check/`.
+The weights and T5 are in our mirror since 2026-12-26. Scripts and pictures: `3DStudio-trials/mocapanything/check/`.
 
 ### Loose pieces of a model in motion (2026-12-25)
 
@@ -2637,3 +2637,15 @@ Scripts, logs and pictures: `3DStudio-trials/release-test/`.
 **Checked** with the same seeds before and after: the businessman in three settings, the dancer, the wizard, the man with crossed arms, the dog and the snake. The spots are gone in all three settings; of the other models at most 0.7 % of the surface changed visibly. The dog had paw pads painted on its chin, which are gone too. 3 to 9 seconds more per model. The dancer, wizard, crossed arms and snake were run with a slightly wider limit (a fifth of a spot seen instead of a quarter), which leaves out more, not less. 221 stage tests (5 new), 58 cargo tests.
 
 **Limits.** The margin is thin: the dog's chin was seen to 26 %, two of its paws, which are right, to 22 and 24 %. The toe pads of one front paw were seen to 42 % and are blurred now. A slip that no side sees at all stays.
+
+## The mirror, completed (2026-12-26)
+
+**Added** to `AEmotionStudio/anazurie-models` (25 files, 3.5 GB): HairDeck with Dora-VAE's shape encoder, MoCapAnything V2 with T5, GeoSAM2, the MediaPipe face models, face parsing, ICT-FaceKit Light, NeDO's checkpoint and the Mesh2Motion clips. Each folder has its licence. DINOv2 for MoCapAnything was there already, under `hi3d`.
+
+**Setups.** Hair, Face and the clip library now take the mirror first and the original when it fails. Two get smaller: Dora-VAE's encoder comes ready-made (0.8 GB instead of 2.2) and so does the face template (2 MB instead of 143). `make-mirror.py` can fill single folders, named after the licence texts.
+
+**Not in the mirror**
+- PartLLM: its page still names no licence, so we may not pass it on.
+- Programs: AutoRemesher, Hullyeah and the code from GitHub. NeDO's code brings its own checkpoint, so its setup does not use the copy.
+
+**Checked.** All 125 files can be fetched without an account; every copy has the size and SHA-256 of its original; the 100 older entries are unchanged. Hair, Face, face parsing and the clips set up from nothing with the mirror, and all but Hair again with the mirror made unusable; the results are the same files. **Not checked:** Hair from the original pages after this change.

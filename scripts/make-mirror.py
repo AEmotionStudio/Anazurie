@@ -1,11 +1,12 @@
 """Copy the models Anazurie uses to a Hugging Face repository of our own.
 
-    stages/texture/.venv/bin/python scripts/make-mirror.py <account/repo> <folder with licence texts>
+    stages/texture/.venv/bin/python scripts/make-mirror.py <account/repo> <folder with licence texts> [folder of the mirror]...
 
 For the maintainer, not for users. The files are copied inside Hugging Face, at
 fixed versions, so only the few we made ourselves are uploaded from this
 computer. Afterwards stages/mirror.json lists every file with its size and
-SHA-256. Anazurie downloads from the mirror, and from the originals only when it fails.
+SHA-256. With folders named, only those are filled; the others and HY-Motion stay as
+they are. Anazurie downloads from the mirror, and from the originals only when it fails.
 
 HY-Motion's own weights go to a second repository, <account>/anazurie-hy-motion,
 because its licence applies only outside the EU, the UK and South Korea. Its page
@@ -16,6 +17,8 @@ from __future__ import annotations
 
 import json
 import sys
+import tarfile
+import tempfile
 from pathlib import Path
 
 from huggingface_hub import CommitOperationAdd, CommitOperationCopy, HfApi
@@ -37,6 +40,27 @@ QWEN_SMALL = ("Qwen/Qwen3-Embedding-0.6B", "97b0c614be4d77ee51c0cef4e5f07c00f9eb
 UNIMATE = ("Linzhan/UniMate", "12bbb516dea4216c4b3576f78fb5b459593061cd")
 FLAN = ("google/flan-t5-base", "7bcac572ce56db69c1ea7c8af255c5d7c9672fc2")
 ADAPTER = ("ubaada/kimodo-qwen3-0.6b-adapter", "96a6b9eb31a396d2c3600e874cada0a82a0ea94d")
+
+HAIRDECK = ("hyz317/HairDeck", "7d2e07c5b4b22fbffa2df58d20b242db035ed69c")
+MOCAP = ("kehong/MoCapAnythingV2-weights", "4b8c28e69aea9e39610264818d83153d59219bd6")
+GEOSAM = ("VAST-AI/GeoSAM2", "ba92f5f50418f2fe9af1078448b63176df13b1ee")
+T5 = ("google-t5/t5-base", "a9723ea7f1b39c1eae772870f3b547bf6ef7e6c1")
+FACE = ROOT / "stages/face/vendor"
+CLIPS = ROOT / "stages/animate/vendor/mesh2motion"
+
+
+def clips_archive() -> Path:
+    """The Mesh2Motion files that scripts/setup-library.sh takes from its repository, in one file."""
+    path = Path(tempfile.mkdtemp()) / "mesh2motion.tar"
+    with tarfile.open(path, "w") as tar:
+        for name in ("LICENSE-CC0.md", "manifest.json", "files.txt", "glb", "videos"):
+            for file in [CLIPS / name] if (CLIPS / name).is_file() else sorted(f for f in (CLIPS / name).rglob("*") if f.is_file()):
+                entry = tarfile.TarInfo(str(file.relative_to(CLIPS)))
+                entry.size, entry.mode = file.stat().st_size, 0o644
+                with file.open("rb") as f:
+                    tar.addfile(entry, f)
+    return path
+
 
 # folder: (title, licence, where it comes from, licence files {name in repo: name in the given folder},
 #          [(source repo and version, files; a name ending in / is a whole folder)], {name in repo: local file}, extra notice)
@@ -110,7 +134,30 @@ FOLDERS: dict[str, tuple] = {
                 "Attribution-NonCommercial 4.0 International License, https://creativecommons.org/licenses/by-nc/4.0/. These files are unchanged. NON-COMMERCIAL USE ONLY."),
     "flan-t5-base": ("FLAN-T5 base, the text encoder that UniMate uses", "Apache-2.0", "google/flan-t5-base", {"LICENSE": "apache2"},
                      [(FLAN, ["config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json", "spiece.model"])], {}, ""),
+    "hairdeck": ("HairDeck, point-cloud route, with Dora-VAE 1.1's shape encoder", "Apache-2.0", "hyz317/HairDeck and Seed3D/Dora-VAE-1.1", {"LICENSE": "hairdeck", "LICENSE-Dora": "apache2"},
+                 [(HAIRDECK, ["ckpt/pointcloud_model/model.safetensors", "ckpt/chain_model/model.safetensors", "ckpt/card_vae/model.safetensors", "ckpt/card_vae/stats.json",
+                              "ckpt/card_vae/latent_stats.json", "ckpt/card_vae/latent_stats_head.json", "data/token_stats.json", "data/token_stats_head.json", "data/spring/chain_stats_head.json"])],
+                 {"dora_vae_1_1_shape_model.safetensors": ROOT / "stages/hair/vendor/root/third_party/weights/dora_vae_1_1/dora_vae_1_1_shape_model.safetensors"},
+                 "dora_vae_1_1_shape_model.safetensors is a MODIFIED version: the shape encoder taken out of dora_vae_1_1.ckpt of https://huggingface.co/Seed3D/Dora-VAE-1.1 with HairDeck's own converter; "
+                 "the values are unchanged. The other files are unchanged."),
+    "mocapanything": ("MoCapAnything V2", "MIT", "kehong/MoCapAnythingV2-weights", {"LICENSE": "mocapanything"}, [(MOCAP, ["video2pos2rot_epoch60.pt"])], {},
+                      "This file is unchanged. Its page names the MIT License. Its makers' notice says that the animal motion data it learnt from is derived from Truebones Zoo and subject to Truebones' terms; see the end of LICENSE."),
+    # Its weights are the ones in hi3d/clip_vision already.
+    "dinov2-large": ("DINOv2 ViT-L/14, the picture reader of MoCapAnything (settings only; the weights are in hi3d/clip_vision)", "Apache-2.0", "facebook/dinov2-large", {"LICENSE": "dinov2"},
+                     [(("facebook/dinov2-large", "47b73eefe95e8d44ec3623f8890bd894b6ea2d6c"), ["config.json"])], {}, ""),
+    "t5-base": ("T5 base, the text reader of MoCapAnything", "Apache-2.0", "google-t5/t5-base", {"LICENSE": "apache2"}, [(T5, ["config.json", "model.safetensors", "tokenizer.json"])], {}, ""),
+    "geosam2": ("GeoSAM2", "Apache-2.0", "VAST-AI/GeoSAM2", {"LICENSE": "geosam2", "NOTICE": "geosam2.notice"}, [(GEOSAM, ["geosam2-bf16.pt"])], {}, ""),
+    "mediapipe-face": ("MediaPipe Face Landmarker, in ONNX", "Apache-2.0", "[yakhyo/mediapipe-face-mesh-onnx](https://github.com/yakhyo/mediapipe-face-mesh-onnx)", {}, [],
+                       {n: FACE / "mediapipe" / n for n in ("LICENSE", "face_detection_short_range.onnx", "face_landmarker_Nx3x256x256.onnx")}, ""),
+    "face-parsing": ("Face parsing, SegFormer-B2", "MIT; trained on CelebAMask-HQ, whose pictures are for non-commercial research only",
+                     "[yakhyo/face-parsing](https://github.com/yakhyo/face-parsing)", {}, [], {"LICENSE": FACE / "face-parsing/LICENSE", "segformer_b2.onnx": FACE / "face-parsing/segformer_b2.onnx"}, ""),
+    "ict-facekit": ("ICT-FaceKit Light, packed", "MIT", "[ICT-VGL/ICT-FaceKit](https://github.com/ICT-VGL/ICT-FaceKit)", {}, [], {"LICENSE": FACE / "ict/LICENSE", "ict_light.npz": FACE / "ict/ict_light.npz"},
+                    "ict_light.npz is a MODIFIED version: the neutral face and 53 expressions of ICT-FaceKit Light at commit da5f95a607f5e6b37755b38d3385d7f2853732e5, packed into one file by Anazurie (stages/face/pack_ict.py)."),
+    "nedo": ("NeDO", "Apache-2.0", "[zhojyu/nedo](https://github.com/zhojyu/nedo)", {"LICENSE": "nedo"}, [], {"2026-12-08.pt": ROOT / "stages/clothes/vendor/nedo/checkpoints/2026-12-08.pt"}, ""),
+    "mesh2motion": ("Mesh2Motion clips and their preview videos", "CC0 1.0 (clips); MIT (the program the videos come from)", "[Mesh2Motion/mesh2motion-app](https://github.com/Mesh2Motion/mesh2motion-app)", {"LICENSE-CC0.md": "mesh2motion", "LICENSE-MIT.md": "mesh2motion.mit"}, [],
+                    {f"mesh2motion-{(CLIPS / 'commit.txt').read_text().strip()[:12]}.tar": clips_archive}, ""),
 }
+# Not here: PartLLM, whose page names no licence, so nobody may pass it on; and programs (AutoRemesher, Hullyeah), which are not models.
 
 HY_MOTION = ("tencent/HY-Motion-1.0", "620dd559f8d964aac2f82f1204fe6a35ad8ad14d", "HY-Motion-1.0/latest.ckpt")
 HY_BODY = [f"assets/dump_wooden/{n}" for n in ("j_template.bin", "kintree.bin", "joint_names.json", "v_template.bin", "faces.bin", "skinWeights.bin",
@@ -177,9 +224,9 @@ def mirror_hy_motion(api: HfApi, repo: str, licence: bytes) -> list[dict]:
 
 
 def main() -> None:
-    if len(sys.argv) != 3:
+    if len(sys.argv) < 3 or not set(sys.argv[3:]) <= set(FOLDERS):
         sys.exit(__doc__)
-    repo, texts = sys.argv[1], Path(sys.argv[2])
+    repo, texts, only = sys.argv[1], Path(sys.argv[2]), sys.argv[3:]
     api = HfApi()
     api.create_repo(repo, repo_type="model", private=False, exist_ok=True)
     now = api.model_info(repo, files_metadata=True).siblings
@@ -215,8 +262,11 @@ def main() -> None:
                         operations.append(CommitOperationCopy(n, target, src_revision=revision, src_repo_id=source, src_repo_type="model"))
         for target, path in local.items():
             sources[f"{folder}/{target}"] = {}
-            if f"{folder}/{target}" not in have:
+            if f"{folder}/{target}" not in have and (not only or folder in only):
+                path = path() if callable(path) else path
                 operations.append(CommitOperationAdd(f"{folder}/{target}", str(path.resolve(strict=True))))
+        if only and folder not in only:
+            continue
         for target, text in licences.items():
             operations.append(CommitOperationAdd(f"{folder}/{target}", (texts / text).read_bytes()))
         if "NOTICE" in licences and notice:
@@ -242,8 +292,12 @@ def main() -> None:
     missing = set(sources) - {f["path"] for f in files}
     if missing:
         sys.exit(f"not in the mirror: {sorted(missing)}")
-    files.extend(mirror_hy_motion(api, f"{repo.split('/')[0]}/anazurie-hy-motion", (texts / "hy-motion").read_bytes()))
-    (ROOT / "stages" / "mirror.json").write_text(json.dumps({"repo": repo, "revision": info.sha, "files": files}, indent=1) + "\n")
+    listing = ROOT / "stages" / "mirror.json"
+    if only:
+        files.extend(f for f in json.loads(listing.read_text())["files"] if "in" in f)
+    else:
+        files.extend(mirror_hy_motion(api, f"{repo.split('/')[0]}/anazurie-hy-motion", (texts / "hy-motion").read_bytes()))
+    listing.write_text(json.dumps({"repo": repo, "revision": info.sha, "files": files}, indent=1) + "\n")
     print(f"{len(files)} files, {sum(f['size'] for f in files) / 1e9:.1f} GB; wrote stages/mirror.json")
 
 

@@ -2,6 +2,13 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-26: smaller and safer downloads
+
+- **Hair, Face, video motion, Pick parts and the ready-made clips now download from our mirror first,** and from their own pages when it fails, as the other models did already.
+- **Hair downloads 1.4 GB less,** and Face 141 MB less.
+
+PartLLM still comes from its own page only, because that page names no licence.
+
 ## 2026-12-26: no more skin on the shoulders
 
 - **Fixed: two skin-coloured spots on the shoulders of a jacket.** In the view from above, UltraTex took the edges of the collar for ears. Small spots in the views from above and below are now left out where a side shows another colour. The same rule took paw pads off a dog's chin. Texture takes 3 to 9 seconds longer.

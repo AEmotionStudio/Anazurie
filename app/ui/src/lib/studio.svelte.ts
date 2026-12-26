@@ -102,6 +102,8 @@ export class Studio {
   #extras = $state.raw<Partial<Record<ExtraKey, File>>>({});
   // The photo each extra was chosen for; "open": there was none yet, so it goes with the first; "ask": the user has to say.
   #chosenFor = $state.raw<Partial<Record<ExtraKey, File | "open" | "ask">>>({});
+  // How things stood before each file came in, for one that turns out to be unreadable.
+  #before = new WeakMap<File, { photos: File[]; extras: Partial<Record<ExtraKey, File>>; owners: Partial<Record<ExtraKey, File | "open" | "ask">>; old?: File }>();
   /** Why a slot did not take the last file it was given. */
   slotErrors = $state<Partial<Record<SlotKey, string>>>({});
   /** Where the last files went, when that is not where they were dropped. For an aria-live line. */
@@ -158,6 +160,9 @@ export class Studio {
   /** What to know about the mesh that will be sent although its preview failed, or "". */
   readonly meshWarning = $derived.by(() => (this.ownShape && this.meshProblem && !this.meshUseless ? `${this.mesh!.name}: ${this.meshProblem.text}` : ""));
 
+  #remember(file: File, old?: File) {
+    this.#before.set(file, { photos: this.photos, extras: this.#extras, owners: this.#chosenFor, old });
+  }
   #setPhotos(next: File[]) {
     const old = this.photos;
     const owners = { ...this.#chosenFor };
@@ -188,8 +193,10 @@ export class Studio {
     const why = all.map((f) => refusal(f, kindFor(slot))).filter(Boolean);
     const good = all.filter((f) => !refusal(f, kindFor(slot)));
     if (slot === "photos") {
+      for (const file of good) this.#remember(file);
       if (good.length) this.#setPhotos([...this.photos, ...good]);
     } else if (good.length) {
+      this.#remember(good[0], this.#extras[slot]);
       this.#setExtra(slot, good[0]);
       if (good.length > 1) why.push(`Only ${good[0].name} is used: there is room for one file here.`);
     }
@@ -205,6 +212,7 @@ export class Studio {
     this.notice = "";
     if (why) return;
     const at = old ? this.photos.indexOf(old) : 0;
+    this.#remember(file, this.photos[at]);
     this.#setPhotos(this.photos.length ? this.photos.map((p, i) => (i === at ? file : p)) : [file]);
   }
   /** `file`: which photo, when there are several; without it all of them. */
@@ -213,6 +221,27 @@ export class Studio {
     else this.#setExtra(slot, null);
     this.slotErrors[slot] = "";
     this.notice = "";
+  }
+  /** A chosen picture is none, whatever its name says: it is taken out again, what it replaced comes back, and the reason is given. */
+  unreadable(slot: SlotKey, file: File) {
+    if (!this.files(slot).includes(file)) return;
+    const said = this.slotErrors[slot];
+    const before = this.#before.get(file);
+    if (slot === "photos") {
+      const next = this.photos.flatMap((p) => (p !== file ? [p] : before?.old ? [before.old] : []));
+      this.#setPhotos(next);
+      // The photos are those from before it: so is what each extra belongs to.
+      if (before && next.length === before.photos.length && next.every((p, i) => p === before.photos[i])) {
+        const owners = { ...this.#chosenFor };
+        for (const key of Object.keys(owners) as ExtraKey[]) if (this.#extras[key] === before.extras[key]) owners[key] = before.owners[key];
+        this.#chosenFor = owners;
+      }
+    } else {
+      this.#setExtra(slot, before?.old ?? null);
+      if (before?.old) this.#chosenFor = { ...this.#chosenFor, [slot]: before.owners[slot] };
+    }
+    this.notice = "";
+    this.slotErrors[slot] = `${said ? `${said} ` : ""}${file.name} cannot be read as a picture. Use a PNG, JPEG or WebP picture.`;
   }
   /** The extras do belong to the photo there now: one of them, or all that ask. */
   confirm(slot?: ExtraKey) {

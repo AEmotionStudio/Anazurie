@@ -24,7 +24,7 @@
 <div class="place-for" bind:this={box}>
 {#if file}
   <div class="filled" class:several data-drop={slot}>
-    <img use:preview={file} alt={`${title}: ${file.name}`} />
+    <img use:preview={{ file, onbad: (bad) => studio.unreadable(slot, bad) }} alt={`${title}: ${file.name}`} />
     <div class="text">
       <strong>{label}</strong>
       <span class="name" title={file.name}>{file.name}</span>

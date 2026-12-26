@@ -161,3 +161,19 @@ def test_the_head_frame_goes_both_ways_and_the_face_is_covered_below_the_brows()
     assert not covers(at(-0.1, face_z + 0.02))[0]  # the forehead, above it
     assert not covers(at(-0.8, face_z - 0.2 * hairfind.W))[0]  # behind the face
     assert not covers(np.array([[2 * hairfind.W, hairfind.O[1] - 0.8 * hairfind.W, face_z]]))[0]  # beside the head
+
+
+def test_a_chin_under_a_beard_that_the_neck_holds():
+    """The beard is not among the head's triangles, so nothing is seen at the chin; its place in the picture is known all the same."""
+    from types import SimpleNamespace
+
+    side = np.linspace(-.5, .5, 21)
+    pos = np.array([[x, y, 0.1 * y] for y in side for x in side])
+    faces = np.array([t for r in range(20) for c in range(20) for k in [r * 21 + c] for t in ((k, k + 1, k + 22), (k, k + 22, k + 21))])
+    held = (pos[:, 1] > -.2).astype(float)
+    points = np.random.default_rng(0).uniform((300, 100), (700, 600), (478, 2))
+    points[hairfind.CHIN] = (512, 900)
+    points[hairfind.NOSE] = (512, 400)
+    head, presence = hairfind.find_head(pos, faces, None, None, held, SimpleNamespace(find=lambda picture: (points, 1.0)))
+    assert presence == 1.0 and head is not None and not head.found[hairfind.CHIN]
+    assert head.chin[1] < -.2 and abs(head.chin[0]) < .02 and head.width > 0

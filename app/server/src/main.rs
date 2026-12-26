@@ -188,6 +188,28 @@ fn overlay(base: &Map<String, Value>, over: &Value) -> Value {
     Value::Object(out)
 }
 
+/// Waits until this program is asked to stop: by Ctrl-C, by `kill`, or because its terminal was closed. Dying of one of
+/// these would leave the programs of a running step behind, with the graphics card.
+async fn asked_to_stop() {
+    use tokio::signal::unix::{signal, SignalKind};
+    // Started with `nohup`, it is meant to outlive the terminal.
+    let ignored = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| u64::from_str_radix(s.lines().find_map(|l| l.strip_prefix("SigIgn:"))?.trim(), 16).ok())
+        .is_some_and(|mask| mask & 1 != 0);
+    let wait = |kind: Option<SignalKind>| async move {
+        match kind.and_then(|k| signal(k).ok()) {
+            Some(mut signals) => _ = signals.recv().await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = wait(Some(SignalKind::terminate())) => {}
+        _ = wait((!ignored).then(SignalKind::hangup)) => {}
+    }
+}
+
 /// Start the job with `start`, then report its progress until it stops;
 /// Ctrl-C cancels it.
 async fn follow(hub: &Arc<Hub>, id: &str, start: impl FnOnce() -> Result<(), String>) -> Result<ExitCode, String> {
@@ -198,33 +220,30 @@ async fn follow(hub: &Arc<Hub>, id: &str, start: impl FnOnce() -> Result<(), Str
     start()?;
     let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
     let mut interrupted = false;
+    let mut stop = std::pin::pin!(asked_to_stop());
     loop {
-        // True when the job may have stopped and is worth looking at.
-        let check = tokio::select! {
+        tokio::select! {
             message = events.recv() => match message {
                 Ok(text) => {
                     watcher.message(&text, hub).iter().for_each(|l| term::log(l));
-                    true
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                     watcher.resync(hub).iter().for_each(|l| term::log(l));
-                    true
                 }
                 Err(_) => return Ok(ExitCode::FAILURE),
             },
+            // Looks at the job as well: its last event comes just before the queue is idle, with none after it.
             _ = tick.tick() => {
                 watcher.sample(&hub.root).await;
                 term::status(watcher.status(hub, None));
-                interrupted
             }
-            _ = tokio::signal::ctrl_c(), if !interrupted => {
+            _ = &mut stop, if !interrupted => {
                 interrupted = true;
                 term::log(&term::yellow("Stopping…"));
                 let _ = hub.cancel(id);
-                true
             }
-        };
-        let Some(job) = hub.get(id).filter(|_| check) else { continue };
+        }
+        let Some(job) = hub.get(id) else { continue };
         if job.status.is_active() || !hub.is_idle() {
             continue;
         }
@@ -299,7 +318,7 @@ async fn serve(hub: Arc<Hub>, port: u16) -> Result<(), String> {
     let stop = {
         let hub = hub.clone();
         async move {
-            let _ = tokio::signal::ctrl_c().await;
+            asked_to_stop().await;
             term::log(&term::yellow("Stopping…"));
             hub.cancel_all();
             hub.downloads.stop();

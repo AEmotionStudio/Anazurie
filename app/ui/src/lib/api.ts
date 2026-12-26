@@ -291,4 +291,3 @@ export function addWeapon(job: string, from: File | string) {
   else form.append("file", from);
   return call<{ weapon: string; name: string }>(`/api/jobs/${job}/weapon`, { method: "POST", body: form });
 }
-export const removeWeapon = (job: string) => call<{ weapon: string }>(`/api/jobs/${job}/weapon`, { method: "DELETE" });

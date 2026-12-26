@@ -91,8 +91,11 @@ def find_head(pos: np.ndarray, faces: np.ndarray, uv: np.ndarray | None, texture
     if points is None:
         return None, presence
     at, found = front.at(np.asarray(points), pos)
-    if found.sum() < 100 or not (found[CHIN] and found[NOSE]):
+    if found.sum() < 100 or not found[NOSE]:
         return None, presence
+    if not found[CHIN]:  # under a beard that hangs from the neck, and so is not among the head's triangles
+        near = np.nonzero(found)[0][np.argmin(np.linalg.norm(np.asarray(points)[found] - np.asarray(points)[CHIN], axis=1))]
+        at[CHIN] = [*front.from_px(np.asarray(points)[CHIN]), at[near][2]]
     chin, nose = at[CHIN], at[NOSE]
     face = at[found]
     across = float(np.ptp(face[:, 0]))

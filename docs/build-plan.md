@@ -2593,3 +2593,32 @@ Animal motion kept from before is written again the next time Clips runs, as its
 
 **Not checked:** birds, snakes and the dragon through the whole step with the new wording (flying, swimming and slithering are worded as before); a walk with "Loops stay on the spot" off.
 Scripts and pictures: `3DStudio-trials/fox-walk/`.
+
+## Release test (2026-12-26)
+
+Every step, model and export format once, on an RTX 4070 with 12 GB: the benchmark with six characters, 44 cases of single choices, the page in Chromium with real runs, faults caused on purpose, and the exports opened in Blender, three.js and Unity. What was fixed is in `CHANGELOG.md`; what was left alone is in `TODO.md`, group 10.
+
+**Benchmark** (businessman, dancer, wizard, crossed, dog, snake) against `benchmark/baseline.json` of 2026-12-20. All six finished without a warning. The low-poly model lies nearer to the detailed one on all six. Five took 170 to 215 s longer, about 2 minutes of it for `lato2_parts`, the default since 2026-12-21.
+
+| Torn edges | Baseline | Now | The same job with plain `lato2` |
+|---|---|---|---|
+| Dancer | 0.0214 | 0.0329 | 0.0199 |
+| Wizard | 0.0124 | 0.0262 | not measured |
+| Businessman | 0.0056 | 0.0059 | |
+| Crossed arms | 0.0075 | 0.0080 | |
+| Snake | 0.0124 | 0.0000 | |
+
+So the dancer's extra torn edges come from the triangles of `lato2_parts` in the skirt. The stretched area hardly grew.
+
+**Causes worth knowing**
+
+- `studio run` hung because the program that follows a job asked for its state only when told of a change, and the last change can come just before the queue is idle. It now asks once a second as well.
+- A robe that goes in between the boots at its hem met the rule for the pelvis (`classify` in `stages/clothes/clothfind.py`). For a run of skirt longer than half the leg, most of it has to go in, not only its end: trousers in one piece do so all the way, the robe over its lowest third. Over the 26 rigged benchmark models with legs only that wizard changed (0 to 1,783 points of cloth).
+- The dog's hind legs share one joint at the hips, and one leg has a second. Shared joints are now left out leg by leg, joints in the middle for both legs together (`four_legged` in `stages/rig/beastnames.py`). Three of its four tries went from 11 to 12 right names; no other animal changed.
+- The skin-coloured spots on the businessman's shoulders are painted, not projected: in UltraTex's view from above, the edges of the collar became ears.
+- With a red picture for one side, a blue one for the other and a green back, the sides came out right but the back was mixed. The back picture alone coloured the back as it should. Pictures that contradict each other confuse the painter.
+
+**Checked by hand on the page:** drag a bone, Apply, a clip from the library, the other version and back, pick a part and cut it out, each pause with accept and another try, cancel while waiting and while running, the server stopped in the middle and gone on from there.
+
+**Not checked:** VecShape (left out on purpose), a second computer or another graphics card, Unreal and Godot themselves, and the downloads of PartLLM, GeoSAM2 and MoCapAnything from nothing in this test.
+Scripts, logs and pictures: `3DStudio-trials/release-test/`.

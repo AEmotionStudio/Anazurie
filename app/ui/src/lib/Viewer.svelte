@@ -193,14 +193,18 @@
   let armTool = $state<"translate" | "rotate">("translate");
   let armSize = $state(100);
   let armMoved = $state(false);
-  let armFrom: { position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 } | null = null;
+  type Pose = { position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 };
+  let armHome: Pose | null = null; // as the model was loaded: what `grip` describes
+  let armFrom: Pose | null = null; // as the tool was opened: what Cancel goes back to
+  const poseOf = (o: THREE.Object3D): Pose => ({ position: o.position.clone(), quaternion: o.quaternion.clone(), scale: o.scale.clone() });
 
   function startArming() {
     if (!renderer || !model || !weapon || recording) return;
     play(-1);
-    armFrom = { position: weapon.position.clone(), quaternion: weapon.quaternion.clone(), scale: weapon.scale.clone() };
+    armFrom = poseOf(weapon);
     armSize = 100;
-    armMoved = false;
+    // Still where it was dragged when an earlier Apply was refused.
+    armMoved = !!armHome && !(weapon.position.equals(armHome.position) && weapon.quaternion.equals(armHome.quaternion) && weapon.scale.equals(armHome.scale));
     handles = new TransformControls(camera, renderer.domElement);
     handles.setSpace("local");
     handles.setMode(armTool);
@@ -230,16 +234,16 @@
     draw();
   }
 
-  /** The grip the weapon is in now: its bone's change since the start, put onto the grip it was made with. */
+  /** The grip the weapon is in now: its bone's change since the model was loaded, put onto the grip it was made with. */
   function armed(): Grip | null {
-    if (!weapon || !armFrom || !grip) return null;
-    const change = weapon.quaternion.clone().multiply(armFrom.quaternion.clone().invert());
+    if (!weapon || !armHome || !grip) return null;
+    const change = weapon.quaternion.clone().multiply(armHome.quaternion.clone().invert());
     const turn = change.multiply(new THREE.Quaternion(...grip.turn)).normalize();
     const round = (x: number) => Math.round(x * 1e6) / 1e6;
     return {
       at: weapon.position.toArray().map(round) as [number, number, number],
       turn: turn.toArray().map(round) as [number, number, number, number],
-      size: round(grip.size * (weapon.scale.x / armFrom.scale.x)),
+      size: round(grip.size * (weapon.scale.x / armHome.scale.x)),
     };
   }
 
@@ -511,12 +515,13 @@
     return picture;
   }
 
-  /** Record one full turn of the model and download it as a video. Resolves to false when the browser cannot record. */
+  /** Record one full turn of the model and download it as a video. Resolves to false when the browser cannot record. Another model in the view ends it without a file. */
   export async function turntable(name = "model", seconds = 6): Promise<boolean> {
     if (!renderer || phase !== "ready" || recording) return false;
     const type = ["video/webm;codecs=vp9", "video/webm"].find((t) => window.MediaRecorder?.isTypeSupported(t));
     if (!type) return false;
     const canvas = renderer.domElement;
+    const filmed = loadId;
     const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: type, videoBitsPerSecond: 8_000_000 });
     const chunks: Blob[] = [];
     recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
@@ -530,6 +535,7 @@
     const began = performance.now();
     await new Promise<void>((resolve) => {
       const step = (time: number) => {
+        if (loadId !== filmed) return resolve();
         const turn = Math.min(1, (time - began) / (seconds * 1000));
         camera.position.copy(controls.target).add(offset.clone().applyAxisAngle(up, turn * Math.PI * 2));
         camera.lookAt(controls.target);
@@ -545,6 +551,10 @@
     scene.background = null;
     controls.enabled = true;
     recording = false;
+    if (loadId !== filmed) {
+      draw();
+      return true;
+    }
     camera.position.copy(controls.target).add(offset);
     draw();
     save(new Blob(chunks, { type: "video/webm" }), `${name}-turntable.webm`);
@@ -652,6 +662,7 @@
           const g = mesh.geometry;
           count += (g.index ? g.index.count : g.attributes.position.count) / 3;
         });
+        armHome = weapon && poseOf(weapon);
         faces = Math.round(count);
         findParts(model);
         const only = [...originals.keys()];
@@ -696,6 +707,16 @@
     );
   }
 
+  /** The soft light from all sides, drawn on the graphics card. */
+  function lightRoom() {
+    const pmrem = new THREE.PMREMGenerator(renderer!);
+    const lamps = new RoomEnvironment();
+    room = pmrem.fromScene(lamps, 0.04);
+    scene.environment = room.texture;
+    lamps.dispose();
+    pmrem.dispose();
+  }
+
   onMount(() => {
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -709,12 +730,14 @@
     host.appendChild(renderer.domElement);
 
     scene = new THREE.Scene();
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const lamps = new RoomEnvironment();
-    room = pmrem.fromScene(lamps, 0.04);
-    scene.environment = room.texture;
-    lamps.dispose();
-    pmrem.dispose();
+    lightRoom();
+    // The browser can take the graphics away, for instance when a job needs the card's memory. three.js sends the model
+    // again by itself, but not what was drawn on the card: without its light the model would stay black.
+    const restored = () => {
+      lightRoom();
+      draw();
+    };
+    renderer.domElement.addEventListener("webglcontextrestored", restored);
 
     camera = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
     camera.position.set(1, 0.6, 2.2);
@@ -750,6 +773,7 @@
       cancelAnimationFrame(frame); // closing an open tool asks for one more
       controls.dispose();
       for (const m of [clay, normals, wire]) m.dispose();
+      renderer?.domElement.removeEventListener("webglcontextrestored", restored);
       room?.dispose();
       renderer?.dispose();
       renderer?.forceContextLoss(); // the browser keeps only a few contexts, and drops the oldest when there are more

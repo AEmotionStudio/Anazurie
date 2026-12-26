@@ -2,6 +2,24 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-26: faults found in the release test
+
+Every step, model and export was run at least once before the release. What came to light is fixed:
+
+- **Fixed: `studio run`, `rerun` and `continue` could wait for ever** although the job was finished.
+- **Fixed: cancelling an export, or a step right after a pause, marked a finished job as cancelled.** The job is now as it was before. If a job that was waiting cannot go on after a restart, it keeps its results and says why.
+- **Fixed: programs could stay on the graphics card** after the server was killed or its terminal closed. Closing the terminal now stops the step properly, and the next start ends whatever is left of an interrupted job.
+- **A step is also run once more when ComfyUI ends before the work is handed to it,** or when a part of Shape is ended from outside.
+- **Fixed: Loose cloth took a robe to the ankles for the hips** and left it stiff when the robe goes in between the boots.
+- **Fixed: Hair and Face put the chin at the end of a long beard.**
+- **Fixed: some dogs had a hind leg with wrong or missing bone names,** because both legs share a joint at the hips. If not all legs can be told apart, the names are now left as they were.
+- **Fixed: "Move" lost your first change** when you moved a weapon again after an Apply that was refused, and a new seed for Skeleton took the weapon away. Each weapon is now a file of its own, so the version before keeps its weapon.
+- **Fixed: a picture that cannot be opened took the place of a good one.** The page now says so and keeps the one before.
+- **Fixed: the 3D view stayed dark** after the graphics card had reset it, and a turntable went on recording when you chose another model.
+- **Texture says in plain words when a model has no UVs** and Make UVs is set to "never".
+
+For a robe that stayed stiff, run Loose cloth again; for a dog's names, Skeleton; for a long beard, Face and Hair.
+
 ## 2026-12-26: animals walk properly
 
 - **Fixed: an animal hardly moved its legs when its clip named it,** as in "A fox walks forward". Only some names, such as dog and horse, were understood; now any animal can be named, or called "it".

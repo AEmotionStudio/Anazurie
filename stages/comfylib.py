@@ -145,6 +145,8 @@ class Comfy:
                 submitted = http("POST", f"{self.base}/prompt", {"prompt": workflow, "client_id": client_id})
             except urllib.error.HTTPError as error:
                 raise SystemExit(f"{stage.name}: ComfyUI rejected the workflow:\n" + describe_errors(json.loads(error.read() or b"{}")))
+            except (urllib.error.URLError, ConnectionError, TimeoutError) as error:
+                raise crashed(f"{stage.name}: ComfyUI did not take the workflow ({error}); see comfy.log")
             if submitted.get("node_errors"):
                 raise SystemExit(f"{stage.name}: ComfyUI rejected the workflow:\n" + describe_errors(submitted))
             prompt_id = submitted["prompt_id"]

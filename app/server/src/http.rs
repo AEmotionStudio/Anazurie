@@ -61,7 +61,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/jobs/{id}/slim", post(slim_job))
         .route("/api/jobs/{id}/clips", get(job_clips).post(add_clips).layer(DefaultBodyLimit::max(200 * 1024 * 1024)))
         .route("/api/jobs/{id}/clips/{name}", delete(remove_clip))
-        .route("/api/jobs/{id}/weapon", post(add_weapon).delete(remove_weapon).layer(DefaultBodyLimit::max(200 * 1024 * 1024)))
+        .route("/api/jobs/{id}/weapon", post(add_weapon).layer(DefaultBodyLimit::max(200 * 1024 * 1024)))
         .route("/api/jobs/{id}/pick", post(pick_part).delete(stop_picking))
         .route("/api/jobs/{id}/cancel", post(cancel_job))
         .route("/api/jobs/{id}/run", post(rerun_job))
@@ -297,11 +297,9 @@ async fn remove_clip(State(app): Shared, Path((id, name)): Path<(String, String)
     Ok(Json(clip_list(&dir)))
 }
 
-/// Where a job keeps the weapon its character holds, as the rig stage's `weapon` setting names it.
-const WEAPON: &str = "input/weapon/weapon.glb";
-
 /// Give the job's character a weapon to hold: a GLB file (a `file` field) or another job's game model (a `from` field
-/// naming the job). The rig stage puts it in the hand once its `weapon` setting names it.
+/// naming the job). The rig stage puts it in the hand once its `weapon` setting names it. Each weapon is a file of its own,
+/// so that going back to an earlier version of the job finds the one it had.
 async fn add_weapon(State(app): Shared, Path(id): Path<String>, mut form: Multipart) -> Result<Json<Value>, ApiError> {
     let dir = app.hub.job_dir(&id).ok_or_else(not_found)?;
     let mut kept = None;
@@ -329,16 +327,17 @@ async fn add_weapon(State(app): Shared, Path(id): Path<String>, mut form: Multip
         }
     }
     let (data, name) = kept.ok_or_else(|| bad("no weapon was sent"))?;
-    let path = dir.join(WEAPON);
-    std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| bad(e.to_string()))?;
-    std::fs::write(&path, data).map_err(|e| bad(e.to_string()))?;
-    Ok(Json(json!({ "weapon": WEAPON, "name": name })))
-}
-
-async fn remove_weapon(State(app): Shared, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
-    let dir = app.hub.job_dir(&id).ok_or_else(not_found)?;
-    let _ = std::fs::remove_file(dir.join(WEAPON));
-    Ok(Json(json!({ "weapon": "" })))
+    let folder = dir.join("input/weapon");
+    std::fs::create_dir_all(&folder).map_err(|e| bad(e.to_string()))?;
+    let used = app.hub.weapons(&id);
+    for old in std::fs::read_dir(&folder).map_err(|e| bad(e.to_string()))?.flatten() {
+        if !used.contains(&format!("input/weapon/{}", old.file_name().to_string_lossy())) {
+            let _ = std::fs::remove_file(old.path());
+        }
+    }
+    let weapon = format!("input/weapon/{}.glb", jobs::now_ms());
+    std::fs::write(dir.join(&weapon), data).map_err(|e| bad(e.to_string()))?;
+    Ok(Json(json!({ "weapon": weapon, "name": name })))
 }
 
 #[derive(Deserialize)]

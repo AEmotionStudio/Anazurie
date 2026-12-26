@@ -50,7 +50,7 @@
   {#if draft}
     <button type="button" class="frame draft" class:on={ui.making} aria-current={ui.making ? "true" : undefined} title="Your next model, not started yet" onclick={() => ui.show("new")}>
       {#if studio.source === "photos" && studio.photos[0]}
-        <img class="mini" use:preview={studio.photos[0]} alt="" />
+        <img class="mini" use:preview={{ file: studio.photos[0] }} alt="" />
       {:else}<span class="mini"><Icon name={studio.source === "text" ? "pencil" : "view"} /></span>{/if}
       <span class="name">Next model</span>
       <span class="state">Not started</span>

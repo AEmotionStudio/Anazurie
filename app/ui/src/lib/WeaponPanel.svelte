@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addWeapon, removeWeapon, type Job } from "./api";
+  import { addWeapon, type Job } from "./api";
 
   // A weapon for the character to hold: a GLB file, or the game model of another job. `onchange` runs the Rig step
   // again with these settings. `onplace` opens the tool of the view that moves the weapon.
@@ -23,17 +23,8 @@
     busy = false;
   }
 
-  async function drop() {
-    busy = true;
-    problem = "";
-    try {
-      await removeWeapon(job.id);
-      onchange({ weapon: "", weapon_grip: "" });
-    } catch (error) {
-      problem = error instanceof Error ? error.message : String(error);
-    }
-    busy = false;
-  }
+  // The file stays: Cancel or the earlier version may bring the weapon back.
+  const drop = () => onchange({ weapon: "", weapon_grip: "" });
 </script>
 
 <div class="weapon">

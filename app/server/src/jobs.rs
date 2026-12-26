@@ -226,7 +226,7 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-fn now_ms() -> u64 {
+pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
@@ -372,7 +372,7 @@ impl Hub {
                         Use the page, or stop the other one first."
                 .into());
         }
-        let (mut jobs, mut unreadable) = (BTreeMap::new(), Vec::new());
+        let (mut jobs, mut unreadable, mut interrupted) = (BTreeMap::new(), Vec::new(), Vec::new());
         for entry in std::fs::read_dir(&jobs_dir).map_err(|e| e.to_string())?.flatten() {
             let file = entry.path().join("job.json");
             let Ok(text) = std::fs::read_to_string(&file) else { continue };
@@ -387,6 +387,7 @@ impl Hub {
             // A job that was only waiting keeps its place (see `requeue_waiting`).
             if job.status == Status::Running || (job.status == Status::Queued && job.waiting.is_none()) {
                 job.status = Status::Failed;
+                interrupted.push(format!("studio-{}-*.scope", job.id));
                 for state in job.stages.values_mut() {
                     if state.status == Status::Running {
                         state.status = Status::Failed;
@@ -421,6 +422,16 @@ impl Hub {
             programs: tokio::sync::Mutex::new(()),
             picker: Default::default(),
         };
+        // The programs of a step outlive a server that was killed, and would keep the graphics card.
+        if !interrupted.is_empty() {
+            let _ = std::process::Command::new("systemctl")
+                .args(["--user", "kill", "--signal", "SIGKILL"])
+                .args(interrupted)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
         let ids: Vec<String> = hub.lock().jobs.keys().cloned().collect();
         for id in ids {
             hub.update(&id, |_| {});
@@ -582,6 +593,13 @@ impl Hub {
         Ok(())
     }
 
+    /// The weapon files that a job, its kept version or the version it goes back to on Cancel names.
+    pub fn weapons(&self, id: &str) -> Vec<String> {
+        let Some(job) = self.get(id) else { return Vec::new() };
+        let all = [Some(&job.params), job.previous.as_ref().map(|p| &p.params), job.waiting.as_ref().and_then(|w| w.params.as_ref())];
+        all.into_iter().flatten().filter_map(|p| Some(p.get("rig")?.get("weapon")?.as_str()?.to_string())).collect()
+    }
+
     /// Queue a job: all stages, or the stages from `from` onward. With `resume`,
     /// the job goes on from the pause it is waiting at instead of pausing there again.
     pub fn enqueue(&self, id: &str, from: Option<&str>, resume: bool) -> Result<(), String> {
@@ -612,8 +630,18 @@ impl Hub {
             if let Some(job) = self.lock().jobs.get_mut(&id) {
                 job.status = w.was;
             }
-            if let Err(why) = self.enqueue_at(&id, w.from.as_deref(), w.resume, false, w.params) {
+            if let Err(why) = self.enqueue_at(&id, w.from.as_deref(), w.resume, false, w.params.clone()) {
                 self.update(&id, |j| {
+                    if !j.stages.values().any(|s| s.status == Status::Queued) {
+                        // Its results are all there: it is as it was, and says why it did not run again.
+                        j.waiting = None;
+                        j.params = w.params.unwrap_or_else(|| std::mem::take(&mut j.params));
+                        let first = w.from.as_ref().and_then(|name| j.stages.get_mut(name));
+                        if let Some(s) = first {
+                            s.warnings.push(format!("It could not run again after the restart: {why}"));
+                        }
+                        return;
+                    }
                     j.status = Status::Failed;
                     j.waiting = None;
                     if let Some(s) = j.stages.values_mut().find(|s| s.status == Status::Queued) {
@@ -1038,6 +1066,22 @@ impl Hub {
     async fn run_job(&self, turn: &Turn) {
         let Some(cancel) = self.lock().running.as_ref().map(|(_, c)| c.clone()) else { return };
         let (id, steps) = (turn.id.as_str(), &turn.steps);
+        let mut before = self.get(id).and_then(|mut j| {
+            let w = j.waiting.take().filter(|w| w.was != Status::Pending)?;
+            // Not a pause at a step that was switched off: the job went on from there by itself, and there is nothing to look at.
+            if w.was == Status::Review && j.stages.values().any(|s| s.status == Status::Review && s.skipped) {
+                return None;
+            }
+            Some((w.was, w.params.unwrap_or(j.params), j.stages))
+        });
+        let began = SystemTime::now();
+        // The stages' notes of what they made: they go before the steps run, and come back with the results on Cancel.
+        let dir = self.root.join("jobs").join(id);
+        let mut notes: BTreeMap<&str, Vec<(PathBuf, Vec<u8>)>> = BTreeMap::new();
+        for m in self.manifests[turn.start..].iter().filter(|_| before.is_some()) {
+            let files = ["params.json", "result.json"].map(|f| dir.join(&m.name).join(f));
+            notes.insert(&m.name, files.into_iter().filter_map(|f| std::fs::read(&f).ok().map(|text| (f, text))).collect());
+        }
         let aside = match self.set_aside(turn) {
             Ok(aside) => aside,
             Err(why) => {
@@ -1087,6 +1131,35 @@ impl Hub {
         if outcome == Status::Cancelled && aside && !made_something && self.exchange(id).is_ok() {
             let _ = std::fs::remove_dir_all(self.root.join("jobs").join(id).join(PREVIOUS));
             self.update(id, |j| j.previous = None);
+            return;
+        }
+        // The same where nothing had to be set aside: after a pause, for an export, or for steps that had made nothing.
+        if outcome == Status::Cancelled
+            && !aside
+            && !made_something
+            && let Some((was, params, mut stages)) = before.take()
+        {
+            // Written over by the step that was stopped, a file may be cut short.
+            let whole = |rel: &String| std::fs::metadata(dir.join(rel)).and_then(|m| m.modified()).is_ok_and(|at| at < began);
+            for m in &self.manifests[turn.start..] {
+                let Some(s) = stages.get_mut(&m.name) else { continue };
+                let had = s.outputs.len();
+                s.outputs.retain(|_, rel| whole(rel));
+                // Exports stand each for itself; the results of any other step are of use only together.
+                if s.outputs.len() < had && (m.name != EXPORT || s.outputs.is_empty()) {
+                    s.outputs.clear();
+                    s.status = Status::Cancelled;
+                }
+                if s.status == Status::Queued {
+                    s.status = Status::Cancelled;
+                }
+                if matches!(s.status, Status::Done | Status::Review) {
+                    for (file, text) in notes.remove(m.name.as_str()).unwrap_or_default() {
+                        let _ = std::fs::create_dir_all(dir.join(&m.name)).and_then(|_| std::fs::write(file, text));
+                    }
+                }
+            }
+            self.update(id, |j| (j.status, j.params, j.stages) = (was, params, stages));
             return;
         }
         // An export that worked does not make up for an earlier stage that failed.
@@ -1193,6 +1266,8 @@ impl Hub {
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
+                // Ctrl-C or a closed terminal reaches the server alone, which then stops the step in good order.
+                .process_group(0)
                 .kill_on_drop(true);
             let mut child = match cmd.spawn() {
                 Ok(child) => child,
@@ -1217,6 +1292,7 @@ impl Hub {
             let (mut out_open, mut err_open, mut stopping) = (true, true, false);
             let mut last_error_line: Option<String> = None;
             let mut again = None;
+            let mut later: Option<tokio::task::JoinHandle<()>> = None;
             while out_open || err_open {
                 tokio::select! {
                     line = read_line(&mut out, &mut out_buf), if out_open => match line {
@@ -1256,14 +1332,28 @@ impl Hub {
                                 tokio::time::sleep(Duration::from_secs(10)).await;
                                 stop_unit(&unit, "SIGKILL").await;
                             });
-                        } else {
-                            let _ = child.start_kill();
+                        } else if let Some(group) = child.id() {
+                            stop_group(group, "TERM").await;
+                            later = Some(tokio::spawn(async move {
+                                tokio::time::sleep(Duration::from_secs(10)).await;
+                                stop_group(group, "KILL").await;
+                            }));
                         }
                     },
                     else => break,
                 }
             }
+            let group = child.id();
             let exit = child.wait().await;
+            if let Some(later) = later {
+                later.abort();
+            }
+            if !scoped
+                && !exit.as_ref().is_ok_and(|code| code.success())
+                && let Some(group) = group
+            {
+                stop_group(group, "KILL").await;
+            }
             if scoped && !exit.as_ref().is_ok_and(|code| code.success()) {
                 // A program the stage had started outlives it when it crashes, and would keep the graphics card.
                 stop_unit(&unit, "SIGKILL").await;
@@ -1378,6 +1468,17 @@ pub async fn has_systemd_run() -> bool {
         .status()
         .await
         .is_ok_and(|s| s.success())
+}
+
+/// The same without systemd: a step and the programs it started, which are one process group.
+async fn stop_group(group: u32, signal: &str) {
+    let _ = Command::new("sh")
+        .args(["-c", &format!("kill -s {signal} -- -{group}")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .await;
 }
 
 async fn stop_unit(unit: &str, signal: &str) {
@@ -1617,6 +1718,125 @@ mod tests {
         until(&hub, &id, |j| j.status == Status::Done).await;
         assert_eq!(made(&hub, &id, "previous/two"), "{}{}");
         std::fs::remove_dir_all(&hub.root).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cancelling_an_export_leaves_the_job_finished() {
+        let hub = hub("cancelexport");
+        hub.spawn_worker();
+        let id = job(&hub);
+        hub.enqueue(&id, None, false).unwrap();
+        until(&hub, &id, |j| j.status == Status::Done).await;
+        std::fs::write(hub.root.join("slow-export"), "").unwrap();
+        hub.rerun(&id, "export", &seed("export", 7)).unwrap();
+        until(&hub, &id, |j| j.stages["export"].status == Status::Running).await;
+        hub.cancel(&id).unwrap();
+        let back = until(&hub, &id, |j| !j.status.is_active()).await;
+        assert_eq!(back.status, Status::Done, "{back:?}");
+        assert!(back.params.get("export").is_none() && back.stages["export"].outputs.contains_key("mesh"));
+
+        // A job that never got anywhere is just cancelled, the first time and the second; none of its steps waits.
+        std::fs::write(hub.root.join("slow-one"), "").unwrap();
+        let new = job(&hub);
+        for _ in 0..2 {
+            hub.enqueue(&new, None, false).unwrap();
+            until(&hub, &new, |j| j.stages.get("one").is_some_and(|s| s.status == Status::Running)).await;
+            hub.cancel(&new).unwrap();
+            let back = until(&hub, &new, |j| !j.status.is_active()).await;
+            assert_eq!(back.status, Status::Cancelled);
+            assert!(back.stages.values().all(|s| s.status == Status::Cancelled), "{back:?}");
+        }
+        std::fs::remove_dir_all(&hub.root).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cancelling_ends_the_programs_a_step_started() {
+        let hub = hub("cancelgroup");
+        std::fs::write(hub.root.join("stages/one/run.sh"), "#!/bin/sh\nsleep 60\ntrue\n").unwrap();
+        hub.spawn_worker();
+        let id = job(&hub);
+        hub.enqueue(&id, None, false).unwrap();
+        until(&hub, &id, |j| j.stages["one"].status == Status::Running).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        hub.cancel(&id).unwrap();
+        // The program it waits for holds its output open: as long as that runs, the job would not end.
+        assert_eq!(until(&hub, &id, |j| !j.status.is_active()).await.status, Status::Cancelled);
+        std::fs::remove_dir_all(&hub.root).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_result_that_comes_back_can_be_used() {
+        let hub = hub("cancelnotes");
+        hub.spawn_worker();
+        let id = job(&hub);
+        hub.enqueue(&id, None, false).unwrap();
+        until(&hub, &id, |j| j.status == Status::Done).await;
+        // Stopped in `two` with a new `one`: the version set aside has more in it, so the next run sets nothing aside.
+        for (slow, step, new) in [("slow-two", "two", 7), ("slow-one", "one", 8)] {
+            std::fs::write(hub.root.join(slow), "").unwrap();
+            hub.rerun(&id, "one", &seed("one", new)).unwrap();
+            until(&hub, &id, |j| j.stages[step].status == Status::Running).await;
+            hub.cancel(&id).unwrap();
+            until(&hub, &id, |j| !j.status.is_active()).await;
+            std::fs::remove_file(hub.root.join(slow)).unwrap();
+        }
+        let back = hub.get(&id).unwrap();
+        let dir = hub.root.join("jobs").join(&id).join("one");
+        assert_eq!((back.status, back.stages["one"].status, back.stages["two"].status), (Status::Cancelled, Status::Done, Status::Cancelled), "{back:?}");
+        assert!(dir.join("result.json").is_file());
+        assert!(std::fs::read_to_string(dir.join("params.json")).unwrap().contains('7'));
+        std::fs::remove_dir_all(&hub.root).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cancelling_after_a_pause_that_was_switched_off_asks_nothing() {
+        let first = hub("cancelpause");
+        let root = first.root.clone();
+        drop(first);
+        let one = root.join("stages/one/stage.toml");
+        let text = std::fs::read_to_string(&one).unwrap() + "[[settings]]\nkey = \"enabled\"\ntype = \"bool\"\ndefault = false\n[pause]\nlabel = \"l\"\nmessage = \"m\"\naccept = \"a\"\n";
+        std::fs::write(&one, text).unwrap();
+        std::fs::remove_file(root.join("stages/one/run.sh")).unwrap();
+        std::fs::write(root.join("slow-two"), "").unwrap();
+        let hub = open_again(&root);
+        hub.spawn_worker();
+        let (id, _) = hub.new_job_dir().unwrap();
+        hub.register(&id, "test", Map::new(), &[], None, true);
+        hub.enqueue(&id, None, false).unwrap();
+        until(&hub, &id, |j| j.stages.get("two").is_some_and(|s| s.status == Status::Running)).await;
+        hub.cancel(&id).unwrap();
+        let back = until(&hub, &id, |j| !j.status.is_active()).await;
+        assert_eq!(back.status, Status::Cancelled, "{back:?}");
+        std::fs::remove_dir_all(&hub.root).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_waiting_rerun_that_cannot_go_on_says_so() {
+        let first = hub("requeue");
+        first.spawn_worker();
+        let id = job(&first);
+        first.enqueue(&id, None, false).unwrap();
+        until(&first, &id, |j| j.status == Status::Done).await;
+        // A copy: the worker of the first one keeps its folder locked.
+        let root = first.root.with_extension("copy");
+        let _ = std::fs::remove_dir_all(&root);
+        copy_folder(&first.root, &root).unwrap();
+        std::fs::remove_dir_all(&first.root).unwrap();
+        // As a server leaves it that was stopped while the rerun waited; meanwhile its input is gone.
+        let two = root.join("stages/two/stage.toml");
+        let text = std::fs::read_to_string(&two).unwrap().replace("[[settings]]", "[[inputs]]\nkey = \"mesh\"\nfrom = \"one\"\noutput = \"mesh\"\n[[settings]]");
+        std::fs::write(&two, text).unwrap();
+        let hub = open_again(&root);
+        hub.rerun(&id, "two", &seed("two", 7)).unwrap();
+        drop(hub);
+        std::fs::remove_file(root.join("jobs").join(&id).join("one/made.txt")).unwrap();
+        let hub = open_again(&root);
+        hub.requeue_waiting();
+        let back = hub.get(&id).unwrap();
+        assert_eq!((back.status, hub.queue_len()), (Status::Done, 0));
+        assert!(back.params.get("two").is_none() && back.waiting.is_none());
+        assert!(back.stages["two"].warnings.iter().any(|w| w.contains("could not run again")), "{back:?}");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]

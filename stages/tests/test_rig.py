@@ -171,6 +171,42 @@ def test_an_animals_bones_are_named_by_their_places(tmp_path):
         assert name_beast(other, convention) and len(set(other.names)) == len(other.names) and not humanoid(other, convention)[0]
 
 
+def test_hind_legs_that_share_a_joint_at_the_hips(tmp_path):
+    """Both legs of a dog hung from one more joint in the middle, and one of them from a second at the same place: the names went to those."""
+    from beastnames import four_legged
+
+    bones = []
+    for name, parent, *line in beast():
+        if name in ("LeftUpLeg", "RightUpLeg"):
+            if name == "LeftUpLeg":
+                hips = next(b for b in beast() if b[0] == parent)
+                bones.append(("shared", parent, hips[2], hips[2]))
+                bones.append(("again", "shared", hips[2], hips[2]))
+            parent = "shared" if name == "LeftUpLeg" else "again"
+        bones.append((name, parent, *line))
+    rig = Rig(write_figure(tmp_path / "dog.glb", bones))
+    names = {rig.names[k]: name for k, name in four_legged(rig).items()}
+    assert "shared" not in names and "again" not in names and len(set(names.values())) == len(names)
+    for side in ("Left", "Right"):
+        assert names[f"{side}UpLeg"] == f"{side}UpLeg"
+        assert {f"{side}{part}" for part in ("UpLeg", "Leg", "Foot", "Arm", "ForeArm", "Hand")} <= set(names.values())
+
+
+def test_hips_near_the_limit_do_not_shift_the_names_of_one_side(tmp_path):
+    from beastnames import four_legged
+
+    bones = []
+    for name, parent, head, tail in beast():
+        if name in ("LeftUpLeg", "RightUpLeg"):
+            head = (.028 if name == "LeftUpLeg" else -.032, *head[1:])
+        bones.append((name, parent, head, tail))
+    names = four_legged(Rig(write_figure(tmp_path / "dog.glb", bones)))
+    rig = Rig(tmp_path / "dog.glb")
+    where = {name: rig.names[k] for k, name in names.items()}
+    for part in ("UpLeg", "Leg", "Foot"):
+        assert where[f"Left{part}"].removeprefix("Left") == where[f"Right{part}"].removeprefix("Right")
+
+
 def test_only_a_clear_animal_on_four_legs_is_named(tmp_path, figure):
     from beastnames import name_beast
 

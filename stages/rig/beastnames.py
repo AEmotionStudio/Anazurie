@@ -19,7 +19,7 @@ from riglib import BONES, Rig, humanoid  # noqa: E402
 HEAD = 0.6  # of the way from the shoulders to the tip of the head: where the neck ends, when no ears or jaw show it
 UNLIKE = 0.25  # of the body's length: a left and a right leg that start or end further apart than this, along or up, are not a pair
 COLLAR = 0.7  # a first joint nearer the middle than this share of the next one's distance is a shoulder blade
-SPARE = 0.3  # the same for a joint between the hips and the thigh, which has no name of its own
+SPARE = 0.3  # the same, against the next two, for a joint between the hips and the thigh, which has no name of its own
 
 
 def four_legged(rig: Rig) -> dict[int, str]:
@@ -64,13 +64,28 @@ def four_legged(rig: Rig) -> dict[int, str]:
         return abs(float(heads[leg[i]][0] - heads[middle][0]))
 
     collar = all(len(leg) > 3 and off(leg, 0, main[shoulders]) < COLLAR * off(leg, 1, main[shoulders]) for leg in front.values())
-    spare = all(len(leg) > 3 and off(leg, 0, main[hips]) < SPARE * off(leg, 1, main[hips]) for leg in hind.values())
+    both = set(hind["left"]) & set(hind["right"])
+
+    # Where each hind leg itself begins: after the joints the two share, then after those that lie in the middle.
+    thigh = {side: next((i for i, k in enumerate(leg) if k not in both or len(leg) - i <= 3), 0) for side, leg in hind.items()}
+
+    def spare(side: str) -> bool:
+        leg, i = hind[side], thigh[side]
+        return len(leg) - i > 3 and off(leg, i, main[hips]) < SPARE * max(off(leg, i + n, main[hips]) for n in (1, 2))
+
+    while len(ready := [side for side in hind if spare(side)]) == 2:
+        thigh = {side: i + 1 for side, i in thigh.items()}
+    # One leg alone only when it has a joint more than the other: else a hip near the limit would shift the names of one side.
+    while len(ready := [side for side in hind if spare(side)]) == 1 and len(hind[ready[0]]) - thigh[ready[0]] > min(len(leg) - thigh[side] for side, leg in hind.items()):
+        thigh[ready[0]] += 1
+
     for side in ("left", "right"):
         parts = [*(["Shoulder"] if collar else []), "Arm", "ForeArm", "Hand"]
         parts += [f"HandMiddle{i + 1}" for i in range(len(front[side]) - len(parts))]
         names.update({k: side.title() + part for k, part in zip(front[side], parts)})
-        names.update({k: side.title() + part for k, part in zip(hind[side][spare:], ("UpLeg", "Leg", "Foot", "ToeBase", "Toe_End"))})
-    return names
+        names.update({k: side.title() + part for k, part in zip(hind[side][thigh[side]:], ("UpLeg", "Leg", "Foot", "ToeBase", "Toe_End"))})
+    parts = {side + part for side in ("Left", "Right") for part in ("Arm", "ForeArm", "Hand", "UpLeg", "Leg", "Foot")}
+    return names if parts <= set(names.values()) and len(set(names.values())) == len(names) else {}  # half a set of names misleads
 
 
 def in_convention(name: str, convention: str) -> str:

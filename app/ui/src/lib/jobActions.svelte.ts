@@ -190,8 +190,8 @@ export class JobActions {
       const stage = this.stages.find((m) => m.name === from);
       if (stage?.settings.some((s) => s.key === "seed")) {
         const old = { ...(this.job.params[from] ?? {}) };
-        // File wiring stays on the server; only send plain settings back. Joints placed by hand belong to the skeleton of the old seed.
-        for (const s of stage.settings) if (s.type === "path" || s.hidden) delete old[s.key];
+        // File wiring stays on the server; only send plain settings back. What was placed by hand belongs to the skeleton of the old seed.
+        for (const s of stage.settings) if (s.type === "path" || ["joints", "painted", "weapon_grip"].includes(s.key)) delete old[s.key];
         params = { [from]: { ...old, seed: Math.floor(Math.random() * 1_000_000) } };
       }
     }

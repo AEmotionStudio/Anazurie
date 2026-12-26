@@ -25,6 +25,7 @@
     input.value = "";
     if (file) stay(box, () => studio.replace("photos", file, old));
   }
+  const onbad = (file: File) => studio.unreadable("photos", file);
   function measured(img: HTMLImageElement) {
     ratio = img.naturalWidth / img.naturalHeight || 1;
     studio.photoSize = `${img.naturalWidth} by ${img.naturalHeight}`;
@@ -44,14 +45,14 @@
     {#if photo}
       <div class="stand">
         {#key photo}
-          <img class="print" use:preview={photo} alt={`Your photo, ${photo.name}`} onload={(e) => measured(e.currentTarget as HTMLImageElement)} />
+          <img class="print" use:preview={{ file: photo, onbad }} alt={`Your photo, ${photo.name}`} onload={(e) => measured(e.currentTarget as HTMLImageElement)} />
         {/key}
       </div>
     {:else if photos.length}
       <ul>
         {#each photos as p (p)}
           <li>
-            <img use:preview={p} alt="" />
+            <img use:preview={{ file: p, onbad }} alt="" />
             <span class="name" title={p.name}>{p.name}</span>
             <span class="size">{formatBytes(p.size)}</span>
             <span class="ways">

@@ -85,6 +85,10 @@ class Front:
     def to_px(self, xy: np.ndarray) -> np.ndarray:
         return np.stack([(xy[..., 0] - self.mid[0]) / self.span + 0.5, 0.5 - (xy[..., 1] - self.mid[1]) / self.span], axis=-1) * SIZE
 
+    def from_px(self, px: np.ndarray) -> np.ndarray:
+        x, y = np.asarray(px, np.float64) / SIZE - 0.5
+        return np.array([self.mid[0] + x * self.span, self.mid[1] - y * self.span])
+
     def at(self, px: np.ndarray, values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Per-vertex ``values`` at the surface seen at pixels ``px``; and which pixels see the surface at all."""
         xy = np.clip(np.round(np.asarray(px, np.float64) - 0.5).astype(int), 0, SIZE - 1)

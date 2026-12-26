@@ -27,6 +27,7 @@ from scipy.spatial import ConvexHull
 BANDS = 40  # slices from the hips to the ankles
 MIDDLE = 0.15  # of the hips' width: how near the middle line between the legs a skirt crosses it
 RECESS = 0.12  # of the hips' width: a body this far in between the legs, under a run of skirt, is the pelvis
+PELVIS_BANDS = BANDS // 2  # a run of skirt longer than this is the pelvis only when most of it goes in, not just its end
 LEG_SHARE = 0.5  # a run of skirt the legs hold less of than this is the pelvis of a round body
 SMALLEST = 40  # vertices: a piece of cloth smaller than this is left out
 SHORTEST = 0.15  # of the leg's length: a piece of cloth shorter than this is left out
@@ -226,7 +227,9 @@ def classify(rig, weld: np.ndarray) -> Found:
     leg_held = share_of(rig, ["LeftUpLeg", "RightUpLeg"])
     held = float(leg_held[in_run].mean()) if in_run.any() else 0.0
     legs_free = run and free[:run].all(axis=1).mean() > 0.5
-    pelvis = bool(run and (held < LEG_SHARE or (not legs_free and recess[max(run - 3, 0):run].max() > RECESS)))
+    # A robe to the ankles also goes in at its end, between the boots; legs in one piece do so all the way down.
+    goes_in = float(recess[max(run - 3, 0):run].max() if run <= PELVIS_BANDS else np.median(recess[:run])) if run else 0.0
+    pelvis = bool(run and (held < LEG_SHARE or (not legs_free and goes_in > RECESS)))
     if pelvis:
         cloth[in_run] = False
 

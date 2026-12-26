@@ -5,6 +5,7 @@ carried as the legs carried it)."""
 import sys
 
 import numpy as np
+import pytest
 from conftest import FIGURE, STAGES, load, write_figure
 from riglib import Rig, welded
 
@@ -32,22 +33,27 @@ def tube(cx, cz, r, top, bottom, rows, around=24):
     return v, np.array(f)
 
 
-def dressed(tmp_path, hem=None, held_by_hips=False, cape=False, cape_top=.49):
+def dressed(tmp_path, hem=None, held_by_hips=False, cape=False, cape_top=.49, drawn_in=False, in_one_piece=False):
     """The block figure's bones with a body of tubes: two legs from the hips to the ankles and, when `hem` is given, a
     skirt round both from the hips down to that height. The skirt's left half is held by the left leg, the right half
     by the right (or all of it by the hips). `cape`: one that hangs lower than the skirt, its back drawn in along the middle, from
-    `cape_top` down."""
+    `cape_top` down. `drawn_in`: the skirt's hem goes in between the feet, in front and behind, and no legs are modelled under it.
+    `in_one_piece`: trousers that are one down to `hem`, with a deep fold between the legs all the way."""
     model = skinlib.Model(write_figure(tmp_path / "figure.glb"))
     names = model.rig.names
     parts = []
-    for side, x in (("Left", .08), ("Right", -.08)):
-        v, f = tube(x, 0, .035, .48, .05, 44, 16)
+    for side, x in (() if drawn_in else (("Left", .08), ("Right", -.08))):
+        v, f = tube(x, 0, .035, hem if in_one_piece else .48, .05, 44, 16)
         bones = np.where(v[:, 1] > .27, names.index(f"{side}UpLeg"), names.index(f"{side}Leg"))
         parts.append((v, f, bones))
     v, f = tube(0, 0, .1, .2, .1, 6, 16)  # the belly, above the slices
     parts.append((v, f, np.full(len(v), names.index("Spine"))))
     if hem is not None:
         v, f = tube(0, 0, .16, .49, hem, int(round((.49 - hem) / .01)) + 1, 32)
+        if drawn_in:
+            v[:, 2] -= np.sign(v[:, 2]) * .06 * np.exp(-(v[:, 0] / .05) ** 2) * (v[:, 1] < .12)
+        if in_one_piece:
+            v[:, 2] -= np.sign(v[:, 2]) * .1 * np.exp(-(v[:, 0] / .05) ** 2)
         knee = v[:, 1] > .27
         bones = np.where(v[:, 0] >= 0, np.where(knee, names.index("LeftUpLeg"), names.index("LeftLeg")),
                          np.where(knee, names.index("RightUpLeg"), names.index("RightLeg")))
@@ -174,6 +180,17 @@ def test_a_dress_to_the_floor_is_closed_and_takes_the_legs_below_the_knees(tmp_p
     knees = (.48 + .05) / 2
     shins = (np.linalg.norm(np.abs(model.pos[:, [0, 2]]) - [.08, 0], axis=1) < .05) & (model.pos[:, 1] < knees - .01)
     assert cloth[shins].all()
+
+
+def test_a_robe_that_goes_in_between_the_boots_is_no_pelvis(tmp_path):
+    _, f = found(dressed(tmp_path, hem=.04, drawn_in=True))
+    assert not f.pelvis and f.long_closed and f.cloth.sum() > 500
+
+
+@pytest.mark.parametrize("hem", (.25, .22))
+def test_trousers_in_one_piece_to_below_the_knees_are_no_skirt(tmp_path, hem):
+    _, f = found(dressed(tmp_path, hem=hem, in_one_piece=True))
+    assert f.run > clothfind.PELVIS_BANDS and f.pelvis and not f.cloth.any()
 
 
 def test_chains_hang_all_round_a_skirt_and_the_binding_is_whole(tmp_path):

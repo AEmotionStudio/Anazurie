@@ -318,6 +318,8 @@ def main() -> None:
 
         unwrap = p["unwrap"] == "always" or (p["unwrap"] == "auto" and not glb_has_uvs(mesh_path))
         stage.log(f"unwrap in this stage: {unwrap}")
+        if not unwrap and mesh_path.suffix.lower() == ".glb" and not glb_has_uvs(mesh_path):
+            raise SystemExit("texture: the model has no UVs to paint on. Set Make UVs to auto.")
         metrics: dict[str, object] = {"model": painter}
         if painter == "trellis2":
             metrics |= paint_with_trellis(stage, comfy, mesh_name, unwrap)

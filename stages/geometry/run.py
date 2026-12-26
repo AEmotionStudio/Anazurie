@@ -49,7 +49,7 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 sys.path.insert(0, str(STAGE_DIR.parent))
-from stagelib import Stage  # noqa: E402
+from stagelib import Stage, crashed  # noqa: E402
 from trellislib import (PIXAL3D_FILES, TRELLIS_FILES, on_black, trellis_frame, trellis_workflow,  # noqa: E402
                         turnaround_views)
 
@@ -666,7 +666,9 @@ def orchestrate(stage: Stage) -> None:
         )
         if code != 0:
             stage.emit("error", step=step, exit_code=code)
-            raise SystemExit(code if code > 0 else 1)
+            if code < 0 or code > 128:  # ended by a signal, so it could not say so itself
+                raise crashed(f"geometry: the {step} step stopped unexpectedly (code {code})")
+            raise SystemExit(code)
 
     outputs: dict[str, str] = {}
     metrics: dict[str, object] = {}

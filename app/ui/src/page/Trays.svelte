@@ -43,8 +43,8 @@
         <section class="sides" aria-labelledby="sides-title">
           <h3 id="sides-title">More pictures {#if empties}<span>optional</span>{/if}</h3>
           <div class="frames" class:used>
-            {#each VIEWS as v (v.key)}{#if empties || filled(v.key)}<SideFrame slot={v.key} label={v.label} title={v.title} />{/if}{/each}
-            {#if empties || filled("clay")}<SideFrame slot="clay" label="Clay render" title="Clay render or normal map, same view as the photo" />{/if}
+            {#each VIEWS as v (v.key)}{#if empties || filled(v.key) || studio.slotErrors[v.key]}<SideFrame slot={v.key} label={v.label} title={v.title} />{/if}{/each}
+            {#if empties || filled("clay") || studio.slotErrors.clay}<SideFrame slot="clay" label="Clay render" title="Clay render or normal map, same view as the photo" />{/if}
           </div>
           {#if empties}<p>Other sides are for the texture; without them the back is made up. A clay render or normal map, in the same view as the photo, sharpens the detail.</p>{/if}
         </section>

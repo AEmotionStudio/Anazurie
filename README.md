@@ -239,7 +239,7 @@ LATO.2's code and the `sakalond/ComfyUI-LATO2` runners that start it are kept in
 
 NeDO has a Python environment of its own in `stages/clothes/vendor`, with PyTorch (its files linked from uv's cache, shared with the other stages) and PyMeshLab (about 300 MB). `setup-nedo.sh` fetches NeDO's code and its 0.5 MB checkpoint from its repository at a pinned commit and checks the checkpoint.
 
-PartLLM has a Python environment of its own in `stages/parts/vendor` (7 GB). `setup-parts.sh` downloads its weights (9.8 GB) from the publisher, not from our mirror, and keeps an 8-bit copy of 4.8 GB in `models/partllm`.
+PartLLM has a Python environment of its own in `stages/parts/vendor` (7 GB). `setup-parts.sh` downloads its weights (9.8 GB) and keeps an 8-bit copy of 4.8 GB in `models/partllm`.
 
 GeoSAM2 runs in the geometry stage's Python environment, so `setup-geometry.sh` has to come before `setup-geosam2.sh`. Its code goes to `stages/parts/vendor` at a pinned commit; its weights (0.3 GB) come from the publisher, not from our mirror, and are checked.
 
@@ -310,6 +310,6 @@ Each finished job says on its card when a model it used is for non-commercial us
 | [HairDeck](https://github.com/hyz317/HairDeck) and [Dora-VAE 1.1](https://huggingface.co/Seed3D/Dora-VAE-1.1) | Optional hair cards: the cards and their chains of bones, from the hair's surface | Apache-2.0; Apache-2.0 | Finding the hair uses face parsing, whose training pictures carry non-commercial terms (above). |
 | [NeDO](https://github.com/zhojyu/nedo) | Optional cloth motion: the learned solver and its checkpoint | Apache-2.0 (code and checkpoint, in one repository); the garment is remeshed with [PyMeshLab](https://github.com/cnr-isti-vclab/PyMeshLab), GPL-3.0 | The checkpoint has no terms of its own; a third-party copy calls it research-only, which its authors have not said. Trained on HOOD, ContourCraft and VTO-Dataset garments with SMPL bodies. |
 | [GeoSAM2](https://huggingface.co/VAST-AI/GeoSAM2) | Optional parts, picked by clicking | Apache-2.0 | Built on Meta's SAM 2, also Apache-2.0. |
-| [PartLLM](https://huggingface.co/Czvvd/PartLLM) | Optional parts | Its page names none; the [code](https://github.com/czvvd/PartLLM) is Apache-2.0 | The publisher has not said how the model may be used, so treat it as not for commercial use. It is not in our mirror for the same reason. |
+| [PartLLM](https://huggingface.co/Czvvd/PartLLM) | Optional parts | [Apache-2.0](https://github.com/czvvd/PartLLM); the [Utonia](https://huggingface.co/Pointcept/Utonia) encoder inside it CC BY-NC 4.0 | Not for commercial use, because of Utonia. |
 
 Read on 2026-12-19. This is a summary, not legal advice; the licences themselves are what counts, and they can change.

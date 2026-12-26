@@ -1,6 +1,6 @@
 {
  "repo": "AEmotionStudio/anazurie-models",
- "revision": "914641a1cf37e6b80f7e7918dc1d1ff37d0e414e",
+ "revision": "9868aeb8c35431e5dee9331297b85b44233ff189",
  "files": [
   {
    "path": "ben3/ben3.safetensors",
@@ -710,6 +710,135 @@
    "path": "nedo/2026-12-08.pt",
    "size": 462235,
    "sha256": "5df65e05d5b5f9247aa3b35abc78bd22505d395375afcaa14f8263476f85762a"
+  },
+  {
+   "path": "partllm/added_tokens.json",
+   "size": 849,
+   "from": {
+    "repo": "Czvvd/PartLLM",
+    "revision": "0c546a88ca52cced296200e173c8961b8f2ca0ba",
+    "file": "added_tokens.json"
+   }
+  },
+  {
+   "path": "partllm/chat_template.jinja",
+   "size": 6092,
+   "from": {
+    "repo": "Czvvd/PartLLM",
+    "revision": "0c546a88ca52cced296200e173c8961b8f2ca0ba",
+    "file": "chat_template.jinja"
+   }
+  },
+  {
+   "path": "partllm/config.json",
+   "size": 3413,
+   "from": {
+    "repo": "Czvvd/PartLLM",
+    "revision": "0c546a88ca52cced296200e173c8961b8f2ca0ba",
+    "file": "config.json"
+   }
+  },
+  {
+   "path": "partllm/generation_config.json",
+   "size": 213,
+   "from": {
+    "repo": "Czvvd/PartLLM",
+    "revision": "0c546a88ca52cced296200e173c8961b8f2ca0ba",
+    "file": "generation_config.json"
+   }
+  },
+  {
+   "path": "partllm/merges.txt",
+   "size": 1671853,
+   "from": {
+    "repo": "Czvvd/PartLLM",
+    "revision": "0c546a88ca52cced296200e173c8961b8f2ca0ba",
+    "file": "merges.txt"
+   }
+  },
+  {
+   "path": "partllm/model-00001-of-00002.safetensors",
+   "size": 4950880482,
+   "sha256": "697fb559bdd4e601719b3f2a7a35cda2bdd896ad3e218271339189f933eda0ac",
+   "from": {
+    "repo": "Czvvd/PartLLM",
+    "revision": "0c546a88ca52cced296200e173c8961b8f2ca0ba",
+    "file": "model-00001-of-00002.safetensors"
+   }
+  },
+  {
+   "path": "partllm/model-00002-of-00002.safetensors",
+   "size": 4871112400,
+   "sha256": "9a7778172e7fecf2cae007ece6ce85a06c4d2788e769534c97c3f3e1e3401f78",
+   "from": {
+    "repo": "Czvvd/PartLLM",
+    "revision": "0c546a88ca52cced296200e173c8961b8f2ca0ba",
+    "file": "model-00002-of-00002.safetensors"
+   }
+  },
+  {
+   "path": "partllm/model.safetensors.index.json",
+   "size": 150943,
+   "from": {
+    "repo": "Czvvd/PartLLM",
+    "revision": "0c546a88ca52cced296200e173c8961b8f2ca0ba",
+    "file": "model.safetensors.index.json"
+   }
+  },
+  {
+   "path": "partllm/preprocessor_config.json",
+   "size": 782,
+   "from": {
+    "repo": "Czvvd/PartLLM",
+    "revision": "0c546a88ca52cced296200e173c8961b8f2ca0ba",
+    "file": "preprocessor_config.json"
+   }
+  },
+  {
+   "path": "partllm/special_tokens_map.json",
+   "size": 725,
+   "from": {
+    "repo": "Czvvd/PartLLM",
+    "revision": "0c546a88ca52cced296200e173c8961b8f2ca0ba",
+    "file": "special_tokens_map.json"
+   }
+  },
+  {
+   "path": "partllm/tokenizer.json",
+   "size": 11423605,
+   "sha256": "e6b63cdc3aa99b89499fc8e243e4cded2c095961c094f6ddc50669d7605e6082",
+   "from": {
+    "repo": "Czvvd/PartLLM",
+    "revision": "0c546a88ca52cced296200e173c8961b8f2ca0ba",
+    "file": "tokenizer.json"
+   }
+  },
+  {
+   "path": "partllm/tokenizer_config.json",
+   "size": 6464,
+   "from": {
+    "repo": "Czvvd/PartLLM",
+    "revision": "0c546a88ca52cced296200e173c8961b8f2ca0ba",
+    "file": "tokenizer_config.json"
+   }
+  },
+  {
+   "path": "partllm/video_preprocessor_config.json",
+   "size": 817,
+   "from": {
+    "repo": "Czvvd/PartLLM",
+    "revision": "0c546a88ca52cced296200e173c8961b8f2ca0ba",
+    "file": "video_preprocessor_config.json"
+   }
+  },
+  {
+   "path": "partllm/vocab.json",
+   "size": 2776833,
+   "from": {
+    "repo": "Czvvd/PartLLM",
+    "revision": "0c546a88ca52cced296200e173c8961b8f2ca0ba",
+    "file": "vocab.json"
+   }
   },
   {
    "path": "pixal3d/clip_vision/dino_v3_L_naf_fp32.safetensors",

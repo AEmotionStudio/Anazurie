@@ -4,7 +4,7 @@
 #
 # What it fetches, and under which terms:
 #   PartLLM code     Apache-2.0   https://github.com/czvvd/PartLLM
-#   PartLLM weights  its page names no licence   https://huggingface.co/Czvvd/PartLLM   (9.8 GB, kept as 4.8 GB)
+#   PartLLM weights  Apache-2.0; the Utonia encoder inside CC BY-NC 4.0   https://huggingface.co/Czvvd/PartLLM   (9.8 GB, kept as 4.8 GB)
 #
 # Knobs (environment variables):
 #   STUDIO_PARTLLM_MODELS   where the weights go (default models/partllm)

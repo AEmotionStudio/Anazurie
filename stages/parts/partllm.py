@@ -63,14 +63,39 @@ def is_packed(key: str, shape) -> bool:
     return key.startswith("model.language_model.layers.") and key.endswith(".weight") and len(shape) == 2
 
 
+def fetch(repo: str, revision: str, name: str, folder: Path) -> None:
+    """Put a file into `folder`, from our mirror, or from the original when the mirror fails. Not through the Hub cache,
+    so that a file can be deleted once it is converted."""
+    from huggingface_hub import hf_hub_download
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    from fetch import MIRROR, known, sha256
+
+    entry = known(repo, name)
+    if entry and entry["from"]["revision"] != revision:
+        entry = None
+    for place in ("mirror", "original") if entry else ("original",):
+        try:
+            if place == "mirror":
+                got = Path(hf_hub_download(MIRROR["repo"], entry["path"], revision=MIRROR["revision"], local_dir=folder))
+                got = got.replace(folder / name)
+            else:
+                got = Path(hf_hub_download(repo, name, revision=revision, local_dir=folder))
+            if entry and "sha256" in entry and sha256(got) != entry["sha256"]:
+                got.unlink()
+                raise RuntimeError("not the file Anazurie was tested with")
+            return
+        except Exception as error:
+            if place == "original":
+                raise
+            print(f"{name}: the mirror could not be used ({type(error).__name__}: {(str(error).strip().splitlines() or [''])[0][:150]}); trying {repo}", file=sys.stderr, flush=True)
+
+
 def convert(source: Path, models: Path, download: str | None = None) -> None:
     """With ``download`` ("owner/name@revision") each file is fetched when its turn comes and deleted after it, to need less disk."""
     def get(name: str) -> None:
         if download:
-            from huggingface_hub import hf_hub_download
-
-            repo, _, revision = download.partition("@")
-            hf_hub_download(repo, name, revision=revision, local_dir=source)
+            fetch(*download.split("@"), name, source)
 
     for name in ("model.safetensors.index.json", *CONFIG_FILES):
         get(name)

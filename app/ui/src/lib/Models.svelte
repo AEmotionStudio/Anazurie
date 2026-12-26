@@ -109,7 +109,7 @@
       {:else}
         <label class="agree">
           <input type="checkbox" checked={agreed.has(m.id)} onchange={(e) => (e.currentTarget.checked ? agreed.add(m.id) : agreed.delete(m.id))} />
-          <span>I have read its licence and accept it{m.licence.startsWith("Its page names none") ? ": none is named, so I will not use it commercially" : ""}.</span>
+          <span>I have read its licence and accept it.</span>
         </label>
       {/if}
     {/if}

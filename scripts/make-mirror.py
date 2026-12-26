@@ -44,6 +44,7 @@ ADAPTER = ("ubaada/kimodo-qwen3-0.6b-adapter", "96a6b9eb31a396d2c3600e874cada0a8
 HAIRDECK = ("hyz317/HairDeck", "7d2e07c5b4b22fbffa2df58d20b242db035ed69c")
 MOCAP = ("kehong/MoCapAnythingV2-weights", "4b8c28e69aea9e39610264818d83153d59219bd6")
 GEOSAM = ("VAST-AI/GeoSAM2", "ba92f5f50418f2fe9af1078448b63176df13b1ee")
+PARTLLM = ("Czvvd/PartLLM", "0c546a88ca52cced296200e173c8961b8f2ca0ba")
 T5 = ("google-t5/t5-base", "a9723ea7f1b39c1eae772870f3b547bf6ef7e6c1")
 FACE = ROOT / "stages/face/vendor"
 CLIPS = ROOT / "stages/animate/vendor/mesh2motion"
@@ -147,6 +148,12 @@ FOLDERS: dict[str, tuple] = {
                      [(("facebook/dinov2-large", "47b73eefe95e8d44ec3623f8890bd894b6ea2d6c"), ["config.json"])], {}, ""),
     "t5-base": ("T5 base, the text reader of MoCapAnything", "Apache-2.0", "google-t5/t5-base", {"LICENSE": "apache2"}, [(T5, ["config.json", "model.safetensors", "tokenizer.json"])], {}, ""),
     "geosam2": ("GeoSAM2", "Apache-2.0", "VAST-AI/GeoSAM2", {"LICENSE": "geosam2", "NOTICE": "geosam2.notice"}, [(GEOSAM, ["geosam2-bf16.pt"])], {}, ""),
+    "partllm": ("PartLLM", "Apache-2.0; the Utonia encoder inside it CC BY-NC 4.0, so non-commercial", "Czvvd/PartLLM", {"LICENSE": "partllm", "LICENSE-Utonia": "cc-by-nc"},
+                [(PARTLLM, [f"model-0000{n}-of-00002.safetensors" for n in (1, 2)] + ["model.safetensors.index.json", "config.json", "generation_config.json", "added_tokens.json", "chat_template.jinja", "merges.txt",
+                            "preprocessor_config.json", "special_tokens_map.json", "tokenizer.json", "tokenizer_config.json", "video_preprocessor_config.json", "vocab.json"])], {},
+                "PartLLM, by Zhe Zhu and others, from https://github.com/czvvd/PartLLM and https://huggingface.co/Czvvd/PartLLM, whose README releases it under the Apache License 2.0. These files are unchanged.\n\n"
+                "The weights named model.utonia_model.* are Utonia, by Pointcept, from https://huggingface.co/Pointcept/Utonia, MODIFIED (trained further) by PartLLM's authors. Utonia's weights are licensed under the "
+                "Creative Commons Attribution-NonCommercial 4.0 International License, https://creativecommons.org/licenses/by-nc/4.0/ (LICENSE-Utonia). NON-COMMERCIAL USE ONLY."),
     "mediapipe-face": ("MediaPipe Face Landmarker, in ONNX", "Apache-2.0", "[yakhyo/mediapipe-face-mesh-onnx](https://github.com/yakhyo/mediapipe-face-mesh-onnx)", {}, [],
                        {n: FACE / "mediapipe" / n for n in ("LICENSE", "face_detection_short_range.onnx", "face_landmarker_Nx3x256x256.onnx")}, ""),
     "face-parsing": ("Face parsing, SegFormer-B2", "MIT; trained on CelebAMask-HQ, whose pictures are for non-commercial research only",
@@ -157,7 +164,7 @@ FOLDERS: dict[str, tuple] = {
     "mesh2motion": ("Mesh2Motion clips and their preview videos", "CC0 1.0 (clips); MIT (the program the videos come from)", "[Mesh2Motion/mesh2motion-app](https://github.com/Mesh2Motion/mesh2motion-app)", {"LICENSE-CC0.md": "mesh2motion", "LICENSE-MIT.md": "mesh2motion.mit"}, [],
                     {f"mesh2motion-{(CLIPS / 'commit.txt').read_text().strip()[:12]}.tar": clips_archive}, ""),
 }
-# Not here: PartLLM, whose page names no licence, so nobody may pass it on; and programs (AutoRemesher, Hullyeah), which are not models.
+# Not here: programs (AutoRemesher, Hullyeah), which are not models.
 
 HY_MOTION = ("tencent/HY-Motion-1.0", "620dd559f8d964aac2f82f1204fe6a35ad8ad14d", "HY-Motion-1.0/latest.ckpt")
 HY_BODY = [f"assets/dump_wooden/{n}" for n in ("j_template.bin", "kintree.bin", "joint_names.json", "v_template.bin", "faces.bin", "skinWeights.bin",
@@ -188,7 +195,7 @@ def card(repo: str, rows: list[str]) -> str:
         "# Anazurie model mirror", "",
         "Copies of the models that [Anazurie](https://github.com/AEmotionStudio/Anazurie) uses, kept so that it goes on working when an original moves or disappears. "
         "We did not make these models, and their makers do not endorse this copy. The original pages are linked below.", "",
-        "**Each folder has its own licence, and you have to keep to it.** Three folders, `ultratex`, `qwen-image` and `unimate`, are for non-commercial use only. `LICENSES.md` has the same list.", "",
+        "**Each folder has its own licence, and you have to keep to it.** Four folders, `ultratex`, `qwen-image`, `unimate` and `partllm`, are for non-commercial use only. `LICENSES.md` has the same list.", "",
         "| Folder | Model | Licence | Original |", "|---|---|---|---|", *rows, "",
         f"HY-Motion is in [a repository of its own](https://huggingface.co/{repo.split('/')[0]}/anazurie-hy-motion), because its licence applies only outside the EU, the UK and South Korea.", "",
         "The files are unchanged copies, except where a folder's `NOTICE` says otherwise. If you hold the rights to something here and want it removed, open a discussion on this page.", "",

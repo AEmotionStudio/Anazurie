@@ -2642,10 +2642,11 @@ Scripts, logs and pictures: `3DStudio-trials/release-test/`.
 
 **Added** to `AEmotionStudio/anazurie-models` (25 files, 3.5 GB): HairDeck with Dora-VAE's shape encoder, MoCapAnything V2 with T5, GeoSAM2, the MediaPipe face models, face parsing, ICT-FaceKit Light, NeDO's checkpoint and the Mesh2Motion clips. Each folder has its licence. DINOv2 for MoCapAnything was there already, under `hi3d`.
 
+**PartLLM** followed the same day (14 files, 9.8 GB). Its Hugging Face page names no licence, but its GitHub README releases it under Apache-2.0. The checkpoint contains Utonia, trained further, whose weights are CC BY-NC 4.0: it may be passed on with credit, and stays non-commercial here. Set up from the mirror, its 8-bit weights came out the same, value for value; with the mirror made unusable, a file came from the original page.
+
 **Setups.** Hair, Face and the clip library now take the mirror first and the original when it fails. Two get smaller: Dora-VAE's encoder comes ready-made (0.8 GB instead of 2.2) and so does the face template (2 MB instead of 143). `make-mirror.py` can fill single folders, named after the licence texts.
 
 **Not in the mirror**
-- PartLLM: its page still names no licence, so we may not pass it on.
 - Programs: AutoRemesher, Hullyeah and the code from GitHub. NeDO's code brings its own checkpoint, so its setup does not use the copy.
 
-**Checked.** All 125 files can be fetched without an account; every copy has the size and SHA-256 of its original; the 100 older entries are unchanged. Hair, Face, face parsing and the clips set up from nothing with the mirror, and all but Hair again with the mirror made unusable; the results are the same files. **Not checked:** Hair from the original pages after this change.
+**Checked.** All 125 files (139 with PartLLM) can be fetched without an account; every copy has the size and SHA-256 of its original; the 100 older entries are unchanged. Hair, Face, face parsing and the clips set up from nothing with the mirror, and all but Hair again with the mirror made unusable; the results are the same files. **Not checked:** Hair from the original pages after this change.

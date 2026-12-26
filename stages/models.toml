@@ -445,11 +445,11 @@ title = "PartLLM"
 use = "Splits a finished model into parts"
 step = "Separate parts"
 size_gb = 4.8
-licence = "Its page names none; the code is Apache-2.0"
+licence = "Apache-2.0; the Utonia encoder inside it CC BY-NC 4.0"
 url = "https://huggingface.co/Czvvd/PartLLM"
 terms = "noncommercial"
 instead = "None for splitting a model into parts. The low-poly mesh is then made in one go instead of part by part."
-note = "The publisher has not said how the model may be used, so treat it as not for commercial use. The download is 9.8 GB, of which 4.8 GB is kept; its own copy of PyTorch takes about 7 GB more."
+note = "PartLLM itself is Apache-2.0, but it contains the weights of Utonia, whose licence does not allow commercial use. The download is 9.8 GB, of which 4.8 GB is kept; its own copy of PyTorch takes about 7 GB more."
 sets = ["best"]
 files = [
   "stages/parts/vendor/PartLLM/verl/models/transformers/qwen3_vl.py",

@@ -7,7 +7,7 @@ What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No ve
 - **Hair, Face, video motion, Pick parts and the ready-made clips now download from our mirror first,** and from their own pages when it fails, as the other models did already.
 - **Hair downloads 1.4 GB less,** and Face 141 MB less.
 
-PartLLM still comes from its own page only, because that page names no licence.
+PartLLM is in the mirror too. Its licence is now shown correctly: Apache-2.0, with a part inside (Utonia) that is not for commercial use.
 
 ## 2026-12-26: no more skin on the shoulders
 

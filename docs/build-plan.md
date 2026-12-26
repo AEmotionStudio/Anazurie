@@ -2474,5 +2474,15 @@ One piece got worse: a pouch of the knight's, 0.65 to 0.75. The pirate was run a
 
 NeDO kept every clip. In the pictures the coat is whole and the legs hold together under it. NeDO's cloth reaches deeper into the legs in the jog and Kneel than before; most of those points are at the top of the thigh, where the thigh's tube leaves the hips clear, and the old right thigh was often not under the coat at all, so the two columns do not compare exactly.
 
-**Not tested.** The other characters' loose cloth with the new weights; how much NeDO's depths vary from run to run.
+**The wizard's robe with the new weights** (the same four clips). Only the belt's end has other weights (195 of 5,967 vertices); the robe found, its chains and the capsules are the same.
+
+| | Old weights | New weights |
+|---|---|---|
+| Belt's end from the robe it lies on, worst frame, mm at 1.7 m: walk, jog, Pick Up, Kneel (springs and NeDO alike) | 16, 22, 26, 25 | 8, 12, 13, 13 |
+| NeDO's stretch: walk, Pick Up, Kneel | 1.22, 1.87, 1.91 | 1.30, 1.84, 1.88 |
+| NeDO's jog, three runs each (tears at 3.0) | 2.06, 2.10 without arm tubes, torn (8.1) | 2.04, 2.14, 2.07 without arm tubes |
+
+The jog is as borderline as before: one run of each had to leave out the arm tubes, and one with the old weights tore even so and kept the springs. Three runs do not show that the new weights help there. The belt stretches more as it bends (1.9 times at most in Pick Up with NeDO, 1.3 before). With NeDO its lower end still goes into the folds of the robe in the jog and Kneel, as before: the belt is not simulated.
+
+**Not tested.** Loose cloth of the other characters with the new weights (the dancer has no loose pieces, so hers are unchanged); how much NeDO's depths vary from run to run.
 Scripts and pictures: `3DStudio-trials/loose-parts/`.

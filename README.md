@@ -243,7 +243,7 @@ PartLLM has a Python environment of its own in `stages/parts/vendor` (7 GB). `se
 
 GeoSAM2 runs in the geometry stage's Python environment, so `setup-geometry.sh` has to come before `setup-geosam2.sh`. Its code goes to `stages/parts/vendor` at a pinned commit; its weights (0.3 GB) come from the publisher, not from our mirror, and are checked.
 
-BEN3 runs in the geometry stage's Python environment, so `setup-geometry.sh` has to come before `setup-ben3.sh`. Its code goes to `stages/cutout/vendor` at a pinned commit. The same goes for BiRefNet-V2 and `setup-birefnet-v2.sh`; it comes from its publisher, not from our mirror.
+BEN3 runs in the geometry stage's Python environment, so `setup-geometry.sh` has to come before `setup-ben3.sh`. Its code goes to `stages/cutout/vendor` at a pinned commit. The same goes for `setup-birefnet-v2.sh`, but BiRefNet-V2's code comes with its weights.
 
 MoCapAnything V2 runs there too, beside BEN3, so `setup-geometry.sh` and `setup-ben3.sh` have to come before `setup-mocapanything.sh`. Its weights and its two readers (2.6 GB in all) come from their publishers, not from our mirror.
 

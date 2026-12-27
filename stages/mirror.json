@@ -1,6 +1,6 @@
 {
  "repo": "AEmotionStudio/anazurie-models",
- "revision": "9868aeb8c35431e5dee9331297b85b44233ff189",
+ "revision": "829b3556a5ed0a954ef3e05f92a627bd71a15206",
  "files": [
   {
    "path": "ben3/ben3.safetensors",
@@ -10,6 +10,70 @@
     "repo": "PramaLLC/BEN3",
     "revision": "65375e59851e9ce58ca5033bfa44f4ff75aa00d5",
     "file": "ben3.safetensors"
+   }
+  },
+  {
+   "path": "birefnet-v2/LICENSE",
+   "size": 1067,
+   "from": {
+    "repo": "ZhengPeng7/BiRefNet-V2-DIS5K",
+    "revision": "aac41a2f9b42a1a43b6b386f938c8dfbad41e91f",
+    "file": "LICENSE"
+   }
+  },
+  {
+   "path": "birefnet-v2/LICENSE-DINOv3.md",
+   "size": 7503,
+   "from": {
+    "repo": "ZhengPeng7/BiRefNet-V2-DIS5K",
+    "revision": "aac41a2f9b42a1a43b6b386f938c8dfbad41e91f",
+    "file": "LICENSE-DINOv3.md"
+   }
+  },
+  {
+   "path": "birefnet-v2/blocks_birefnet_v2.py",
+   "size": 27417,
+   "from": {
+    "repo": "ZhengPeng7/BiRefNet-V2-DIS5K",
+    "revision": "aac41a2f9b42a1a43b6b386f938c8dfbad41e91f",
+    "file": "blocks_birefnet_v2.py"
+   }
+  },
+  {
+   "path": "birefnet-v2/config.json",
+   "size": 1638,
+   "from": {
+    "repo": "ZhengPeng7/BiRefNet-V2-DIS5K",
+    "revision": "aac41a2f9b42a1a43b6b386f938c8dfbad41e91f",
+    "file": "config.json"
+   }
+  },
+  {
+   "path": "birefnet-v2/configuration_birefnet_v2.py",
+   "size": 3979,
+   "from": {
+    "repo": "ZhengPeng7/BiRefNet-V2-DIS5K",
+    "revision": "aac41a2f9b42a1a43b6b386f938c8dfbad41e91f",
+    "file": "configuration_birefnet_v2.py"
+   }
+  },
+  {
+   "path": "birefnet-v2/model.safetensors",
+   "size": 624812566,
+   "sha256": "abf71017d322046558ef1422880b6da4044a6f9d7cda4a623cd678df312e2c51",
+   "from": {
+    "repo": "ZhengPeng7/BiRefNet-V2-DIS5K",
+    "revision": "aac41a2f9b42a1a43b6b386f938c8dfbad41e91f",
+    "file": "model.safetensors"
+   }
+  },
+  {
+   "path": "birefnet-v2/modeling_birefnet_v2.py",
+   "size": 13083,
+   "from": {
+    "repo": "ZhengPeng7/BiRefNet-V2-DIS5K",
+    "revision": "aac41a2f9b42a1a43b6b386f938c8dfbad41e91f",
+    "file": "modeling_birefnet_v2.py"
    }
   },
   {

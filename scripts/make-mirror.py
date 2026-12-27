@@ -74,6 +74,10 @@ FOLDERS: dict[str, tuple] = {
              "BEN3, by Prama LLC, from https://github.com/PramaLLC/BEN3 and https://huggingface.co/PramaLLC/BEN3. This file is unchanged.\n\n"
              "Its makers publish no licence file. Their README says: \"The BEN3 implementation and publicly released hypothesis generator are released under the MIT License, "
              "subject to applicable third-party licensing terms.\" The model contains Meta's DINOv3 ViT-B/16 encoder; see LICENSE-DINOv3.md."),
+    "birefnet-v2": ("BiRefNet-V2, the DIS5K weights", "MIT; it contains DINOv3, under the DINOv3 License", "ZhengPeng7/BiRefNet-V2-DIS5K", {},
+                    [(("ZhengPeng7/BiRefNet-V2-DIS5K", "aac41a2f9b42a1a43b6b386f938c8dfbad41e91f"),
+                      ["LICENSE", "LICENSE-DINOv3.md", "config.json", "configuration_birefnet_v2.py", "blocks_birefnet_v2.py", "modeling_birefnet_v2.py", "model.safetensors"])], {},
+                    "BiRefNet-V2, by Peng Zheng, from https://huggingface.co/ZhengPeng7/BiRefNet-V2-DIS5K. These files are unchanged. The model contains Meta's DINOv3 ViT-L/16 encoder; see LICENSE-DINOv3.md."),
     "dinov3": ("DINOv3", "DINOv3 License", "facebookresearch/dinov3", {"LICENSE.md": "dino.md"},
                [(("VAST-AI/TripoSplat", "56a96e603204ec410c4da60c13ea4fa09a2169a9"), ["clip_vision/dino_v3_vit_h.safetensors"])],
                {"vith16plus/config.json": ROOT / "models/dinov3-vith16plus/config.json", "vith16plus/model.safetensors": ROOT / "models/dinov3-vith16plus/model.safetensors"},

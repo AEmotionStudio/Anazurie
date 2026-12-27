@@ -2670,7 +2670,7 @@ Scripts, logs and pictures: `3DStudio-trials/release-test/`.
 
 ## BiRefNet-V2 for the cut-out (2026-12-27)
 
-BiRefNet-V2 (DINOv3 ViT-L inside; the DIS5K weights, out since 2026-12-04) is `cutout.model=birefnet-v2`. `auto` takes BEN3 first, then BiRefNet-V2, then BiRefNet. `setup-birefnet-v2.sh` fetches code and weights at a fixed version and checks every file; they are not in our mirror. The code is loaded from that folder, without transformers' "trust remote code". Its makers trained these weights for research benchmarks and still advise the first BiRefNet for general use.
+BiRefNet-V2 (DINOv3 ViT-L inside; the DIS5K weights, out since 2026-12-04) is `cutout.model=birefnet-v2`. `auto` takes BEN3 first, then BiRefNet-V2, then BiRefNet. `setup-birefnet-v2.sh` fetches code and weights at a fixed version and checks every file; they are in our mirror since the same day (7 files, 0.6 GB; not the ONNX versions). The code is loaded from that folder, without transformers' "trust remote code". Its makers trained these weights for research benchmarks and still advise the first BiRefNet for general use.
 
 Same method as for BEN3 on 2026-12-19, but the old pictures were gone, so the figures cannot be compared with those. 11 of our models, three views each, on four plain backgrounds (132 pictures) and on busy photographs (33). RTX 4070.
 

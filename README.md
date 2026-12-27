@@ -13,7 +13,7 @@ Each step is done by a model that anyone can download, and for most steps there 
 | Step | For commercial use (* within limits) | Non-commercial or research only |
 |---|---|---|
 | Pictures, turnarounds, detail references | FLUX.2 klein 4B; MOSS-Image (pictures only) | Qwen-Image 2.1 |
-| Cut-out | BEN3*, BiRefNet | |
+| Cut-out | BEN3*, BiRefNet-V2*, BiRefNet | |
 | Rough shape | TRELLIS.2, Pixal3D, VecShape* | |
 | Detail | Direct3D-V3 1.1, Hi3D* | |
 | Texture | TRELLIS.2 | UltraTex |
@@ -71,7 +71,7 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 - **From a description** draws a picture (about 30 seconds) and builds the model from it. Say what the object is, what it is made of and its colours; one object works best. Tick the check box to see the picture first: **Looks right, continue** goes on, **Try another picture** draws a new one. **Frame it for 3D** (Picture from text settings, on by default) adds to your words that the picture should show one whole object from the front on plain white in even light, which is what the later stages build best from. **Drawing model** picks Qwen-Image 2.1, MOSS-Image or FLUX.2 klein 4B; the last two may be used commercially.
 - **A photo with a transparent background** is used as it is: your own cut-out replaces the automatic one.
 - **Redraw it in a neutral pose** (Neutral pose settings, off by default) is for characters on two legs that should get a skeleton. The character is redrawn upright with its arms away from its body, and the model is built from that drawing. Use it when the picture shows the arms close to the body, or the character sitting or crouching. It takes about half a minute. The drawing is close to the picture but not identical, and things held in the hands are usually left out, so tick the check box and compare it first. FLUX.2 klein 4B, the first choice, keeps the body shape closest; Qwen-Image 2.1 tends to make stout characters slimmer.
-- **Cut-out model** (Cut-out settings) picks what removes the background. **BEN3**, the first choice, leaves no pale fringe around hair and fur and copes better with a busy background, but may trim the thinnest strands. **BiRefNet** is slightly more exact on clean, hard edges, such as a robot or a weapon on a plain background.
+- **Cut-out model** (Cut-out settings) picks what removes the background. **BEN3**, the first choice, leaves no pale fringe around hair and fur and copes better with a busy background, but may trim the thinnest strands. **BiRefNet-V2** has the most exact edges of the three and keeps fine strands of hair and fur, but may keep lettering that is in the picture, and leaves glass solid, so a glass dome is not made clear. **BiRefNet** is the older version, which other steps need anyway.
 - **Glass** (Cut-out settings) — a round piece of glass, such as a dome over a robot's head, a bubble or a jar, is left out of the cut-out, so that the model is built of what is inside it. Low-poly textures puts it back as a clear shell: turned round from its outline in the picture, see-through, tinted as in the picture. It rides on the bone under it in every clip and goes into every export as a second material, called glass; in Unity and Unreal set it to transparent by hand, as the package's note says. Glass that is not round, such as a visor or spectacles, keeps the old way: it stays in, tinted, and cannot be seen through. **tint** does that for all glass.
 
 **Shape and texture**
@@ -169,7 +169,7 @@ A job passes through nineteen stages, one at a time. Each stage is a separate pr
 |---|---|---|---|
 | Picture from text (optional) | `stages/concept` | Draws a picture from a description, with Qwen-Image 2.1, MOSS-Image or FLUX.2 klein 4B | about 30 s |
 | Neutral pose (optional) | `stages/pose` | Redraws a two-legged character upright with its arms away from its body, with FLUX.2 klein 4B or Qwen-Image 2.1 | about 30 s |
-| Cut-out | `stages/cutout` | Removes the photo's background once, for every later stage, with BEN3 or BiRefNet | 6–8 s |
+| Cut-out | `stages/cutout` | Removes the photo's background once, for every later stage, with BEN3, BiRefNet-V2 or BiRefNet | 6–8 s |
 | Detail reference (optional) | `stages/enhance` | Photo → normal map or clay render, with Qwen-Image 2.1 or FLUX.2 klein 4B | 50–80 s |
 | Four views (optional) | `stages/turnaround` | Front, left, back and right views for the Pixal3D rough shape, with Qwen-Image 2.1 or FLUX.2 klein 4B | about 90 s |
 | Shape | `stages/geometry` | TRELLIS.2 (or Pixal3D, or VecShape) rough mesh, then Direct3D-V3 1.1 (or Hi3D) detail | 4–5 min |
@@ -233,7 +233,7 @@ The page asks for the models at the first start, then sets up the Python environ
 
 **After an update**, start Anazurie as usual. When a setup script has changed, or an earlier setup broke off, the start-up screen says so; open **Models** and press **Save and update**, and only what changed is done again. The Python packages are installed in the versions Anazurie was tested with, listed in `scripts/versions`.
 
-The setup scripts can still be run by hand; each one says at its top what it does. `setup-geometry.sh`, `setup-bridge.sh` and `setup-texture.sh` install programs only. The others (`setup-ben3.sh`, `setup-trellis.sh`, `setup-pixal3d.sh`, `setup-hi3d.sh`, `setup-retopo.sh`, `setup-autoremesher.sh`, `setup-hullyeah.sh`, `setup-rig.sh`, `setup-animate.sh`, `setup-kimodo.sh`, `setup-unimate.sh`, `setup-library.sh`, `setup-mocapanything.sh`, `setup-parts.sh`, `setup-geosam2.sh`) also download models, under the licences listed [below](#licences), without asking.
+The setup scripts can still be run by hand; each one says at its top what it does. `setup-geometry.sh`, `setup-bridge.sh` and `setup-texture.sh` install programs only. The others (`setup-ben3.sh`, `setup-birefnet-v2.sh`, `setup-trellis.sh`, `setup-pixal3d.sh`, `setup-hi3d.sh`, `setup-retopo.sh`, `setup-autoremesher.sh`, `setup-hullyeah.sh`, `setup-rig.sh`, `setup-animate.sh`, `setup-kimodo.sh`, `setup-unimate.sh`, `setup-library.sh`, `setup-mocapanything.sh`, `setup-parts.sh`, `setup-geosam2.sh`) also download models, under the licences listed [below](#licences), without asking.
 
 LATO.2's code and the `sakalond/ComfyUI-LATO2` runners that start it are kept in `stages/retopo/vendor` at pinned commits; the runners replace LATO.2's compiled extensions with plain Python and rebuild its faces into one closed surface. Weights go to `models/lato2`. AutoRemesher's AppImage is checked against the copy we tested and unpacked into `stages/retopo/vendor/autoremesher`, so it needs no FUSE.
 
@@ -243,7 +243,7 @@ PartLLM has a Python environment of its own in `stages/parts/vendor` (7 GB). `se
 
 GeoSAM2 runs in the geometry stage's Python environment, so `setup-geometry.sh` has to come before `setup-geosam2.sh`. Its code goes to `stages/parts/vendor` at a pinned commit; its weights (0.3 GB) come from the publisher, not from our mirror, and are checked.
 
-BEN3 runs in the geometry stage's Python environment, so `setup-geometry.sh` has to come before `setup-ben3.sh`. Its code goes to `stages/cutout/vendor` at a pinned commit.
+BEN3 runs in the geometry stage's Python environment, so `setup-geometry.sh` has to come before `setup-ben3.sh`. Its code goes to `stages/cutout/vendor` at a pinned commit. The same goes for BiRefNet-V2 and `setup-birefnet-v2.sh`; it comes from its publisher, not from our mirror.
 
 MoCapAnything V2 runs there too, beside BEN3, so `setup-geometry.sh` and `setup-ben3.sh` have to come before `setup-mocapanything.sh`. Its weights and its two readers (2.6 GB in all) come from their publishers, not from our mirror.
 
@@ -284,10 +284,11 @@ Each finished job says on its card when a model it used is for non-commercial us
 | Model | Used for | Licence | Worth knowing |
 |---|---|---|---|
 | [FLUX.2 klein 9B](https://huggingface.co/black-forest-labs/FLUX.2-klein-base-9B), with the [UltraTex](https://huggingface.co/Comfy-Org/UltraTex) add-ons | Texture (Best quality) | FLUX Non-Commercial License | Treat what it makes as not for sale unless you have a licence from Black Forest Labs: one paragraph of the licence allows commercial use of results, another forbids it, and the publisher's site asks for a [paid licence](https://bfl.ai/licensing) for work you are paid for. Results may not be used to train a competing model. It also asks for content filtering, or a review of results before they are shared. |
-| [DINOv3](https://github.com/facebookresearch/dinov3) | Cut-out (inside BEN3) and Geometry (TRELLIS.2, Pixal3D and Direct3D-V3 read the picture with it) | DINOv3 License | Meta's own terms. Commercial use is allowed; some uses, such as military ones, are not. |
+| [DINOv3](https://github.com/facebookresearch/dinov3) | Cut-out (inside BEN3 and BiRefNet-V2) and Geometry (TRELLIS.2, Pixal3D and Direct3D-V3 read the picture with it) | DINOv3 License | Meta's own terms. Commercial use is allowed; some uses, such as military ones, are not. |
 | [TRELLIS.2](https://huggingface.co/Comfy-Org/TRELLIS.2) | Rough shape (default); texture (Commercial set) | MIT | |
 | [Direct3D-V3 1.1](https://huggingface.co/wushuang98/Direct3D-V3-1.1) | Detail (default) | MIT | |
 | [BEN3](https://huggingface.co/PramaLLC/BEN3) | Cut-out | MIT, says its README; contains DINOv3, under the [DINOv3 License](https://ai.meta.com/resources/models-and-libraries/dinov3-license/) | Meta's licence forbids some uses, such as military ones. |
+| [BiRefNet-V2](https://huggingface.co/ZhengPeng7/BiRefNet-V2-DIS5K) | Cut-out (optional) | MIT; contains DINOv3, under the [DINOv3 License](https://ai.meta.com/resources/models-and-libraries/dinov3-license/) | Meta's licence forbids some uses, such as military ones. |
 | [BiRefNet](https://huggingface.co/ZhengPeng7/BiRefNet) | Cut-out; Turnaround, Direct3D-V3 and Texture use it too | MIT | |
 | [Qwen-Image 2.1](https://huggingface.co/Qwen/Qwen-Image-2.1) | Optional: From a description, Enhance, Turnaround (Best quality) | Qwen Research License | Research or evaluation only; commercial use needs a licence from Qwen. |
 | [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) | Optional: Turnaround, Enhance, From a description (Commercial set) | Apache-2.0 | |

@@ -2,6 +2,10 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-27: BiRefNet-V2 for the cut-out
+
+- **BiRefNet-V2**, a third choice for `cutout.model`, with the most exact edges of the three. A furry dog came out shaggier with it, closer to its picture. It may keep lettering that is in the picture, and leaves glass solid, so BEN3 stays the first choice. It is a 0.6 GB download, under **Models**.
+
 ## 2026-12-27: no more grey hair ends
 
 - **Fixed: long brown hair that ended in grey-white on the back.** UltraTex has no picture of the back and now and then makes a colour up. Texture now notices when a side or the back shows a colour that the front does not have, and paints again with the next seed, up to three times. That adds about 20 seconds for each time; most models are painted once, as before.

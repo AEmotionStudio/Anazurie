@@ -1,4 +1,4 @@
-"""Cut-out stage: photo -> object on a transparent background (BEN3 or BiRefNet).
+"""Cut-out stage: photo -> object on a transparent background (BEN3, BiRefNet-V2 or BiRefNet).
 
 VecShape, Direct3D-V3 and UltraTex can each remove the background themselves,
 with BiRefNet. Doing it once, first, lets the user see the cut-out before
@@ -6,8 +6,8 @@ minutes of work are spent on it, and lets a photo that already has a
 transparent background be used as it is.
 
 Runs in the geometry stage's environment (`.venv` is a link to it). BiRefNet is
-started through the vendored Direct3D-V3 code, BEN3 through its own, which
-scripts/setup-ben3.sh fetches.
+started through the vendored Direct3D-V3 code, the other two through their own,
+which scripts/setup-ben3.sh and scripts/setup-birefnet-v2.sh fetch.
 """
 
 from __future__ import annotations
@@ -21,6 +21,9 @@ ROOT = STAGE_DIR.parent.parent
 VENDOR = ROOT / "stages" / "geometry" / "vendor" / "Direct3D-V3"
 BEN3_CODE = STAGE_DIR / "vendor" / "ben3" / "src"
 BEN3_WEIGHTS = STAGE_DIR / "vendor" / "ben3_model" / "ben3.safetensors"
+BIREFNET_V2 = STAGE_DIR / "vendor" / "birefnet_v2"
+# Free graphics memory each model needs, in MiB.
+NEEDS = {"ben3": 2500, "birefnet-v2": 3200, "birefnet": 4500}
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 # A picture counts as already cut out when at least this share of it is see-through.
 # A few soft pixels are not enough: Qwen-Image writes a noisy, nearly solid alpha channel.
@@ -70,6 +73,29 @@ def load_ben3(device: str):
     return BEN3(str(BEN3_WEIGHTS), device=device)
 
 
+def load_birefnet_v2(device: str):
+    """A function from a picture to the same picture with its background see-through."""
+    import torch
+    from torchvision.transforms import functional as tf
+
+    sys.path.insert(0, str(BIREFNET_V2.parent))
+    from birefnet_v2.modeling_birefnet_v2 import BiRefNetV2
+
+    model = BiRefNetV2.from_pretrained(str(BIREFNET_V2), local_files_only=True).eval()
+    if device != "cpu":
+        model = model.bfloat16().to(device)  # as its makers advise; a CPU is slower that way
+
+    def remover(photo):
+        rgb = photo.convert("RGB")
+        batch = tf.normalize(tf.to_tensor(tf.resize(rgb, [1024, 1024])), [0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
+        with torch.inference_mode():
+            alpha = model(batch[None].to(device))[-1].float().sigmoid()[0]
+        rgb.putalpha(tf.to_pil_image((alpha * 255).round().byte().cpu()).resize(rgb.size))
+        return rgb
+
+    return remover
+
+
 def cut_off(alpha) -> list[str]:
     """The edges of the picture that the object runs into over at least CUT_SHARE of their length."""
     edges = {"top": alpha[:2], "bottom": alpha[-2:], "left": alpha[:, :2], "right": alpha[:, -2:]}
@@ -97,12 +123,16 @@ def main() -> None:
         cutout = photo
     else:
         model = stage.model_choice("model")
-        stage.require_free_gpu("cutout", needed_mib=2500 if model == "ben3" else 4500)
+        stage.require_free_gpu("cutout", needed_mib=NEEDS[model])
         stage.progress("cutout", 0.1, "Loading the background remover")
         if model == "ben3":
             ben3 = load_ben3("cuda")
             stage.progress("cutout", 0.6, "Cutting the object out")
             cutout, _ = ben3.inference(photo.convert("RGB"))
+        elif model == "birefnet-v2":
+            remover = load_birefnet_v2("cuda")
+            stage.progress("cutout", 0.6, "Cutting the object out")
+            cutout = remover(photo)
         else:
             sys.path.insert(0, str(VENDOR))
             import torch

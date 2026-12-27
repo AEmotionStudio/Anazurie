@@ -155,6 +155,7 @@ None of this is part of the repository. Each item is downloaded to the user's ma
 | [Hullyeah](https://github.com/wrong-nebula/hullyeah) 0.4.0 | MIT or Apache-2.0 | Started as a separate program by the export stage, for collision shapes |
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) 1.3 | MIT | Its simplifier, built from source by `setup-bridge.sh` into a shared library that the export stage loads, for levels of detail |
 | [Direct3D-V3](https://github.com/DreamTechAI/Direct3D-V3) | MIT | Loaded by the geometry and cut-out stages |
+| [BiRefNet-V2](https://huggingface.co/ZhengPeng7/BiRefNet-V2-DIS5K) | MIT | Loaded by the cut-out stage |
 | [BEN3](https://github.com/PramaLLC/BEN3) | MIT, says its README; there is no licence file | Loaded by the cut-out stage |
 | [VecShape](https://github.com/DreamTechAI/VecShape) | MIT, except parts adapted from FlashVDM (region attention in `decoder.py`, grid evaluation in `mesh.py`), which are under the Tencent Hunyuan FlashVDM Community License. That licence does not apply in the EU, the UK or South Korea. | Installed with the geometry stage; runs only when chosen as the rough-shape model |
 | [ComfyUI-Hi3D](https://github.com/Aero-Ex/ComfyUI-Hi3D) | Hi3D Open License Agreement 1.0 | Optional ComfyUI nodes |

@@ -34,11 +34,12 @@ help = "Leave this on. Off: each later stage removes the background itself, you 
 key = "model"
 type = "string"
 default = "auto"
-choices = ["auto", "ben3", "birefnet"]
+choices = ["auto", "ben3", "birefnet-v2", "birefnet"]
 label = "Cut-out model"
 help = """
 auto: the first of these that you have set up.
 ben3: BEN3. Leaves no pale fringe around hair and fur, and copes better with a busy background. May trim the thinnest strands.
+birefnet-v2: BiRefNet-V2. The most exact edges, fine strands of hair and fur included. May keep lettering in the picture, and leaves glass solid.
 birefnet: BiRefNet. Slightly more exact on clean, hard edges, such as a robot or a weapon on a plain background."""
 
 [[settings]]
@@ -68,6 +69,10 @@ accept = "Looks right, continue"
 [[requires]]
 model = "ben3"
 when = "model=ben3"
+
+[[requires]]
+model = "birefnet-v2"
+when = "model=birefnet-v2"
 
 [[requires]]
 model = "birefnet"

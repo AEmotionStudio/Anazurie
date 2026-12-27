@@ -2667,3 +2667,24 @@ Scripts, logs and pictures: `3DStudio-trials/release-test/`.
 - Programs: AutoRemesher, Hullyeah and the code from GitHub. NeDO's code brings its own checkpoint, so its setup does not use the copy.
 
 **Checked.** All 125 files (139 with PartLLM) can be fetched without an account; every copy has the size and SHA-256 of its original; the 100 older entries are unchanged. Hair, Face, face parsing and the clips set up from nothing with the mirror, and all but Hair again with the mirror made unusable; the results are the same files. **Not checked:** Hair from the original pages after this change.
+
+## BiRefNet-V2 for the cut-out (2026-12-27)
+
+BiRefNet-V2 (DINOv3 ViT-L inside; the DIS5K weights, out since 2026-12-04) is `cutout.model=birefnet-v2`. `auto` takes BEN3 first, then BiRefNet-V2, then BiRefNet. `setup-birefnet-v2.sh` fetches code and weights at a fixed version and checks every file; they are not in our mirror. The code is loaded from that folder, without transformers' "trust remote code". Its makers trained these weights for research benchmarks and still advise the first BiRefNet for general use.
+
+Same method as for BEN3 on 2026-12-19, but the old pictures were gone, so the figures cannot be compared with those. 11 of our models, three views each, on four plain backgrounds (132 pictures) and on busy photographs (33). RTX 4070.
+
+| | BiRefNet | BEN3 | BiRefNet-V2 |
+|---|---|---|---|
+| Overlap with the right answer, plain | 99.4 % | 98.0 % | 99.5 % |
+| Overlap, busy | 98.8 % | 97.7 % | 99.6 % |
+| Median edge error, plain | 0.26 px | 0.91 px, inside | 0.23 px |
+| Below 90 % overlap, busy (of 33) | 1 | 0 | 0 |
+| Time per picture | 0.39 s | 0.09 s | 0.15 s |
+| Peak graphics memory | 3.8 GB | 1.8 GB | 2.5 GB |
+
+Three more models stand on a floor slab and were left out: the models differ on whether the slab belongs to the object. On 31 drawn pictures and photos BiRefNet-V2 kept the title and scraps of text on a card, which the other two removed, and left a robot's glass dome almost solid, where BEN3 makes it see-through; the clear-glass step needs that. A little white is left on a horse's mane and forelock, far less than with BiRefNet.
+
+**In 3D**, one seed, BEN3 against BiRefNet-V2. The horse is about the same. The dog has shaggier ears, chest, belly and legs with BiRefNet-V2, closer to the picture, with a few stray spikes on its back and a pale hind foot; with BEN3 it is smoother. That dog was also turned a quarter to the side.
+
+**Checked:** the set-up script; the cut-out step with both models by hand, with masks identical to the trial's; 228 Python tests, 58 Rust tests and the page's type check. **Not checked:** BiRefNet-V2 picked in the page or through `studio run` (its licence has to be accepted by a person first), the glass step with it, the lite version, and BiRefNet-V2 in place of BiRefNet in Four views, Texture and Direct3D-V3.

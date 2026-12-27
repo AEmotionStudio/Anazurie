@@ -171,7 +171,7 @@ For the low-poly character, UltraTex paints the 300k mesh as today and the resul
 
 Not checked: NaTex (release unconfirmed), Material Anything, TEXGen, UniTEX, RomanTex, Paint3D, StableMaterial. A second, unrelated "UltraTex" paper tied to Meshy has no released code.
 
-**Cut-out note.** RMBG-2.0 is CC BY-NC (V); BiRefNet is MIT (S). [BEN3](https://github.com/PramaLLC/BEN3) (open model) is MIT by its README, with DINOv3 inside; in the cut-out stage since 2026-12-19, see `docs/build-plan.md`. Its best published scores belong to the paid version.
+**Cut-out note.** RMBG-2.0 is CC BY-NC (V); BiRefNet is MIT (S). [BEN3](https://github.com/PramaLLC/BEN3) (open model) is MIT by its README, with DINOv3 inside; in the cut-out stage since 2026-12-19, see `docs/build-plan.md`. Its best published scores belong to the paid version. [BiRefNet-V2](https://huggingface.co/ZhengPeng7/BiRefNet-V2-DIS5K) (MIT, DINOv3 inside; weights since 2026-12-04) is in the cut-out stage as a choice since 2026-12-27.
 
 ---
 

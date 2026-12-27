@@ -104,6 +104,22 @@ files = ["stages/cutout/vendor/ben3/src/ben3/model.py", "stages/cutout/vendor/be
 run = ["scripts/setup-ben3.sh"]
 
 [[model]]
+id = "birefnet-v2"
+title = "BiRefNet-V2"
+use = "Cuts the object out of its background; the most exact edges"
+step = "Cut-out"
+group = "cutout"
+size_gb = 0.6
+licence = "MIT, with DINOv3 inside under the DINOv3 License"
+url = "https://huggingface.co/ZhengPeng7/BiRefNet-V2-DIS5K"
+terms = "conditions"
+note = "It contains Meta's DINOv3, whose licence allows commercial use, but forbids some uses, such as military ones."
+sets = []
+needs = ["dinov3"]
+files = ["stages/cutout/vendor/birefnet_v2/modeling_birefnet_v2.py", "stages/cutout/vendor/birefnet_v2/model.safetensors"]
+run = ["scripts/setup-birefnet-v2.sh"]
+
+[[model]]
 id = "birefnet"
 title = "BiRefNet"
 use = "Cuts the object out of its background; the Four views, Shape and Texture steps need it too"
@@ -123,7 +139,7 @@ downloads = [
 [[model]]
 id = "dinov3"
 title = "DINOv3"
-use = "Reads the picture for BEN3, TRELLIS.2, Pixal3D and Direct3D-V3; downloaded with them"
+use = "Reads the picture for BEN3, BiRefNet-V2, TRELLIS.2, Pixal3D and Direct3D-V3; downloaded with them"
 step = "Cut-out"
 size_gb = 0
 licence = "DINOv3 License"

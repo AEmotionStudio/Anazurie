@@ -82,7 +82,7 @@ const STEPS: Record<string, Step> = {
     name: "Cut-out",
     about: "Cuts the object out of its background. What is missing here is missing from the model.",
     main: {
-      model: "BEN3 is better with hair and busy backgrounds, BiRefNet with clean, hard edges.",
+      model: "BEN3 suits most pictures and sees through glass. BiRefNet-V2 has the most exact edges, but may keep lettering.",
       glass: "Clear glass is left out and put back as a shell; tinted glass becomes solid.",
     },
   },
@@ -288,7 +288,7 @@ const CHOICES: Record<string, Record<string, string>> = {
   "concept.model": MODELS,
   "concept.pose": { auto: "Automatic", neutral: "Neutral", "as described": "As described" },
   "pose.model": MODELS,
-  "cutout.model": { auto: "Automatic", ben3: "BEN3", birefnet: "BiRefNet" },
+  "cutout.model": { auto: "Automatic", ben3: "BEN3", "birefnet-v2": "BiRefNet-V2", birefnet: "BiRefNet" },
   "cutout.glass": { clear: "Clear", tint: "Tinted" },
   "enhance.model": MODELS,
   "enhance.style": { normal: "Normal map", clay: "Clay" },

@@ -2638,6 +2638,23 @@ Scripts, logs and pictures: `3DStudio-trials/release-test/`.
 
 **Limits.** The margin is thin: the dog's chin was seen to 26 %, two of its paws, which are right, to 22 and 24 %. The toe pads of one front paw were seen to 42 % and are blurred now. A slip that no side sees at all stays.
 
+## Grey hair ends (2026-12-27)
+
+**Cause.** The dancer's brown hair ended in grey-white on the back. It was painted so, not baked or lit: UltraTex gets no picture of the back and made the colour up. The first guess, pale wisps in the cut-out, was wrong: with every wisp removed, or painted solid in the hair's own brown, the same seed still gave lighter, greyish ends. With today's picture two of seven seeds (1, the default, and 5) gave clear grey-white ends.
+
+**Built.** `stages/texture/invented.py`. The front is painted close to the picture, so it is the yardstick. For each other side, it adds up the colours that have less than 0.3 % of the front within 16 (CIE Lab). Above 2 % of a side, the views are painted again with the next seed, at most three times. The first seed within the limit is kept; if there is none, the best one, provided it is less than half as bad as the first. A side with a picture of its own is not doubted and counts as a yardstick too. The views from above and below are left to `poles.py`. `result.json` tells the share for each seed as `invented`, and the seed used as `seed`.
+
+| Largest share on a side | |
+|---|---|
+| Dancer, the two grey seeds | 4.0 %, 4.0 % |
+| Dancer, the five others | 0.1 to 0.5 % |
+| Businessman, wizard, crossed arms, dog | 0.0 to 0.6 % |
+| Snake (its belly, which is right) | 1.8 % |
+
+**Checked** with the real step: the dancer went from 4.0 to 0.1 % with seed 2 and is brown to the tips, about 22 s longer; the businessman, dog and snake were painted once and look as before. With the limit set low on purpose, the snake was painted three times (1.8, 1.0 and 3.0 %) and went back to its first seed, with the same result. 228 stage tests (5 new), 58 cargo tests. The wizard and the man with crossed arms were only measured, on the views painted the day before. A model with drawn or photographed sides was not run on the card.
+
+**Limits.** A made-up colour that occurs on the front as well is not found, nor a thing in the wrong place. The snake is close to the limit; another one like it may be painted three times for nothing, and then keeps its first seed. The pale stripe on the dancer's skirt is on the front too and stays.
+
 ## The mirror, completed (2026-12-26)
 
 **Added** to `AEmotionStudio/anazurie-models` (25 files, 3.5 GB): HairDeck with Dora-VAE's shape encoder, MoCapAnything V2 with T5, GeoSAM2, the MediaPipe face models, face parsing, ICT-FaceKit Light, NeDO's checkpoint and the Mesh2Motion clips. Each folder has its licence. DINOv2 for MoCapAnything was there already, under `hi3d`.

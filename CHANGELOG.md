@@ -2,6 +2,12 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-27: no more grey hair ends
+
+- **Fixed: long brown hair that ended in grey-white on the back.** UltraTex has no picture of the back and now and then makes a colour up. Texture now notices when a side or the back shows a colour that the front does not have, and paints again with the next seed, up to three times. That adds about 20 seconds for each time; most models are painted once, as before.
+
+For a model made before this, run Texture again.
+
 ## 2026-12-26: smaller and safer downloads
 
 - **Hair, Face, video motion, Pick parts and the ready-made clips now download from our mirror first,** and from their own pages when it fails, as the other models did already.

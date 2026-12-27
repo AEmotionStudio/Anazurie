@@ -72,6 +72,9 @@ def test_the_views_are_compared_before_they_are_baked():
     for graph in (first, second):
         links = [v[0] for n in graph.values() for v in n["inputs"].values() if isinstance(v, list)]
         assert set(links) <= set(graph)
+    names = [{n["inputs"]["filename_prefix"] for n in graph.values() if "filename_prefix" in n["inputs"]} for graph in
+             (first, texture.build_workflow({**p, "seed": 2}, "mesh.glb", "front.png", {}))]
+    assert not names[0] & names[1]  # another seed's pictures are not taken for this one's
     for bake in (n for n in second.values() if n["class_type"] == "BakeTextureFromViews"):
         assert bake["inputs"]["mask"] == ["masks", 0]
 

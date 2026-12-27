@@ -29,6 +29,7 @@ EXTRA_VIEWS = ("right", "back", "left", "top", "bottom")  # the object's own sid
 # UltraTex's node names its sides the other way round: it calls the orbit's second camera "right", and that camera
 # stands at +X, on the own left of an object that faces +Z.
 ULTRATEX_SLOTS = {"right": "left", "left": "right"}
+ULTRATEX_VIEWS = ("front", "right", "back", "left", "top", "bottom")  # its painted views, by its names
 
 MODELS = {
     "unet": "flux-2-klein-base-9b_int8_convrot.safetensors",
@@ -42,6 +43,7 @@ MODELS = {
 
 sys.path.insert(0, str(STAGE_DIR.parent))
 from comfylib import MODEL_PATHS, Comfy, need_model, newest  # noqa: E402
+from invented import LIMIT, TRIES, better, invented  # noqa: E402
 from poles import compare  # noqa: E402
 from stagelib import Stage  # noqa: E402
 from unseen import refill  # noqa: E402
@@ -51,7 +53,8 @@ def build_workflow(p: dict, mesh_name: str, image_name: str, extra_views: dict[s
                    pole_masks: list[str] | None = None) -> dict:
     """The UltraTex graph in ComfyUI API format. Values are literals or [node id, output index]. Without `pole_masks` it
     stops at the painted colours and what the four sides alone make of the model; with them, pictures of where the views
-    from above and below count, it paints the rest and writes the model."""
+    from above and below count, it paints the rest and writes the model. The
+    pictures of the first part carry the seed in their names, so that several can be tried."""
     r = int(p["view_resolution"])
     t = int(p["texture_size"])
     seed = int(p["seed"])
@@ -136,9 +139,10 @@ def build_workflow(p: dict, mesh_name: str, image_name: str, extra_views: dict[s
         for name, texture in (("colour", sides), ("seen", node("sides_seen", "MaskToImage", mask=["bake_sides", 1]))):
             render = node(f"render_{name}", "RenderMesh", mesh=mesh, mode="texture", width=r, height=r, background=OUTSIDE, camera_info=rig, texture=texture)
             node(f"save_{name}", "SaveImageAdvanced", images=node(f"poles_{name}", "ImageFromBatch", image=render, batch_index=4, length=2),
-                 filename_prefix=f"pole_{name}", **png, **{"format.channels": "auto"})
-        node("save_painted", "SaveImageAdvanced", images=node("poles_painted", "ImageFromBatch", image=views, batch_index=4, length=2),
-             filename_prefix="pole_painted", **png, **{"format.channels": "auto"})
+                 filename_prefix=f"pole_{name}_{seed}", **png, **{"format.channels": "auto"})
+        node("save_painted", "SaveImageAdvanced", images=views, filename_prefix=f"painted_{seed}", **png, **{"format.channels": "auto"})
+        node("save_outline", "SaveImageAdvanced", images=node("outline", "MaskToImage", mask=["normals", 1]), filename_prefix=f"outline_{seed}",
+             **png, **{"format.channels": "auto"})
         return g
 
     albedo = paint("albedo", model_albedo, seed, int(p["steps_albedo"]))
@@ -269,13 +273,35 @@ def pick_image(stage: Stage, key: str) -> Path | None:
     return found[0]
 
 
-def pole_masks(comfy: Comfy, extra: dict[str, str]) -> tuple[list[str], dict[str, float]]:
+def pictures(comfy: Comfy, name: str, seed: int) -> list[np.ndarray]:
+    """What the first part of the graph saved under this name, in order."""
+    return [np.asarray(Image.open(path).convert("RGB")) for path in sorted(comfy.dirs["output"].rglob(f"{name}_{seed}_*.png"))]
+
+
+def paint_views(stage: Stage, comfy: Comfy, p: dict, names: tuple, extra: dict[str, str]) -> tuple[int, dict[int, float]]:
+    """The first part of the graph, and again with the next seed while a side shows colours that the front does not have.
+    Returns the seed to keep and the largest share of such colours for each one tried."""
+    known = {0} | {ULTRATEX_VIEWS.index(ULTRATEX_SLOTS.get(view, view)) for view in extra} & {1, 2, 3}
+    shares: dict[int, float] = {}
+    for i in range(TRIES):
+        seed = int(p["seed"]) + i
+        since, until = (0.05, 0.4) if i == 0 else (0.4 + 0.02 * (i - 1), 0.4 + 0.02 * i)
+        comfy.run(build_workflow({**p, "seed": seed}, *names), STEP_LABELS, STEP_WEIGHTS, int(p["timeout_minutes"]), until=until, since=since)
+        sides, outlines = pictures(comfy, "painted", seed)[:4], pictures(comfy, "outline", seed)[:4]
+        shares[seed] = round(max(invented(sides, [outline[..., 0] > 127 for outline in outlines], known)), 4)
+        if shares[seed] <= LIMIT:
+            break
+        stage.log(f"seed {seed}: {shares[seed]:.1%} of a side is in colours that the front does not have")
+    return better(shares), shares
+
+
+def pole_masks(comfy: Comfy, extra: dict[str, str], seed: int) -> tuple[list[str], dict[str, float]]:
     """Write where the views from above and below count, as pictures for the graph. Returns their names and the share of
     each view that does not. A view with a photo of its own is not doubted."""
-    found = {key: sorted(comfy.dirs["output"].rglob(f"pole_{key}*.png")) for key in ("painted", "colour", "seen")}
+    found = {"painted": pictures(comfy, "painted", seed)[4:], "colour": pictures(comfy, "pole_colour", seed), "seen": pictures(comfy, "pole_seen", seed)}
     names, shares = [], {}
     for i, side in enumerate(("top", "bottom")):
-        painted, colour, seen = (np.asarray(Image.open(found[key][i]).convert("RGB")) for key in ("painted", "colour", "seen"))
+        painted, colour, seen = (found[key][i] for key in ("painted", "colour", "seen"))
         model = seen[..., 2] < seen[..., 0].astype(int) + 128
         counts = np.ones(painted.shape[:2]) if side in extra else compare(painted, colour, seen[..., 0] / 255.0, model)
         names.append(f"counts_{side}.png")
@@ -370,10 +396,11 @@ def main() -> None:
         else:
             comfy.wait_ready()
             stage.progress("queue", 0.03, "Submitting workflow")
-            comfy.run(build_workflow(p, mesh_name, image_name, extra, unwrap), STEP_LABELS, STEP_WEIGHTS, int(p["timeout_minutes"]), until=0.44)
-            names, metrics["poles_overruled"] = pole_masks(comfy, extra)
+            seed, metrics["invented"] = paint_views(stage, comfy, p, (mesh_name, image_name, extra, unwrap), extra)
+            metrics["seed"] = seed
+            names, metrics["poles_overruled"] = pole_masks(comfy, extra, seed)
             # The same server still has the model, the UVs and the painted colours, and only goes on from there.
-            workflow = build_workflow(p, mesh_name, image_name, extra, unwrap, names)
+            workflow = build_workflow({**p, "seed": seed}, mesh_name, image_name, extra, unwrap, names)
             (stage.out_dir / "workflow.json").write_text(json.dumps(workflow, indent=2))
             comfy.run(workflow, STEP_LABELS, STEP_WEIGHTS, int(p["timeout_minutes"]))
 

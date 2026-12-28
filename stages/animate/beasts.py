@@ -30,6 +30,9 @@ SMALL = 0.08  # of the main line's length: a branch reaching less than this (a h
 FLOOR = 0.15  # of the skeleton's height: an end this near the lowest joint is a foot
 MIDDLE = 0.02  # of the main line's length: a branch ending this near the middle (a jaw, a chest) is no limb
 LYING = 0.1  # of its length: a skeleton less high than this lies on the ground, as a snake does
+ASIDE = 0.15  # of the way along: a line further from the middle than this, halfway to its end, is a wing or a leg, no tail
+LEVEL = 0.75  # of the way a wing held up is lowered to the clip's slope: less and the wings cross above the back, more and they
+              # cross under the belly (5 % of a dragon's wings past its middle at this, 33 % at none, 9 % at all of it)
 HEAD = 0.12   # of the main line: a branch nearer the front than this (an ear, a jaw) belongs to the head
 
 def longest(parents: list[int], heads: np.ndarray, ends: list[int], path) -> tuple[int, int]:
@@ -42,10 +45,18 @@ def longest(parents: list[int], heads: np.ndarray, ends: list[int], path) -> tup
     return max(((a, b) for a in ends for b in ends if a < b), key=lambda pair: length(*pair))
 
 
+def aside(line: np.ndarray) -> float:
+    """How far a line of places has gone to the side halfway to its end, as a share of the way there."""
+    along = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+    half = along[-1] / 2
+    return float(abs(np.interp(half, along, line[:, 0]) - line[0, 0]) / max(half, 1e-12))
+
+
 def body(parents: list[int], heads: np.ndarray, names: list[str] | None = None) -> dict:
     """The skeleton taken apart: `main`, its joints from the tip of the head to the tip of the tail; `anchor`, where the
     hips are on it (None for a body lying down, `lying`); and `limbs`, each with its `kind` (leg, wing or arm), `side`,
-    `joints` from the one on the main line to its end, and `at`, where it leaves the main line (see positions)."""
+    `joints` from the one on the main line to its end, and `at`, where it leaves the main line (see positions); a wing held
+    up steeply is `raised`."""
     count = len(parents)
     names_of = lambda k: "" if names is None else str(names[k])  # a lying body's head may be told by its name
     children = [[k for k in range(count) if parents[k] == j] for j in range(count)]
@@ -67,6 +78,11 @@ def body(parents: list[int], heads: np.ndarray, names: list[str] | None = None) 
         head = max(ends, key=lambda k: heads[k, 2] - 3 * abs(heads[k, 0] - middle))
         behind = [k for k in ends if k not in grounded and heads[k, 2] < heads[root, 2]]
         tail_end = max(behind, key=lambda k: -heads[k, 2] - 3 * abs(heads[k, 0] - middle)) if behind else root
+        if behind and aside(heads[path(tail_end)]) > ASIDE:
+            # That is a wing: the tail's tip may lie on the ground, curled to one side, where it passes for a foot.
+            # It goes back further than down, as a leg does not.
+            tails = [k for k in ends if heads[root, 2] - heads[k, 2] > abs(heads[root, 1] - heads[k, 1]) and aside(heads[path(k)]) <= ASIDE]
+            tail_end = min(tails, key=lambda k: heads[k, 2]) if tails else tail_end
     else:
         # Lying or swimming, perhaps not along z: the main line is the longest way through the skeleton.
         head, tail_end = longest(parents, heads, ends, path)
@@ -103,9 +119,12 @@ def body(parents: list[int], heads: np.ndarray, names: list[str] | None = None) 
             if part >= 0 and np.linalg.norm(heads[k] - heads[chain[part]]) < 0.5 * reach(chain):
                 same = True
         if not same and reach(chain) >= SMALL * size:
-            limbs.append({"kind": "leg", "joints": chain})
+            limbs.append({"kind": "leg", "joints": chain, "raised": False})
     taken = {j for limb in limbs for j in limb["joints"][1:]}
-    others = {}
+    others, wings = {}, {}
+    sideways = lambda chain: float(abs(heads[chain[-1], 0] - heads[chain[0], 0]))
+    is_wing = lambda chain: sideways(chain) > 0.6 * reach(chain) and reach(chain) > 0.3 * size
+    upward = lambda chain: heads[chain[-1], 1] - heads[chain[0], 1] > 0.5 * reach(chain)  # an ear, a horn, a crest
     for k in ends:
         if k in on_main or k in taken:
             continue
@@ -115,13 +134,19 @@ def body(parents: list[int], heads: np.ndarray, names: list[str] | None = None) 
         first = chain[1]
         if first not in others or reach(chain) > reach(others[first]):
             others[first] = chain
-    for chain in others.values():
+        if is_wing(chain) and (first not in wings or sideways(chain) > sideways(wings[first])):
+            wings[first] = chain
+    # A wing held up reaches far out to the side as well, and has another across from it.
+    raised = {first: wings[first] for first, chain in others.items() if upward(chain) and first in wings}
+    if len({heads[chain[-1], 0] > middle for chain in raised.values()}) < 2:
+        raised = {}
+    for first, chain in others.items():
+        chain = raised.get(first, chain)
         if reach(chain) < SMALL * size or along[main.index(chain[0])] < HEAD or abs(heads[chain[-1], 0] - middle) < MIDDLE * size:
             continue
-        if heads[chain[-1], 1] - heads[chain[0], 1] > 0.5 * reach(chain):  # an ear, a horn, a crest
+        if upward(chain) and first not in raised:
             continue
-        lateral = abs(heads[chain[-1], 0] - heads[chain[0], 0])
-        limbs.append({"kind": "wing" if lateral > 0.6 * reach(chain) and reach(chain) > 0.3 * size else "arm", "joints": chain})
+        limbs.append({"kind": "wing" if is_wing(chain) else "arm", "joints": chain, "raised": first in raised})
     anchor = None if lying else split_at
     place = positions(main, heads, anchor)
     for limb in limbs:
@@ -222,9 +247,16 @@ class Target:
             owner = segment_owner(mine_main, i, rig.parents)
             s = int(np.clip(np.searchsorted(there, (here[i] + here[i + 1]) / 2) - 1, 0, len(their_main) - 2))
             out.append((owner, segment_owner(their_main, s, list(clip["parents"]))))
+        winged = any(limb["raised"] for limb in self.body["limbs"])
         for mine, other in pairs(self.body["limbs"], theirs["limbs"]):
             line, their_line = mine["joints"], other["joints"]
             along, along_theirs = shares(line, rig.heads), shares(their_line, clip["rest"])
+            if winged and mine["kind"] == other["kind"] == "leg":  # thigh to thigh, whatever joins it to the body
+                line, their_line = line[thigh(line, rig.heads) - 1:], their_line[thigh(their_line, clip["rest"]) - 1:]
+                along, along_theirs = np.r_[-1.0, shares(line[1:], rig.heads)], np.r_[-1.0, shares(their_line[1:], clip["rest"])]
+            if mine["raised"]:  # two wings a little unlike still beat alike
+                both = [shares(limb["joints"], rig.heads) for limb in self.body["limbs"] if limb["raised"]]
+                along = np.mean(both, axis=0) if len({len(one) for one in both}) == 1 else along
             # A limb's first joint is on the main line, which drives it.
             for i in range(1, len(line) - 1):
                 s = int(np.clip(np.searchsorted(along_theirs, (along[i] + along[i + 1]) / 2) - 1, 1, max(len(their_line) - 2, 1)))
@@ -243,6 +275,17 @@ class Target:
         # the clip's bone directions instead would bend a dog into a fox's crouch and turn it aside.
         for bone, other in self.follow(clip):
             turns[:, bone] = world[:, other]
+        # But a wing held up is first laid as level as the clip's, or its upstroke would take it through the other wing.
+        for mine, other in pairs(self.body["limbs"], theirs["limbs"]):
+            if mine["raised"] and other["kind"] == "wing":
+                level = lowered(rig.heads[mine["joints"][1:]], rest[other["joints"][1:]])
+                for bone in mine["joints"][1:-1]:
+                    turns[:, bone] = turns[:, bone] @ level
+                # A finger that starts beside the next joint turns with it, or the skin between them tears and flaps loose.
+                for bone, after in zip(mine["joints"][1:-2], mine["joints"][2:-1]):
+                    for k in rig.children[bone]:
+                        if k != after and np.linalg.norm(rig.heads[k] - rig.heads[after]) < np.linalg.norm(rig.heads[k] - rig.heads[bone]):
+                            turns[:, k] = turns[:, after]
         if not self.limbless and not theirs["lying"]:
             turns[:, self.root] = world[:, source_root]
         # The body is carried by the joint of the clip at the same place along the main line as the model's root, as
@@ -270,6 +313,21 @@ class Target:
                 turns[:, k] = turns[:, p]
             places[:, k] = places[:, p] + turns[:, p] @ (rig.heads[k] - rig.heads[p])
         return turns, places
+
+
+def thigh(line: list[int], heads: np.ndarray) -> int:
+    """Where on a leg the thigh, or the upper arm, begins: after the last climb in its upper half."""
+    height = heads[line, 1]
+    middle = (height.max() + height.min()) / 2
+    return max((i for i in range(2, len(line) - 1) if height[i] > height[i - 1] and height[i] > middle), default=1)
+
+
+def lowered(mine: np.ndarray, theirs: np.ndarray) -> np.ndarray:
+    """The turn about the body's length that brings one wing, a line of places, to the slope of another on its side."""
+    (x, y), (u, v) = (mine[-1] - mine[0])[:2], (theirs[-1] - theirs[0])[:2]
+    angle = LEVEL * ((np.arctan2(v, u) - np.arctan2(y, x) + np.pi) % (2 * np.pi) - np.pi)
+    c, s = np.cos(angle), np.sin(angle)
+    return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
 
 
 def segment_owner(line: list[int], i: int, parents: list[int]) -> int:

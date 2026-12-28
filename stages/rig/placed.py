@@ -104,13 +104,6 @@ def counted(rig: Rig, convention: str) -> list[int]:
     return [k for k, name in enumerate(rig.names) if used[k] or name in body]
 
 
-def for_the_model(rig: Rig, bones: list[int], out: Path) -> None:
-    """Write the model so that SkinTokens takes exactly these bones: it goes by which of them have weights."""
-    weights = np.zeros_like(rig.weights)
-    weights[np.arange(len(weights)), np.array(bones)[np.arange(len(weights)) % len(bones)]] = 1.0
-    rig.save(out, weights)
-
-
 def weights_from(skinned: Path, rig: Rig) -> np.ndarray:
     """The weights SkinTokens wrote, in the order of this skeleton's bones and this model's vertices."""
     from scipy.spatial import cKDTree

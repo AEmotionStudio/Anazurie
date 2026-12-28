@@ -1,9 +1,8 @@
 """Animate: write motion clips from lines of text and put them on the rigged model.
 
 For people, one of two text-to-motion models writes each clip as the joint rotations of a
-human skeleton, 30 frames a second: Kimodo (kimodo_motion.py) or HY-Motion 1.0,
-which runs on the project's private ComfyUI. Both skeletons are brought to the
-same 22 body joints (those of SMPL-H). The rest is this file's own work, in
+human skeleton, 30 frames a second: Kimodo (kimodo_motion.py) or HY-Motion 1.0
+(hymotion.py). Both skeletons are brought to the same 22 body joints (those of SMPL-H). The rest is this file's own work, in
 numpy and scipy:
 
 * loop: find two moments of the clip where pose and speed match, keep what is
@@ -24,9 +23,7 @@ Only an upright two-legged skeleton with known bone names can take these clips.
 For every other body there is a third model, UniMate: creature.py prepares the
 skeleton for it and fits what it writes, unimate_motion.py runs it.
 
-Graphics card: about 2.5 GB with Kimodo. With HY-Motion about 5 GB; its text
-model (Qwen3-8B, FP8) runs on the processor, and the ComfyUI process peaked at
-17 GB of system memory.
+Graphics card: about 2.5 GB with Kimodo, about 5.5 GB with HY-Motion.
 """
 
 from __future__ import annotations
@@ -57,8 +54,7 @@ import springs  # noqa: E402
 import video  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
-NODES = STAGE_DIR / "vendor" / "comfy_nodes"
-PACK = NODES / "ComfyUI-HyMotion"
+PACK = STAGE_DIR / "vendor" / "comfy_nodes" / "ComfyUI-HyMotion"
 MODELS = STAGE_DIR / "vendor" / "comfy_models"
 BODY = PACK / "assets" / "dump_wooden"
 MODEL_FILES = {
@@ -865,59 +861,22 @@ def sheet(fit: Fit, clips: list[dict], colours: np.ndarray):
 # -- running the model -----------------------------------------------------------------------------------
 
 
-class Progress:
-    """Passes ComfyUI's progress on as one part of this stage's own."""
-
-    def __init__(self, stage: Stage) -> None:
-        self.stage, self.name, self.log = stage, stage.name, stage.log
-
-    def progress(self, step: str, fraction: float | None = None, message: str | None = None) -> None:
-        self.stage.progress("motion", round(0.05 + 0.75 * (fraction or 0.0), 3), "Writing the motion")
-
-
-def workflow(wanted: list[tuple[str, str]], params: dict) -> dict:
-    graph = {
-        "model": {"class_type": "HYMotionDiTLoader", "inputs": {"model_name": "HY-Motion-1.0", "device": "cuda"}},
-        "reader": {"class_type": "HYMotionTextEncoderLoader", "inputs": {
-            "clip_name": Path(MODEL_FILES["clip"]).name, "llm_name": Path(MODEL_FILES["llm"]).name, "device": "cpu"}},
-    }
-    for i, (_, prompt) in enumerate(wanted):
-        graph[f"text_{i}"] = {"class_type": "HYMotionTextEncode", "inputs": {"text_encoder": ["reader", 0], "text": prompt}}
-        graph[f"motion_{i}"] = {"class_type": "HYMotionSampler", "inputs": {
-            "dit_model": ["model", 0], "text_embeds": [f"text_{i}", 0], "duration": float(params["seconds"]),
-            "seed": params["seed"] + i, "cfg_scale": float(params["guidance"]), "num_samples": 1,
-            "validation_steps": params["steps"], "sampler_method": "dopri5", "align_ground": True}}
-        graph[f"save_{i}"] = {"class_type": "HYMotionSaveNPZ", "inputs": {
-            "motion_data": [f"motion_{i}", 0], "output_dir": "hymotion_npz", "filename_prefix": f"clip{i:02d}"}}
-    return graph
-
-
 def run_hy_motion(stage: Stage, wanted: list[tuple[str, str]], kept: Path) -> list[Path]:
-    from comfylib import MODEL_PATHS, Comfy, newest
-
-    work = stage.out_dir / "_comfy"
-    shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(parents=True)
-    model_paths = work / "model_paths.yaml"
-    model_paths.write_text(MODEL_PATHS.read_text() + f"animate_nodes:\n  base_path: {NODES.parent}\n  custom_nodes: {NODES.name}\n")
-    comfy = Comfy(Progress(stage), work, stage.out_dir / "comfy.log", model_paths=model_paths,
-                  # The pack fills the text model's layers itself, which ComfyUI's lazy weight loading leaves empty.
-                  extra_args=["--models-directory", str(MODELS), "--disable-dynamic-vram"])
-    out = []
-    try:
-        comfy.wait_ready()
-        weights = {f"motion_{i}": 20.0 for i in range(len(wanted))} | {"reader": 10.0, "model": 4.0} | {
-            f"text_{i}": 6.0 for i in range(len(wanted))}
-        comfy.run(workflow(wanted, stage.params), {}, weights, timeout_minutes=30, expected_seconds=60.0 + 45.0 * len(wanted))
-        for i in range(len(wanted)):
-            written = newest(comfy.dirs["output"], f"clip{i:02d}_", ".npz")
-            if not written:
-                raise SystemExit(f"animate: the motion model wrote nothing for clip {i + 1}; see animate/comfy.log")
-            out.append(Path(shutil.move(written, kept / f"clip{i:02d}.npz")))
-    finally:
-        comfy.stop()
-    shutil.rmtree(work, ignore_errors=True)
-    return out
+    request = kept / "request.json"
+    request.write_text(json.dumps({
+        "out": str(kept), "guidance": stage.params["guidance"],
+        "clips": [{"prompt": prompt, "frames": int(stage.params["seconds"] * FPS), "seed": stage.params["seed"] + i}
+                  for i, (_, prompt) in enumerate(wanted)]}))
+    with open(stage.out_dir / "hymotion.log", "w") as log:
+        running = subprocess.Popen([sys.executable, str(STAGE_DIR / "hymotion.py"), str(request)],
+                                   stdout=subprocess.PIPE, stderr=log, text=True)
+        for line in running.stdout:
+            log.write(line)
+            if line.startswith('{"done"'):
+                stage.progress("motion", round(0.05 + 0.75 * json.loads(line)["done"], 3), "Writing the motion")
+    if code := running.wait():
+        raise child_failed("animate: HY-Motion stopped with an error; see animate/hymotion.log", code, (stage.out_dir / "hymotion.log").read_text(errors="replace"))
+    return [kept / f"clip{i:02d}.npz" for i in range(len(wanted))]
 
 
 def run_kimodo(stage: Stage, wanted: list[tuple[str, str]], kept: Path) -> list[Path]:
@@ -1049,7 +1008,7 @@ def main() -> None:
         installed = all((STAGE_DIR / "vendor" / f).is_file() for f in KIMODO_FILES)
     else:
         installed = all((MODELS / f).exists() for f in MODEL_FILES.values()) and all(
-            f.is_file() for f in (PACK / "nodes_modular.py", BODY / "j_template.bin"))
+            f.is_file() for f in (PACK / "hymotion" / "network" / "hymotion_mmdit.py", BODY / "j_template.bin"))
     if not installed:
         raise SystemExit(f"animate: {TITLES[model]} is not set up; run `scripts/studio.sh models`")
     for key, own in OWN.get(model, {}).items():

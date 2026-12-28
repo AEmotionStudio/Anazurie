@@ -103,8 +103,8 @@ retry = "Draw the four views again"
 
 # What has to be on disk for this stage to run; the start-up screen checks it.
 [[requires]]
-name = "ComfyUI (private copy)"
-files = ["stages/texture/ComfyUI/main.py", "stages/texture/extra_model_paths.yaml"]
+name = "The drawing stages' Python environment"
+files = ["stages/texture/.venv/bin/python"]
 setup = "scripts/setup-texture.sh"
 
 [[requires]]

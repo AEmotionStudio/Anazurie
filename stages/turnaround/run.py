@@ -1,4 +1,4 @@
-"""Turnaround stage: the cut-out -> front, left, back and right views (Qwen-Image 2.1 or FLUX.2 klein 4B on the project's ComfyUI).
+"""Turnaround stage: the cut-out -> front, left, back and right views (Qwen-Image 2.1 or FLUX.2 klein 4B).
 
 Pixal3D's multi-view model builds the rough shape from up to four views 90
 degrees apart, which fixes the backs and sides a single photo leaves to guess.
@@ -6,8 +6,8 @@ This stage draws them.
 
 How, with Qwen-Image 2.1: it is asked for a four-view turnaround sheet of the object in
 the cut-out. Asking it to "turn the camera" one view at a time mostly gives the
-photo back unchanged; a sheet gives real turns. The edit node sizes its output
-from its first image, so a blank sheet four times as wide as it is high goes
+photo back unchanged; a sheet gives real turns. What is drawn has the shape of
+the first picture shown, so a blank sheet four times as wide as it is high goes
 first and the cut-out second. The sheet is split at its empty columns into four
 figures, each is cut out with BiRefNet, and all four are framed at one scale,
 as Pixal3D expects: the object spans 1/1.1 of the frame at its widest, in any
@@ -20,13 +20,12 @@ and asked for the left once more, and the result is mirrored back; asked for the
 right, it mostly draws the left again. The views are then scaled to one height
 and laid side by side, and go through the same cutting out and framing.
 
-Uses the texture stage's ComfyUI and Python environment (.venv is a link to it).
+Uses the texture stage's Python environment (.venv is a link to it).
 """
 
 from __future__ import annotations
 
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -34,18 +33,12 @@ STAGE_DIR = Path(__file__).resolve().parent
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 
 sys.path.insert(0, str(STAGE_DIR.parent))
+import birefnetlib  # noqa: E402
 import drawlib  # noqa: E402
-from comfylib import Comfy, find_model, need_model, newest  # noqa: E402
+import kleinlib  # noqa: E402
+import qwenlib  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
-TURBO_UNET = "qwen_image_2.1_turbo_int8_convrot.safetensors"
-BASE_UNET = "qwen_image_2.1_int8_convrot.safetensors"
-TURBO_LORA = "qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors"
-TEXT_ENCODER = "qwen3vl_8b_int8_convrot.safetensors"
-VAE = "qwen_image_2.1_vae_bf16.safetensors"
-BIREFNET = "birefnet.safetensors"
-SOURCE = "Comfy-Org/Qwen-Image-2.1"
-TURBO_SIGMAS = "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0"
 VIEWS = ("front", "left", "back", "right")  # left to right on the sheet; Pixal3D's order too
 # Worded after trying three prompts on the frog and the axe (docs/build-plan.md): spelling out
 # what a true side view looks like is what got edge-on views of thin objects at all.
@@ -68,10 +61,6 @@ PAD = 1.1  # Pixal3D's rig: the object spans 1/1.1 of the frame at its widest
 INK = 240  # a sheet pixel darker than this (in grey) is part of a figure
 GAP = 6  # empty columns that separate two figures
 
-LABELS = {"unet": "Loading the drawing model", "clip": "Loading the text encoder", "encode": "Reading the cut-out",
-          "sample": "Drawing the four views", "decode": "Decoding the sheet"}
-WEIGHTS = {"UNETLoader": 4.0, "CLIPLoader": 4.0, "TextEncodeQwenImage21": 4.0, "VAEDecode": 1.0}
-
 
 def source_image(stage: Stage) -> Path:
     """The cut-out when the cut-out stage ran, else the job's picture."""
@@ -87,41 +76,6 @@ def source_image(stage: Stage) -> Path:
     if not found:
         raise SystemExit(f"turnaround: no picture in {stage.job_dir / 'input'}")
     return found[0]
-
-
-def sheet_workflow(models: dict[str, str], seed: int, resolution: int) -> dict:
-    g: dict[str, dict] = {}
-
-    def node(node_id: str, class_type: str, **inputs) -> list:
-        g[node_id] = {"class_type": class_type, "inputs": inputs}
-        return [node_id, 0]
-
-    model = node("unet", "UNETLoader", unet_name=models["unet"], weight_dtype="default")
-    if models.get("lora"):
-        model = node("lora", "LoraLoaderModelOnly", model=model, lora_name=models["lora"], strength_model=1.0)
-    model = node("cache", "QwenImage21Cache", model=model, device="auto", dtype="default")
-    clip = node("clip", "CLIPLoader", clip_name=models["clip"], type="qwen_image", device="default")
-    vae = node("vae", "VAELoader", vae_name=models["vae"])
-    # The first image sets the size of what is drawn; the second is the object.
-    node("encode", "TextEncodeQwenImage21", clip=clip, prompt=PROMPT, negative_prompt="", vae=vae, resolution=resolution,
-         **{"images.image_1": node("blank", "LoadImage", image="blank.png"),
-            "images.image_2": node("object", "LoadImage", image="object.png")})
-    guider = node("guider", "CFGGuider", model=model, positive=["encode", 0], negative=["encode", 1], cfg=1.0)
-    sampled = node("sample", "SamplerCustomAdvanced", noise=node("noise", "RandomNoise", noise_seed=seed), guider=guider,
-                   sampler=node("sampler", "KSamplerSelect", sampler_name="euler"),
-                   sigmas=node("sigmas", "ManualSigmas", sigmas=TURBO_SIGMAS), latent_image=["encode", 2])
-    node("save", "SaveImage", images=node("decode", "VAEDecode", samples=sampled, vae=vae), filename_prefix="sheet")
-    return g
-
-
-def mask_workflow(birefnet: str) -> dict:
-    g: dict[str, dict] = {"bg": {"class_type": "LoadBackgroundRemovalModel", "inputs": {"bg_removal_name": birefnet}}}
-    for view in VIEWS:
-        g[f"load_{view}"] = {"class_type": "LoadImage", "inputs": {"image": f"figure_{view}.png"}}
-        g[f"mask_{view}"] = {"class_type": "RemoveBackground", "inputs": {"bg_removal_model": ["bg", 0], "image": [f"load_{view}", 0]}}
-        g[f"img_{view}"] = {"class_type": "MaskToImage", "inputs": {"mask": [f"mask_{view}", 0]}}
-        g[f"save_{view}"] = {"class_type": "SaveImage", "inputs": {"images": [f"img_{view}", 0], "filename_prefix": f"mask_{view}"}}
-    return g
 
 
 def figure_columns(sheet) -> list[tuple[int, int]]:
@@ -179,30 +133,44 @@ def photo_front(photo, drawn_box: tuple[int, int, int, int]):
     return piece, (left, drawn_box[3] - piece.height)
 
 
-def draw_views(stage: Stage, comfy: Comfy, models: dict[str, str], seed: int, size: int) -> dict[str, object]:
-    """FLUX.2 klein 4B: object.png in ComfyUI's input folder -> one picture per view."""
-    from PIL import Image, ImageOps
+def draw_views(stage: Stage, tell: drawlib.Teller, files: dict[str, Path], photo) -> dict[str, object]:
+    """FLUX.2 klein 4B: the object on white -> one picture per view."""
+    from PIL import ImageOps
 
+    # What is asked for each view, and of which picture: the photo, or the front it drew itself.
+    asked = {"front": KLEIN_FRONT, "left": KLEIN_SIDE, "back": KLEIN_BACK, "right": KLEIN_SIDE}
+    klein = kleinlib.Klein("turnaround", list(asked.values()), files, tell.between(0.02, 0.25))
     drawn = {}
-
-    def draw(view: str, prompt: str, source: str, number: int):
-        stage.progress("queue", 0.05 + 0.17 * number, f"Drawing the {view} view")
-        graph = drawlib.klein_workflow(models, prompt, seed, size, f"view_{view}", source)
-        comfy.run(graph, {**LABELS, "sample": f"Drawing the {view} view"}, WEIGHTS, int(stage.params["timeout_minutes"]), expected_seconds=15.0)
-        made = newest(comfy.dirs["output"], f"view_{view}", ".png")
-        if made is None:
-            raise SystemExit(f"turnaround: ComfyUI finished but wrote no {view} view")
-        with Image.open(made) as opened:
-            drawn[view] = opened.convert("RGB")
-
-    draw("front", KLEIN_FRONT, "object.png", 0)
-    drawn["front"].save(comfy.dirs["input"] / "front.png")
-    ImageOps.mirror(drawn["front"]).save(comfy.dirs["input"] / "front_mirrored.png")
-    draw("left", KLEIN_SIDE, "front.png", 1)
-    draw("back", KLEIN_BACK, "front.png", 2)
-    draw("right", KLEIN_SIDE, "front_mirrored.png", 3)
+    for number, (view, prompt) in enumerate(asked.items()):
+        tell.begin()
+        source = photo if view == "front" else ImageOps.mirror(drawn["front"]) if view == "right" else drawn["front"]
+        report = tell.between(0.25 + 0.135 * number, 0.25 + 0.135 * (number + 1), f"Drawing the {view} view")
+        drawn[view] = klein(prompt, int(stage.params["seed"]), FRAME, [source], report)
+    klein.close()
     drawn["right"] = ImageOps.mirror(drawn["right"])
     return drawn
+
+
+def draw_sheet(stage: Stage, tell: drawlib.Teller, files: dict[str, Path], photo):
+    """Qwen-Image 2.1: the object on white -> a sheet with four figures, where on it they are, and the seed that gave it."""
+    from PIL import Image
+
+    resolution, tries, seed = int(stage.params["resolution"]), int(stage.params["tries"]), int(stage.params["seed"])
+    # The first image sets the size of what is drawn; the second is the object.
+    blank = Image.new("RGB", (4 * resolution, resolution), (255, 255, 255))
+    qwen = qwenlib.Qwen("turnaround", [PROMPT], files, tell.between(0.02, 0.35), after=[blank, photo], size=resolution)
+    for attempt in range(tries):
+        tell.begin()
+        words = "Drawing the four views" if attempt == 0 else f"Drawing it again (try {attempt + 1} of {tries})"
+        sheet = qwen(PROMPT, seed + attempt, report=tell.between(0.35 + 0.43 * attempt / tries, 0.35 + 0.43 * (attempt + 1) / tries, words))
+        columns = figure_columns(sheet)
+        stage.log(f"seed {seed + attempt}: {len(columns)} figures at columns {columns}")
+        if len(columns) == len(VIEWS):
+            qwen.close()
+            return sheet, columns, seed + attempt
+    sheet.save(stage.out_dir / "sheet.png")
+    raise SystemExit(f"turnaround: {tries} sheets in a row did not come out as four separate views "
+                     "(the last is in turnaround/sheet.png). Try another seed, or more tries.")
 
 
 def lay_out(figures: dict[str, object]):
@@ -252,96 +220,52 @@ def main() -> None:
 
     choice = stage.model_choice("model")
     klein = choice == "flux-klein-4b"
-    if klein:
-        models = drawlib.klein_models("turnaround")
-    else:
-        models = {"clip": need_model("turnaround", "text_encoders", TEXT_ENCODER, SOURCE),
-                  "vae": need_model("turnaround", "vae", VAE, SOURCE)}
-        turbo = find_model("diffusion_models", TURBO_UNET)
-        if turbo:
-            models["unet"] = turbo
-        else:
-            models["unet"] = need_model("turnaround", "diffusion_models", BASE_UNET, SOURCE)
-            models["lora"] = need_model("turnaround", "loras", TURBO_LORA, SOURCE)
-    models["birefnet"] = need_model("turnaround", "background_removal", BIREFNET, "BiRefNet")
+    lib = kleinlib if klein else qwenlib
+    files, remover = lib.files("turnaround"), birefnetlib.file("turnaround")
+    models = {key: path.name for key, path in {**files, "birefnet": remover}.items()}
     stage.log(f"models: {models}")
-    stage.require_free_gpu("start")
-
     resolution = int(p["resolution"])
-    tries = int(p["tries"])
-    work = stage.out_dir / "_comfy"
-    shutil.rmtree(work, ignore_errors=True)
+    stage.require_free_gpu("start", lib.needs(FRAME if klein else resolution, PROMPT))
     for old in stage.out_dir.glob("*.png"):
         old.unlink()
-    stage.progress("start", 0.0, "Starting ComfyUI")
-    comfy = Comfy(stage, work, stage.out_dir / "comfy.log")
-    try:
-        on_white.save(comfy.dirs["input"] / "object.png")
-        Image.new("RGB", (4 * resolution, resolution), (255, 255, 255)).save(comfy.dirs["input"] / "blank.png")
-        comfy.wait_ready()
-        seed = int(p["seed"])
-        columns: list[tuple[int, int]] = []
-        pieces = {}
-        if klein:
-            for view, picture in draw_views(stage, comfy, models, seed, FRAME).items():
-                picture.save(comfy.dirs["input"] / f"figure_{view}.png")
-                pieces[view] = (picture, 0, 0)
-        for attempt in range(0 if klein else tries):
-            stage.progress("queue", 0.03 + 0.7 * attempt / tries,
-                           "Drawing the four views" if attempt == 0 else f"Drawing it again (try {attempt + 1} of {tries})")
-            comfy.run(sheet_workflow(models, seed, resolution), LABELS, WEIGHTS, int(p["timeout_minutes"]), expected_seconds=60.0)
-            made = newest(comfy.dirs["output"], "sheet", ".png")
-            if made is None:
-                raise SystemExit("turnaround: ComfyUI finished but wrote no sheet")
-            with Image.open(made) as opened:
-                sheet = opened.convert("RGB")
-            made.unlink()
-            columns = figure_columns(sheet)
-            stage.log(f"seed {seed}: {len(columns)} figures at columns {columns}")
-            if len(columns) == len(VIEWS):
-                break
-            seed += 1
-        if not klein and len(columns) != len(VIEWS):
-            sheet.save(stage.out_dir / "sheet.png")
-            raise SystemExit(f"turnaround: {tries} sheets in a row did not come out as four separate views "
-                             "(the last is in turnaround/sheet.png). Try another seed, or more tries.")
 
-        # Each figure on its own square of white, for the background remover.
-        stage.progress("cut", 0.8, "Cutting the views out")
-        for view, (a, b) in zip(VIEWS, columns):
-            a, b = max(0, a - GAP), min(sheet.width, b + GAP)
-            side = max(b - a, sheet.height)
-            square = Image.new("RGB", (side, side), (255, 255, 255))
-            offset = ((side - (b - a)) // 2, (side - sheet.height) // 2)
-            square.paste(sheet.crop((a, 0, b, sheet.height)), offset)
-            square.save(comfy.dirs["input"] / f"figure_{view}.png")
-            pieces[view] = (square, a - offset[0], -offset[1])  # square and where its corner sits on the sheet
-        comfy.run(mask_workflow(models["birefnet"]), {f"mask_{v}": f"Cutting out the {v} view" for v in VIEWS},
-                  {"RemoveBackground": 2.0}, int(p["timeout_minutes"]), expected_seconds=20.0)
-        cut, ground, figures = {}, {}, {}
-        for view, (square, left, top) in pieces.items():
-            made = newest(comfy.dirs["output"], f"mask_{view}", ".png")
-            if made is None:
-                raise SystemExit(f"turnaround: no cut-out was made for the {view} view")
-            with Image.open(made) as opened:
-                mask = opened.convert("L").resize(square.size, Image.LANCZOS)
-            figure = square.convert("RGBA")
-            figure.putalpha(mask)
-            figures[view] = figure
-            if klein:
-                continue
-            canvas = Image.new("RGBA", sheet.size, (0, 0, 0, 0))
-            canvas.paste(figure, (left, top))
-            box = canvas.getchannel("A").point(lambda v: 255 if v > 127 else 0).getbbox()
-            if box is None:
-                raise SystemExit(f"turnaround: the {view} view came out empty")
-            cut[view], ground[view] = canvas, box
+    stage.progress("start", 0.0, "Starting")
+    tell = drawlib.Teller(stage, "Reading the cut-out", "Drawing the four views", "Decoding the sheet")
+    seed = int(p["seed"])
+    columns: list[tuple[int, int]] = []
+    pieces = {}
+    if klein:
+        pieces = {view: (picture, 0, 0) for view, picture in draw_views(stage, tell, files, on_white).items()}
+    else:
+        sheet, columns, seed = draw_sheet(stage, tell, files, on_white)
+
+    # Each figure on its own square of white, for the background remover.
+    stage.progress("cut", 0.8, "Cutting the views out")
+    for view, (a, b) in zip(VIEWS, columns):
+        a, b = max(0, a - GAP), min(sheet.width, b + GAP)
+        side = max(b - a, sheet.height)
+        square = Image.new("RGB", (side, side), (255, 255, 255))
+        offset = ((side - (b - a)) // 2, (side - sheet.height) // 2)
+        square.paste(sheet.crop((a, 0, b, sheet.height)), offset)
+        pieces[view] = (square, a - offset[0], -offset[1])  # square and where its corner sits on the sheet
+    solid = birefnetlib.BiRefNet("turnaround", remover)
+    cut, ground, figures = {}, {}, {}
+    for number, (view, (square, left, top)) in enumerate(pieces.items()):
+        stage.progress("cut", 0.82 + 0.03 * number, f"Cutting out the {view} view")
+        figure = square.convert("RGBA")
+        figure.putalpha(solid(square))
+        figures[view] = figure
         if klein:
-            sheet, cut, ground = lay_out(figures)
-        sheet.save(stage.out_dir / "sheet.png")
-    finally:
-        comfy.stop()
-    shutil.rmtree(work, ignore_errors=True)
+            continue
+        canvas = Image.new("RGBA", sheet.size, (0, 0, 0, 0))
+        canvas.paste(figure, (left, top))
+        box = canvas.getchannel("A").point(lambda v: 255 if v > 127 else 0).getbbox()
+        if box is None:
+            raise SystemExit(f"turnaround: the {view} view came out empty")
+        cut[view], ground[view] = canvas, box
+    if klein:
+        sheet, cut, ground = lay_out(figures)
+    sheet.save(stage.out_dir / "sheet.png")
 
     if p["front"] == "photo":
         piece, at = photo_front(photo, ground["front"])

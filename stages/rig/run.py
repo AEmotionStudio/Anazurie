@@ -1,8 +1,8 @@
 """Rig: give the game model a skeleton and skin weights.
 
 SkinTokens (one model that writes a skeleton and then each bone's weights)
-runs on the project's private ComfyUI. Its result depends on the seed, so
-several are tried and each try is measured:
+runs in this process, see skintokenslib.py. Its result depends on the seed,
+so several are tried and each try is measured:
 
 * are the joints inside the body,
 * does every part of the surface have a bone near it,
@@ -20,8 +20,8 @@ when the model bends; the weights are smoothed a little; small loose parts
 move as one block; weak influences are dropped. Two pictures are written: the skeleton over the model, and the model
 in a test pose with any torn faces marked.
 
-The model run is on the graphics card (about 1 GB). Everything else is numpy,
-scipy and pillow.
+Only SkinTokens is on the graphics card. Everything else is numpy, scipy and
+pillow.
 """
 
 from __future__ import annotations
@@ -40,19 +40,18 @@ from bakelib import keep_note, shape_of, take_over, with_look  # noqa: E402
 from riglib import (  # noqa: E402
     BEND, Rig, bone_colours, draw, edges_of, humanoid, name_by_place, perpendicular, posed, rotation, sides_by_place, torn_edges, welded,
 )
-from stagelib import Stage  # noqa: E402
+from modelfiles import need_path  # noqa: E402
+from stagelib import GPU_CRASH, Stage  # noqa: E402
 
 import beastnames  # noqa: E402
 import glasslib  # noqa: E402
 import limbless  # noqa: E402
 import placed  # noqa: E402
+import skintokenslib  # noqa: E402
 import weapon  # noqa: E402
 from facing import facing, read_shape, turn_model, turned  # noqa: E402
 
 STAGE_DIR = Path(__file__).resolve().parent
-ROOT = STAGE_DIR.parent.parent
-NODES = STAGE_DIR / "vendor" / "comfy_nodes"
-COMFY_MODELS = ROOT / "models" / "comfy"
 CHECKPOINTS = {"full": "skintokens_bf16.safetensors", "int8": "skintokens_int8_convrot.safetensors"}
 
 WEAK = 0.02  # influences below this are dropped
@@ -324,67 +323,38 @@ def sheet(rigs: dict[int, Rig], first_seed: int, used: int):
 # -- running the model ---------------------------------------------------------------------
 
 
-class Progress:
-    """Passes ComfyUI's progress on as one part of this stage's own."""
+def reporter(stage: Stage, low: float, span: float, message: str) -> Callable[[float], None]:
+    """Passes SkinTokens' progress on as one part of this stage's own, a hundredth at a time."""
+    last = -1.0
 
-    def __init__(self, stage: Stage, low: float, span: float) -> None:
-        self.stage, self.name, self.log = stage, stage.name, stage.log
-        self.low, self.span, self.message = low, span, "Rigging"
+    def report(fraction: float) -> None:
+        nonlocal last
+        now = round(low + span * fraction, 2)
+        if now != last:
+            last = now
+            stage.progress("rig", now, message)
 
-    def progress(self, step: str, fraction: float | None = None, message: str | None = None) -> None:
-        self.stage.progress("rig", round(self.low + self.span * (fraction or 0.0), 3), self.message)
-
-
-def workflow(checkpoint: str, seed: int, params: dict, given: bool = False) -> dict:
-    return {
-        "model": {"class_type": "SkinTokensModelLoader", "inputs": {"model_name": checkpoint}},
-        "file": {"class_type": "Load3DAdvanced", "inputs": {"model_file": "model.glb", "viewport_state": {}, "width": 512, "height": 512}},
-        "rig": {"class_type": "SkinTokensGenerator", "inputs": {
-            "model": ["model", 0], "model_3d": ["file", 0], "seed": seed, "num_beams": 10, "top_k": 5, "top_p": 0.95,
-            "temperature": 1.0, "repetition_penalty": 2.0, "use_skeleton": given, "bone_names": params["bone_names"],
-            "postprocess": False, "skeleton_style": params["skeleton_style"]}},
-        "save": {"class_type": "SaveGLB", "inputs": {"mesh": ["rig", 0], "filename_prefix": f"rig_{seed}"}},
-    }
+    report(0.0)
+    return report
 
 
-def run_model(stage: Stage, source: Path, checkpoint: str, seeds: list[int], folder: str = "_tries", given: bool = False) -> dict[int, Path]:
-    """One rigged model for each seed. ``given``: the model has its skeleton already, and only the weights are made."""
-    from comfylib import MODEL_PATHS, Comfy, newest
-
-    work = stage.out_dir / "_comfy"
-    shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(parents=True)
-    model_paths = work / "model_paths.yaml"
-    model_paths.write_text(
-        MODEL_PATHS.read_text()
-        + f"rig:\n  base_path: {COMFY_MODELS}\n  checkpoints: checkpoints\n"
-        + f"rig_nodes:\n  base_path: {NODES.parent}\n  custom_nodes: {NODES.name}\n"
-    )
-    progress = Progress(stage, 0.05, 0.0)
-    comfy = Comfy(progress, work, stage.out_dir / "comfy.log", model_paths=model_paths)
+def run_model(stage: Stage, source: Path, weights: Path, seeds: list[int], folder: Path) -> dict[int, Path]:
+    """One rigged model for each seed."""
+    network = skintokenslib.load(stage.name, weights)
+    folder.mkdir(exist_ok=True)
     made: dict[int, Path] = {}
-    try:
-        shutil.copy(source, comfy.dirs["input"] / "model.glb")
-        comfy.wait_ready()
-        for i, seed in enumerate(seeds):
-            progress.low, progress.span = 0.15 + 0.45 * i / len(seeds), 0.45 / len(seeds)
-            progress.message = "Fitting the skin to the bones" if given else f"Rigging, try {i + 1} of {len(seeds)}"
-            try:
-                comfy.run(workflow(checkpoint, seed, stage.params, given), {}, {"rig": 10.0}, timeout_minutes=10, expected_seconds=10.0)
-            except SystemExit as failure:
-                # One seed can fail to finish a skeleton; the others still count.
-                stage.log(f"try with seed {seed} failed: {failure}")
-                if "out of memory" in str(failure) or comfy.process.poll() is not None:
-                    raise
-                continue
-            written = newest(comfy.dirs["output"], f"rig_{seed}_", ".glb")
-            if written:
-                made[seed] = stage.out_dir / folder / f"seed_{seed}.glb"
-                made[seed].parent.mkdir(exist_ok=True)
-                shutil.move(written, made[seed])
-    finally:
-        comfy.stop()
-    shutil.rmtree(work, ignore_errors=True)
+    for i, seed in enumerate(seeds):
+        report = reporter(stage, 0.15 + 0.45 * i / len(seeds), 0.45 / len(seeds), f"Rigging, try {i + 1} of {len(seeds)}")
+        out = folder / f"seed_{seed}.glb"
+        try:
+            skintokenslib.rigged(network, stage.name, source, out, seed, stage.params["skeleton_style"], stage.params["bone_names"], report)
+        except (RuntimeError, ValueError) as failure:
+            # One seed can fail to finish a skeleton; the others still count.
+            if GPU_CRASH.search(str(failure)):
+                raise
+            stage.log(f"try with seed {seed} failed: {failure}")
+            continue
+        made[seed] = out
     return made
 
 
@@ -506,24 +476,28 @@ def fit_skin(stage: Stage, rig: Rig, moves: dict[int, np.ndarray], mark: str, ch
     skinned = folder / f"seed_{params['seed']}.glb"
     kept = take_over(stage.job_dir, "rig", "_placed", made_from) and skinned.is_file()
     if not kept:
-        need_model(checkpoint)
+        weights = need_model(stage, checkpoint)
         stage.require_free_gpu("rig", 3000)
         stage.progress("rig", 0.05, "Starting SkinTokens")
         shutil.rmtree(folder, ignore_errors=True)
-        ready = stage.out_dir / "placed.glb"
-        placed.for_the_model(rig, bones, ready)
-        if not run_model(stage, ready, checkpoint, [params["seed"]], "_placed", given=True):
-            raise SystemExit("rig: SkinTokens could not fit the skin to these bones; see rig/comfy.log. Another seed may work.")
-        ready.unlink()
+        folder.mkdir()
+        network = skintokenslib.load(stage.name, weights)
+        try:
+            skin = skintokenslib.skinned(network, stage.name, rig, bones, params["seed"], params["skeleton_style"],
+                                         reporter(stage, 0.15, 0.45, "Fitting the skin to the bones"))
+        except (RuntimeError, ValueError) as failure:
+            if GPU_CRASH.search(str(failure)):
+                raise
+            raise SystemExit(f"rig: SkinTokens could not fit the skin to these bones: {failure}. Another seed may work.") from None
+        rig.save(skinned, skin)
         with_look(skinned, None, skinned)
         keep_note(folder, made_from)
     rig.weights = placed.weights_from(skinned, rig)
     return rig, kept
 
 
-def need_model(checkpoint: str) -> None:
-    if not (NODES / "ComfyUI-SkinTokens" / "nodes_skintokens.py").is_file() or not (COMFY_MODELS / "checkpoints" / checkpoint).exists():
-        raise SystemExit("rig: SkinTokens is not set up; run `scripts/studio.sh models`")
+def need_model(stage: Stage, checkpoint: str) -> Path:
+    return need_path(stage.name, "checkpoints", checkpoint, "SkinTokens")
 
 
 def best_try(stage: Stage, source: Path, checkpoint: str, lap: Callable[[str], None]) -> tuple[Rig, Path, dict, dict[str, str], bool]:
@@ -534,15 +508,14 @@ def best_try(stage: Stage, source: Path, checkpoint: str, lap: Callable[[str], N
     kept = take_over(stage.job_dir, "rig", "_tries", made_from)
     if kept:
         stage.log("using the skeletons kept from the last run")
-    else:
-        need_model(checkpoint)
 
     seeds = [params["seed"] + i for i in range(params["tries"])]
     if not kept:
+        weights = need_model(stage, checkpoint)
         stage.require_free_gpu("rig", 3000)
         stage.progress("rig", 0.02, "Starting SkinTokens")
         shutil.rmtree(tries_dir, ignore_errors=True)
-        made = run_model(stage, source, checkpoint, seeds)
+        made = run_model(stage, source, weights, seeds, tries_dir)
         if made:
             for path in made.values():
                 with_look(path, None, path)
@@ -550,7 +523,7 @@ def best_try(stage: Stage, source: Path, checkpoint: str, lap: Callable[[str], N
     made = {seed: path for seed in seeds if (path := tries_dir / f"seed_{seed}.glb").is_file()}
     lap("model")
     if not made:
-        raise SystemExit("rig: SkinTokens did not finish a skeleton for any seed; see rig/comfy.log. Try another seed.")
+        raise SystemExit("rig: SkinTokens did not finish a skeleton for any seed. Try another seed.")
 
     stage.progress("judge", 0.62, "Comparing the tries")
     rigs = {seed: Rig(path) for seed, path in made.items()}

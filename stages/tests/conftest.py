@@ -5,6 +5,7 @@
 
 import importlib.util
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -24,6 +25,24 @@ def load(stage: str):
         sys.modules[name] = module
         spec.loader.exec_module(module)
     return sys.modules[name]
+
+
+def made_up(network):
+    """Fills a network with the same numbers for the same names, on every computer."""
+    import torch
+
+    out = {}
+    for i, (name, value) in enumerate(sorted(network.state_dict().items())):
+        wave = torch.sin(torch.arange(value.numel(), dtype=torch.float64) * (1.7 + i * 0.01) + i).float().reshape(value.shape)
+        out[name] = wave + (not name.endswith("bias")) if value.dim() == 1 else wave * (3.5 / math.sqrt(value.shape[-1]))
+    network.load_state_dict(out)
+    return network
+
+
+def wave(*shape, k):
+    import torch
+
+    return torch.sin(torch.arange(math.prod(shape)) * k).reshape(shape)
 
 
 # A block figure, one box for each bone: name, the bone above it, its joint, and the far end of its box.

@@ -9,11 +9,9 @@ before refining" a matter of running the steps separately.
 The parent process only orchestrates; a child is the same script started with
 STUDIO_GEOMETRY_STEP set.
 
-Hi3D, the optional second detail model, runs as INT8 weights on the project's
-private ComfyUI (the one the texture stage uses), through a vendored node pack
-(scripts/setup-hi3d.sh). TRELLIS.2, the default rough-mesh model, runs
-on the same ComfyUI with its built-in nodes (scripts/setup-trellis.sh). So does Pixal3D,
-its multi-view fine-tune, from the turnaround stage's views (scripts/setup-pixal3d.sh).
+TRELLIS.2, the default rough-mesh model, and Pixal3D, its multi-view fine-tune that works
+from the turnaround stage's views, run through stages/trellislib.py. Hi3D, the optional second
+detail model, runs through stages/hi3dlib.py. Both use INT8 weights.
 """
 
 from __future__ import annotations
@@ -28,15 +26,6 @@ from pathlib import Path
 STAGE_DIR = Path(__file__).resolve().parent
 ROOT = STAGE_DIR.parent.parent
 VENDOR = STAGE_DIR / "vendor" / "Direct3D-V3"
-COMFY_PYTHON = STAGE_DIR.parent / "texture" / ".venv" / "bin" / "python"
-COMFY_MODEL_PATHS = STAGE_DIR.parent / "texture" / "extra_model_paths.yaml"
-COMFY_MODELS = ROOT / "models" / "comfy"
-HI3D_NODES = STAGE_DIR / "vendor" / "comfy_nodes"
-HI3D_CHECKPOINT = "hi3d_v1_int8.safetensors"
-HI3D_ENCODERS = {"dino": "dinov2-large.safetensors", "clip": "clip-vit-large-patch14.safetensors"}
-# Detail resolution of each pass, with its measured seconds of sampling and of
-# mesh building on a 12 GB card; only their proportions are used, for progress.
-HI3D_PASSES = {512: (13.0, 4.0), 1024: (55.0, 11.0), 1536: (155.0, 20.0)}
 TRELLIS_FACES = 1_000_000  # the rough mesh is reduced to this; VecShape's are about this size
 STEP_ENV = "STUDIO_GEOMETRY_STEP"
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
@@ -49,9 +38,11 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 sys.path.insert(0, str(STAGE_DIR.parent))
+import hi3dlib  # noqa: E402
+import trellislib  # noqa: E402
+from modelfiles import find_model_path  # noqa: E402
 from stagelib import Stage, crashed  # noqa: E402
-from trellislib import (PIXAL3D_FILES, TRELLIS_FILES, on_black, trellis_frame, trellis_workflow,  # noqa: E402
-                        turnaround_views)
+from trellislib import PIXAL3D_FILES, TRELLIS_FILES, on_black, trellis_frame, turnaround_views  # noqa: E402
 
 
 def find_image(stage: Stage) -> Path:
@@ -178,86 +169,78 @@ def step_coarse(stage: Stage) -> None:
     write_step_report(stage, "coarse", started, faces=faces[0], candidates=count, seeds=[seed + i for i in range(count)])
 
 
+def reduced(vertices, faces, target: int):
+    """A plain mesh with at most ``target`` triangles; 0 keeps them all."""
+    import numpy as np
+    import trimesh
+
+    vertices, faces = np.asarray(vertices, np.float64), np.asarray(faces)
+    if target and len(faces) > target:
+        import pyfqmr
+
+        simplifier = pyfqmr.Simplify()
+        simplifier.setMesh(vertices, faces)
+        simplifier.simplify_mesh(target_count=target, aggressiveness=5, preserve_border=True, verbose=False)
+        vertices, faces, _ = simplifier.getMesh()
+    return trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+
+
 def trellis_missing(files: dict = TRELLIS_FILES) -> str | None:
     """What is not there yet for TRELLIS.2 (or Pixal3D, given its files), or None when everything is."""
-    needed = {
-        "the private ComfyUI (scripts/setup-texture.sh)": COMFY_PYTHON,
-        "its model paths file (scripts/setup-texture.sh)": COMFY_MODEL_PATHS,
-        **{what: COMFY_MODELS / folder / name for what, (folder, name) in files.items()},
-    }
-    missing = [what for what, path in needed.items() if not path.is_file()]
-    return ", ".join(missing) if missing else None
+    return ", ".join(what for what, (kind, name) in files.items() if find_model_path(kind, name) is None) or None
 
 
 def step_coarse_trellis(stage: Stage) -> None:
-    """TRELLIS.2 (INT8, on the private ComfyUI): cut-out -> rough mesh. Or Pixal3D: turnaround views -> rough mesh."""
+    """TRELLIS.2 (INT8): cut-out -> rough mesh. Or Pixal3D: turnaround views -> rough mesh."""
     started = time.monotonic()
-    import shutil
+    import gc
 
-    import numpy as np
-    import pyfqmr
-    import trimesh
-    from comfylib import Comfy, newest
+    import torch
+    from native.mesh import Mesh, remesh
+    from picturelib import plainly
 
     pixal3d = stage.params["rough_model"] == "pixal3d"
     if pixal3d:
         views = turnaround_views(stage)
         stage.log("Pixal3D from " + ", ".join(stage.relative(path) for path in views.values()))
-        inputs = {f"view_{view}.png": on_black(path) for view, path in views.items()}
+        pictures = {view: on_black(path) for view, path in views.items()}
     else:
         source = cutout_image(stage) or find_image(stage)
         stage.log(f"TRELLIS.2 from {stage.relative(source)}")
-        inputs = {"reference.png": trellis_frame(source, stage.name)}
-    model_name = "Pixal3D" if pixal3d else "TRELLIS.2"
+        pictures = trellis_frame(source, stage.name)
     for old in stage.out_dir.glob("coarse*.glb"):
         old.unlink()
     count = max(1, int(stage.params["candidates"]))
     seed = int(stage.params["seed"])
 
-    work = stage.out_dir / "_comfy"
-    shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(parents=True)
-    model_paths = work / "model_paths.yaml"
-    model_paths.write_text(COMFY_MODEL_PATHS.read_text() + f"trellis:\n  base_path: {COMFY_MODELS}\n  clip_vision: clip_vision\n")
-
+    stage.progress("coarse", 0.02, f"Starting {'Pixal3D' if pixal3d else 'TRELLIS.2'}")
+    model = trellislib.Trellis(stage.name, pictures, trellislib.files(stage.name, pixal3d))
     faces, extracted = [], []
-    stage.progress("coarse", 0.02, f"Starting {model_name}")
-    progress = ComfyProgress(stage, "coarse", 0.04, 0.34 / count)
-    comfy = Comfy(progress, work, stage.out_dir / "comfy.log", python=str(COMFY_PYTHON), model_paths=model_paths)
-    try:
-        for name, image in inputs.items():
-            image.save(comfy.dirs["input"] / name)
-        comfy.wait_ready()
-        for number in range(1, count + 1):
-            progress.low = 0.04 + 0.34 * (number - 1) / count
-            progress.prefix = "" if count == 1 else f"Rough shape {number} of {count}: "
-            graph, labels, weights = trellis_workflow(seed + number - 1, tuple(views) if pixal3d else ())
-            comfy.run(graph, labels, weights, timeout_minutes=20, expected_seconds=60.0)
-            made = newest(comfy.dirs["output"], "trellis", ".glb")
-            if made is None:
-                raise SystemExit(f"geometry: {model_name} finished without writing a mesh; see geometry/comfy.log")
-            mesh = trimesh.load(made, force="mesh", process=False)
-            made.unlink()
-            extracted.append(int(len(mesh.faces)))
-            if len(mesh.faces) > TRELLIS_FACES:
-                simplifier = pyfqmr.Simplify()
-                simplifier.setMesh(np.asarray(mesh.vertices), np.asarray(mesh.faces))
-                simplifier.simplify_mesh(target_count=TRELLIS_FACES, aggressiveness=5, preserve_border=True, verbose=False)
-                vertices, triangles, _ = simplifier.getMesh()
-                mesh = trimesh.Trimesh(vertices=vertices, faces=triangles, process=False)
-            else:
-                mesh = trimesh.Trimesh(vertices=mesh.vertices, faces=mesh.faces, process=False)
-            mesh.export(coarse_file(stage, number))
-            faces.append(int(len(mesh.faces)))
-    finally:
-        comfy.stop()
-    shutil.rmtree(work, ignore_errors=True)
-    report = {"seconds": round(time.monotonic() - started, 1), "faces": faces[0], "faces_extracted": extracted[0],
+    for number in range(1, count + 1):
+        prefix = "" if count == 1 else f"Rough shape {number} of {count}: "
+
+        def report(message: str, done: float) -> None:
+            stage.progress("coarse", round(0.04 + 0.34 * (number - 1 + done) / count, 3), prefix + message)
+
+        shape = model.shape(seed + number - 1, lambda message, done: report(message, 0.6 * done))
+        # TRELLIS.2 hands back a thin double-walled shell; this makes one watertight surface of it.
+        with plainly(stage.name):
+            report("Closing the mesh", 0.6)
+            closed = remesh(Mesh(shape.points, shape.faces), report=lambda done: report("Closing the mesh", 0.6 + 0.3 * done))
+        del shape
+        gc.collect()
+        torch.cuda.empty_cache()
+        extracted.append(len(closed.faces))
+        mesh = reduced(closed.vertices, closed.faces, TRELLIS_FACES)
+        mesh.export(coarse_file(stage, number))
+        faces.append(int(len(mesh.faces)))
+    model.close()
+    made = {"seconds": round(time.monotonic() - started, 1), "faces": faces[0], "faces_extracted": extracted[0],
               "candidates": count, "seeds": [seed + i for i in range(count)],
               "model": "pixal3d-multiview-int8" if pixal3d else "trellis2-int8"}
     if pixal3d:
-        report["views"] = list(views)
-    (stage.out_dir / "coarse.json").write_text(json.dumps(report, indent=2))
+        made["views"] = list(views)
+    (stage.out_dir / "coarse.json").write_text(json.dumps(made, indent=2))
 
 
 def tokens_that_fit(free_mib: float, resolution: int, released: bool = False) -> int:
@@ -447,19 +430,6 @@ def step_refine(stage: Stage) -> None:
     )
 
 
-def hi3d_missing() -> str | None:
-    """What is not there yet for Hi3D, or None when everything is."""
-    needed = {
-        "the private ComfyUI (scripts/setup-texture.sh)": COMFY_PYTHON,
-        "its model paths file (scripts/setup-texture.sh)": COMFY_MODEL_PATHS,
-        "the Hi3D node pack": HI3D_NODES / "ComfyUI-Hi3D" / "nodes_hi3d.py",
-        "the Hi3D INT8 weights": COMFY_MODELS / "checkpoints" / HI3D_CHECKPOINT,
-        **{f"the image encoder {name}": COMFY_MODELS / "clip_vision" / name for name in HI3D_ENCODERS.values()},
-    }
-    missing = [what for what, path in needed.items() if not path.is_file()]
-    return ", ".join(missing) if missing else None
-
-
 def hi3d_frame(path: Path):
     """The photo framed the way Hi3D was trained: a square on the subject, on white, with a 1.2x margin."""
     from PIL import Image, ImageOps
@@ -481,128 +451,37 @@ def hi3d_frame(path: Path):
     return framed
 
 
-def hi3d_workflow(passes: list[int], steps: int, seed: int) -> tuple[dict, dict, dict]:
-    """The ComfyUI graph for the passes, with a label and a progress weight per node."""
-    graph: dict[str, dict] = {}
-    labels = {"model": "Loading Hi3D", "condition": "Reading the photo", "save": "Saving the mesh"}
-    weights = {"model": 4.0, "condition": 3.0, "save": 3.0}
-
-    def node(node_id: str, class_type: str, **inputs) -> list:
-        graph[node_id] = {"class_type": class_type, "inputs": inputs}
-        return [node_id, 0]
-
-    node("model", "Hi3DCheckpointLoader", ckpt_name=HI3D_CHECKPOINT)
-    dino = node("dino", "CLIPVisionLoader", clip_name=HI3D_ENCODERS["dino"])
-    clip = node("clip", "CLIPVisionLoader", clip_name=HI3D_ENCODERS["clip"])
-    image = node("image", "LoadImage", image="reference.png")
-    node("condition", "Hi3DConditioning", dino_vision=dino, clip_vision=clip, image=image)
-    file_3d = node("file", "Load3DAdvanced", model_file="rough.glb", viewport_state={}, width=512, height=512)
-    mesh = node("rough", "Get3DComponents", model_3d=file_3d)
-    for res in passes:
-        # Each pass builds on the mesh of the one before it.
-        node(f"voxels{res}", "Hi3DRefineStage", positive=["condition", 0], negative=["condition", 1], mesh=mesh, resolution=str(res))
-        latent = node(f"sample{res}", "Hi3DSampler", model=["model", 0], positive=[f"voxels{res}", 0],
-                      negative=[f"voxels{res}", 1], latent=[f"voxels{res}", 2], seed=seed, steps=steps)
-        mesh = node(f"decode{res}", "VAEDecodeHi3D", samples=latent, vae=["model", 1])
-        labels.update({f"voxels{res}": f"Pass {res}", f"sample{res}": f"Pass {res}", f"decode{res}": f"Building the {res} mesh"})
-        weights[f"sample{res}"], weights[f"decode{res}"] = (w * steps / 25.0 if i == 0 else w for i, w in enumerate(HI3D_PASSES[res]))
-    node("save", "SaveGLB", mesh=mesh, filename_prefix="hi3d")
-    return graph, labels, weights
-
-
-class ComfyProgress:
-    """Passes ComfyUI's progress on as one part of this stage's own."""
-
-    def __init__(self, stage: Stage, step: str, low: float, span: float) -> None:
-        self.stage, self.name, self.log = stage, stage.name, stage.log
-        self.step, self.low, self.span, self.prefix = step, low, span, ""
-
-    def progress(self, step: str, fraction: float | None = None, message: str | None = None) -> None:
-        self.stage.progress(self.step, round(self.low + self.span * (fraction or 0.0), 3),
-                            f"{self.prefix}{message}" if message and self.prefix else message)
-
-
 def step_refine_hi3d(stage: Stage) -> None:
-    """Hi3D (INT8, on the private ComfyUI): rough mesh + reference image -> detailed mesh."""
+    """Hi3D (INT8): rough mesh + reference image -> detailed mesh."""
     started = time.monotonic()
-    import shutil
-    import threading
-
-    import numpy as np
+    import torch
     import trimesh
-    from comfylib import Comfy, newest
 
     p = stage.params
     coarse = pick_coarse(stage)
     reference, foreground = pick_reference(stage)
     resolution = int(p["resolution"])
-    passes = [res for res in HI3D_PASSES if res <= resolution]
-
-    work = stage.out_dir / "_comfy"
-    shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(parents=True)
-    # The project's model folders, plus the two Hi3D reads and the folder its node pack is in.
-    model_paths = work / "model_paths.yaml"
-    model_paths.write_text(
-        COMFY_MODEL_PATHS.read_text()
-        + f"hi3d:\n  base_path: {COMFY_MODELS}\n  checkpoints: checkpoints\n  clip_vision: clip_vision\n"
-        + f"hi3d_nodes:\n  base_path: {HI3D_NODES.parent}\n  custom_nodes: {HI3D_NODES.name}\n"
-    )
-
-    def gpu_used() -> int | None:
-        try:
-            out = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
-                                 capture_output=True, text=True, timeout=20, check=True).stdout
-            return int(out.split()[0])
-        except (OSError, subprocess.SubprocessError, ValueError, IndexError):
-            return None
-
-    gpu_before, gpu_peak, watching = gpu_used(), [0], threading.Event()
-
-    def watch_gpu() -> None:
-        while not watching.wait(1.0):
-            gpu_peak[0] = max(gpu_peak[0], gpu_used() or 0)
+    passes = [res for res in hi3dlib.PASSES if res <= resolution]
 
     stage.progress("refine", 0.40, f"Starting Hi3D for passes {tuple(passes)}")
-    comfy = Comfy(ComfyProgress(stage, "refine", 0.42, 0.48), work, stage.out_dir / "comfy.log", python=str(COMFY_PYTHON), model_paths=model_paths)
-    threading.Thread(target=watch_gpu, daemon=True).start()
-    try:
-        hi3d_frame(foreground or reference).save(comfy.dirs["input"] / "reference.png")
-        # Any mesh format in, plain GLB out: scene transforms applied, materials left behind.
-        rough = trimesh.load(coarse, force="mesh", process=False)
-        trimesh.Trimesh(vertices=rough.vertices, faces=rough.faces, process=False).export(comfy.dirs["input"] / "rough.glb")
-        comfy.wait_ready()
-        graph, labels, weights = hi3d_workflow(passes, int(p.get("steps") or 25), int(p["seed"]))
-        comfy.run(graph, labels, weights, timeout_minutes=30, expected_seconds=sum(sum(HI3D_PASSES[res]) for res in passes) + 20)
-        made = newest(comfy.dirs["output"], "hi3d", ".glb")
-        if made is None:
-            raise SystemExit("geometry: Hi3D finished without writing a mesh; see geometry/comfy.log")
-        mesh = trimesh.load(made, force="mesh", process=False)
-    finally:
-        watching.set()
-        comfy.stop()
-    shutil.rmtree(work, ignore_errors=True)
+    # Any mesh format in: scene transforms applied, materials left behind.
+    rough = trimesh.load(coarse, force="mesh", process=False)
+    vertices, faces = hi3dlib.refined(
+        stage.name, hi3dlib.files(stage.name), hi3d_frame(foreground or reference), torch.tensor(rough.vertices, dtype=torch.float32),
+        torch.tensor(rough.faces, dtype=torch.int32), passes, int(p["seed"]), int(p.get("steps") or hi3dlib.STEPS),
+        lambda message, done: stage.progress("refine", round(0.42 + 0.48 * done, 3), message))
 
-    # The node pack hands back every triangle it extracted, already placed on the rough shape.
-    extracted = int(len(mesh.faces))
-    target_faces = int(p["target_faces"])
+    # Hi3D hands back every triangle it extracted, already placed on the rough shape.
+    extracted, target_faces = len(faces), int(p["target_faces"])
     if target_faces and extracted > target_faces:
-        import pyfqmr
-
         stage.progress("refine", 0.92, f"Reducing {extracted} triangles to {target_faces}")
-        simplifier = pyfqmr.Simplify()
-        simplifier.setMesh(np.asarray(mesh.vertices), np.asarray(mesh.faces))
-        simplifier.simplify_mesh(target_count=target_faces, aggressiveness=5, preserve_border=True, verbose=False)
-        vertices, faces, _ = simplifier.getMesh()
-        mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
-    else:
-        mesh = trimesh.Trimesh(vertices=mesh.vertices, faces=mesh.faces, process=False)
+    mesh = reduced(vertices, faces, target_faces)
 
     stage.progress("refine", 0.97, "Writing detailed mesh")
     mesh.export(stage.out_dir / "mesh.glb")
     report = {
         "seconds": round(time.monotonic() - started, 1),
-        "gpu_added_mib": max(0, gpu_peak[0] - gpu_before) if gpu_before is not None else None,
+        "gpu_added_mib": int(torch.cuda.max_memory_reserved() / 2**20),
         "faces": int(len(mesh.faces)),
         "faces_extracted": extracted,
         "vertices": int(len(mesh.vertices)),
@@ -646,8 +525,8 @@ def orchestrate(stage: Stage) -> None:
     stage.log(f"steps: {', '.join(steps) or 'none'}")
 
     # Checked before anything runs, so a missing set-up is reported at once.
-    if "refine_hi3d" in steps and (missing := hi3d_missing()):
-        raise SystemExit(f"geometry: Hi3D is not set up ({missing} not found). Run `scripts/studio.sh models`, "
+    if "refine_hi3d" in steps and (missing := hi3dlib.missing()):
+        raise SystemExit(f"geometry: Hi3D is not set up ({', '.join(missing)} not found). Run `scripts/studio.sh models`, "
                          "or set the detail model back to Direct3D-V3.")
     if "coarse_trellis" in steps and stage.params["rough_model"] == "pixal3d":
         if missing := trellis_missing(PIXAL3D_FILES):

@@ -2,16 +2,15 @@
 
 A skeleton can only be fitted to limbs that stand clear of the body, and the pose of
 the picture is the pose of the model. This stage has a drawing model redraw the
-character (FLUX.2 klein 4B or Qwen-Image 2.1 on the project's ComfyUI). Every later
-stage then reads this picture where it would have read the photo; stagelib.py does that.
+character (FLUX.2 klein 4B or Qwen-Image 2.1). Every later stage then reads
+this picture where it would have read the photo; stagelib.py does that.
 
-Uses the texture stage's ComfyUI and Python environment (.venv is a link to it).
+Uses the texture stage's Python environment (.venv is a link to it).
 """
 
 from __future__ import annotations
 
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -20,7 +19,6 @@ IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 
 sys.path.insert(0, str(STAGE_DIR.parent))
 import drawlib  # noqa: E402
-from comfylib import Comfy, newest  # noqa: E402
 from stagelib import Stage  # noqa: E402
 
 PROMPT = ("Redraw the character in the image in a neutral pose for 3D rigging: standing upright on both feet, seen exactly from the front, "
@@ -29,9 +27,6 @@ PROMPT = ("Redraw the character in the image in a neutral pose for 3D rigging: s
           "style identical. The whole character in frame, centred, on a plain white background, in soft even light, no shadow, no text.")
 SIZE = 1024
 MARGIN = 1.15  # room around the picture's character, for the arms
-LABELS = {"unet": "Loading the drawing model", "clip": "Loading the text encoder", "encode": "Reading the picture",
-          "sample": "Drawing the neutral pose", "decode": "Decoding the picture"}
-WEIGHTS = {"UNETLoader": 4.0, "CLIPLoader": 4.0, "TextEncodeQwenImage21": 4.0, "VAEDecode": 1.0}
 
 
 def source_image(stage: Stage) -> Path:
@@ -86,37 +81,15 @@ def main() -> None:
         if drawlib.names_animal(str(others.get("concept", {}).get("prompt") or "")):
             stage.finish({}, {"skipped": True, "note": "the description names an animal, which would be drawn with human arms"})
             return
-    from PIL import Image
-
     prompt = " ".join([PROMPT, " ".join(str(p["note"] or "").split())]).strip()
     choice = stage.model_choice("model")
-    if choice == "flux-klein-4b":
-        models = drawlib.klein_models("pose")
-        workflow = drawlib.klein_workflow(models, prompt, int(p["seed"]), SIZE, "pose", "picture.png")
-    else:
-        models = drawlib.qwen_models("pose")
-        workflow = drawlib.qwen_workflow(models, prompt, int(p["seed"]), SIZE, "pose", ["picture.png"])
-    stage.log(f"redrawing {stage.relative(source)} with {models}")
-    stage.require_free_gpu("start")
-
-    work = stage.out_dir / "_comfy"
-    shutil.rmtree(work, ignore_errors=True)
+    stage.log(f"redrawing {stage.relative(source)}")
     out = stage.out_dir / "image.png"
     out.unlink(missing_ok=True)
-    stage.progress("start", 0.0, "Starting ComfyUI")
-    comfy = Comfy(stage, work, stage.out_dir / "comfy.log")
-    try:
-        squared(source).save(comfy.dirs["input"] / "picture.png")
-        comfy.wait_ready()
-        comfy.run(workflow, LABELS, WEIGHTS, int(p["timeout_minutes"]), expected_seconds=20.0)
-        made = newest(comfy.dirs["output"], "pose", ".png")
-        if made is None:
-            raise SystemExit("pose: ComfyUI finished but wrote no picture")
-        with Image.open(made) as opened:
-            opened.convert("RGB").save(out)  # the decoder can add an alpha channel of noise
-    finally:
-        comfy.stop()
-    shutil.rmtree(work, ignore_errors=True)
+    stage.progress("start", 0.0, "Starting")
+    tell = drawlib.Teller(stage, "Reading the picture", "Drawing the neutral pose", "Decoding the picture")
+    picture, _ = drawlib.drawn(stage, choice, prompt, SIZE, tell, [squared(source)])
+    picture.save(out)
     sides = [key for key, value in others.get("texture", {}).items() if key.startswith("view_") and value and not key.endswith("resolution")]
     stage.finish({"image": stage.relative(out)}, {
         "source": stage.relative(source), "seed": int(p["seed"]), "model": choice,

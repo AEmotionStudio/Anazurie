@@ -1,4 +1,4 @@
-"""FLUX.2 klein 4B, run by Anazurie itself: draws a picture from words, or redraws one as the words ask.
+"""FLUX.2 klein 4B, run by Anazurie itself: draws a picture from words, or redraws one or more as the words ask.
 
 The networks are in stages/native/flux2.py. The way from noise to picture is the one of ComfyUI (GPL-3.0): the same
 noise for a seed and the same four steps. The reader of the words leaves the card before the drawing begins, and the
@@ -20,6 +20,7 @@ FILES = {"unet": ("diffusion_models", "flux-2-klein-4b-fp8.safetensors"),
 ASKED = "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
 FILL, LEAST = 151643, 512  # shorter texts are filled up to this many tokens
 STEPS = 4
+SEEN = 1024  # a picture to redraw is seen with about as many pixels as a square of this size
 
 
 def files(stage_name: str) -> dict[str, Path]:
@@ -32,9 +33,9 @@ def needs(size: int, text: str = "") -> int:
     return round(5600 + 900 * (size / 1024) ** 2)
 
 
-def sigmas(size: int, steps: int = STEPS) -> list[float]:
-    """How much noise is left before each step, and 0 at the end. A larger picture stays longer with much noise."""
-    tokens = (size // 16) ** 2
+def sigmas(tokens: int, steps: int = STEPS) -> list[float]:
+    """How much noise is left before each step, and 0 at the end. A larger picture stays longer with much noise. A token is a
+    square of 16 pixels."""
     many, few = 0.00016927 * tokens + 0.45666666, 8.73809524e-05 * tokens + 1.89833333  # for 200 steps, and for 10
     slope = (many - few) / 190
     shift = many if tokens > 4300 else slope * steps + many - 200 * slope
@@ -48,7 +49,6 @@ class Klein:
         import torch
 
         from native import flux2, packed, words
-        from native.triposplat import Flux2VAEEncoder
 
         self.stage_name, self.device = stage_name, device
         picturelib.start(stage_name, device)
@@ -66,24 +66,22 @@ class Klein:
             packed.free()
             report("Loading the drawing model", 0.5)
             self.network = packed.load(stage_name, flux2.Klein, where["unet"], device, torch.bfloat16)
-            self.coders = [picturelib.vae(stage_name, kind, where["vae"], device) for kind in (Flux2VAEEncoder, flux2.Decoder)]
+            self.coders = [picturelib.vae(stage_name, kind, where["vae"], device) for kind in (flux2.Encoder, flux2.Decoder)]
 
-    def __call__(self, text: str, seed: int, size: int, after=None, report: Report = lambda *_: None, last: bool = False):
-        """A square picture. ``after`` is one to redraw; its sides must be multiples of 16. After the ``last`` nothing more can be
-        drawn: the network makes room for a large picture."""
+    def __call__(self, text: str, seed: int, size: int | tuple[int, int], after=(), report: Report = lambda *_: None, last: bool = False):
+        """A square picture, or one of this width and height. ``after`` are pictures to redraw, of any shape; each is seen with
+        about a million pixels. After the ``last`` nothing more can be drawn: the network makes room for a large picture."""
         import torch
 
         from native import packed
 
         encoder, decoder = self.coders
-        side = size // 16
+        columns, rows = (side // 16 for side in (size if isinstance(size, tuple) else (size, size)))
         with picturelib.plainly(self.stage_name):
-            seen = []
-            if after is not None:
-                seen = [encoder.encode(picturelib.pixels(after, self.device)).transpose(1, 2).unflatten(2, (after.height // 16, after.width // 16))]
+            seen = [encoder(picturelib.pixels(picturelib.fitted(shown, SEEN, 16), self.device)) for shown in after]
             # Drawn on the processor, so that a seed means the same on every card.
-            now = torch.randn(1, 128, side, side, generator=torch.Generator().manual_seed(seed)).to(self.device)
-            levels = sigmas(size)
+            now = torch.randn(1, 128, rows, columns, generator=torch.Generator().manual_seed(seed)).to(self.device)
+            levels = sigmas(rows * columns)
             for i, (level, following) in enumerate(zip(levels, levels[1:])):
                 report(f"step {i + 1}/{STEPS}", i / (STEPS + 1))
                 now = now + self.network([now, *seen], self.read[text], level) * (following - level)

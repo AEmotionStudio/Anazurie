@@ -4,6 +4,7 @@ A network keeps the small numbers of its file in the memory of the card, about a
 would take as 32 bits. No card needs to know these formats for that.
 The formats are NVIDIA's, in the way ComfyUI writes them to its files:
 - float8_e4m3fn: 8 bits a number, and one scale for the matrix;
+- float8_blocks: the same with a scale for every block of 128 by 128 numbers, as the reader of HY-Motion has it;
 - int8_tensorwise: 8 bits a number, and a scale for each row. With "convrot", every 256 numbers of a row were turned by a
   fixed matrix before they were packed, which spreads the large ones out. That matrix undoes itself, so what comes in is
   turned the same way instead;
@@ -18,6 +19,7 @@ pictures use, 8-bit whole numbers are multiplied as they are, with what comes in
 from __future__ import annotations
 
 import contextlib
+import functools
 import gc
 import json
 from pathlib import Path
@@ -27,33 +29,45 @@ import torch.nn.functional as F
 from torch import nn
 
 FP8, NVFP4, INT8 = "float8_e4m3fn", "nvfp4", "int8_tensorwise"
+BLOCKS = "float8_blocks"
 GROUP = 256
 FOUR_BITS = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0]
 
 
-def turned(x: torch.Tensor) -> torch.Tensor:
-    """Every 256 numbers times the matrix of "convrot": four times the same small one, inside itself."""
-    small = torch.tensor([[1, 1, 1, -1], [1, 1, -1, 1], [1, -1, 1, 1], [-1, 1, 1, 1]], dtype=x.dtype, device=x.device) / 2
+@functools.cache  # one for each, on the card: work recorded to be played again cannot fetch it from system memory
+def _turning(group: int, dtype: torch.dtype, device: torch.device) -> torch.Tensor:
+    small = torch.tensor([[1, 1, 1, -1], [1, 1, -1, 1], [1, -1, 1, 1], [-1, 1, 1, 1]], dtype=dtype, device=device) / 2
     whole = small
-    while whole.shape[0] < GROUP:
+    while whole.shape[0] < group:
         whole = torch.kron(whole, small)
-    return (x.unflatten(-1, (-1, GROUP)) @ whole).flatten(-2)
+    return whole
+
+
+def turned(x: torch.Tensor, group: int = GROUP) -> torch.Tensor:
+    """Every 256 numbers times the matrix of "convrot": four times the same small one, inside itself. SkinTokens has 64, and three."""
+    return (x.unflatten(-1, (-1, group)) @ _turning(group, x.dtype, x.device)).flatten(-2)
 
 
 class Packed(nn.Module):
     """Takes the place of nn.Linear."""
 
-    def __init__(self, kind: str, weight: torch.Tensor, scale: torch.Tensor, sixteens: torch.Tensor | None = None, turn: bool = False,
+    close = False  # see closely()
+
+    def __init__(self, kind: str, weight: torch.Tensor, scale: torch.Tensor, sixteens: torch.Tensor | None = None, turn: int = 0,
                  bias: torch.Tensor | None = None):
         super().__init__()
         self.kind, self.turn = kind, turn
         self.register_buffer("weight", weight)
-        self.register_buffer("scale", scale.float().flatten() if scale.dim() else scale.float())
+        self.register_buffer("scale", scale.float() if kind == BLOCKS or not scale.dim() else scale.float().flatten())
         self.register_buffer("sixteens", sixteens)
         self.register_buffer("bias", bias)
 
     def unpacked(self, dtype: torch.dtype) -> torch.Tensor:
-        """The matrix before its scale. Exact, also in bfloat16, which has room for the eight bits."""
+        """The matrix before its scale. Exact, also in bfloat16, which has room for the eight bits. Blocks have theirs already."""
+        if self.kind == BLOCKS:
+            down, across = self.scale.shape
+            apart = self.weight.to(dtype).reshape(down, self.weight.shape[0] // down, across, self.weight.shape[1] // across)
+            return (apart * self.scale.to(dtype)[:, None, :, None]).reshape(self.weight.shape)
         if self.kind != NVFP4:
             return self.weight.to(dtype)
         rows, half = self.weight.shape
@@ -64,10 +78,14 @@ class Packed(nn.Module):
         return (numbers.reshape(rows, across, 16) * scales.to(dtype)).reshape(rows, half * 2)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        made = self._multiplied(turned(x) if self.turn else x)
+        if self.close and self.kind == INT8 and x.dtype == torch.bfloat16:
+            return self._as_comfyui(x)
+        made = self._multiplied(turned(x, self.turn) if self.turn else x)
         return made if self.bias is None else made.add_(self.bias.to(made.dtype))
 
     def _multiplied(self, x: torch.Tensor) -> torch.Tensor:
+        if self.kind == BLOCKS:
+            return F.linear(x, self.unpacked(x.dtype))
         if x.dtype == torch.float16:  # which has no room for the sums before they are scaled
             exact = lambda: F.linear(x, (self.unpacked(x.dtype).T * self.scale.to(x.dtype)).T)
         else:
@@ -85,13 +103,37 @@ class Packed(nn.Module):
         return made.reshape(*x.shape[:-1], -1)
 
 
+    def _as_comfyui(self, x: torch.Tensor) -> torch.Tensor:
+        """Rounds where the kernel for the card that ComfyUI uses does: all but a few in ten thousand numbers are the same to the last bit."""
+        rows = x.reshape(-1, x.shape[-1])
+        made = x.new_empty(len(rows), len(self.weight))
+        for into, part in zip(made.split(8192), rows.split(8192)):
+            part = turned(part.float(), self.turn) if self.turn else part.float()
+            top = (torch.linalg.vector_norm(part, float("inf"), dim=-1, keepdim=True) / 127).clamp_(min=1e-30)
+            whole = (part.to(x.dtype) / top.to(x.dtype)).round_().clamp_(-128, 127).to(torch.int8)
+            part = torch._int_mm(F.pad(whole, (0, 0, 0, -len(whole) % 32)), self.weight.T)[:len(whole)] * (top * self.scale)
+            into.copy_(part if self.bias is None else part.add_(self.bias.float()))
+        return made.reshape(*x.shape[:-1], -1)
+
+
+def closely(network: nn.Module) -> nn.Module:
+    """Has a network round as ComfyUI does. For models where a small difference grows: in TRELLIS.2 one cell more or less
+    in the first grid gives all others different noise."""
+    for layer in network.modules():
+        if isinstance(layer, Packed):
+            layer.close = True
+    return network
+
+
 def _formats(file) -> dict[str, dict]:
     """The packed layers of a file, and how each is packed. It says so in its header or beside each layer."""
     listed = json.loads((file.metadata() or {}).get("_quantization_metadata", "{}")).get("layers", {})
     beside = {name.removesuffix(".comfy_quant"): json.loads(bytes(file.get_tensor(name).tolist()))
               for name in file.keys() if name.endswith(".comfy_quant")}
     older = {name.removesuffix(".scale_weight"): {"format": FP8, "scale": "scale_weight"} for name in file.keys() if name.endswith(".scale_weight")}
-    return {**listed, **beside, **older}
+    blocks = {name.removesuffix(".weight_scale_inv"): {"format": BLOCKS, "scale": "weight_scale_inv"}
+              for name in file.keys() if name.endswith(".weight_scale_inv")}
+    return {**listed, **beside, **older, **blocks}
 
 
 class File:
@@ -120,13 +162,13 @@ class File:
     def _packed(self, name: str, inside: int, outside: int, bias: bool) -> Packed:
         about = self.formats[name]
         kind = about["format"]
-        if kind not in (FP8, NVFP4, INT8) or about.get("convrot_groupsize", GROUP) != GROUP:
+        if kind not in (FP8, BLOCKS, NVFP4, INT8) or about.get("convrot_groupsize", GROUP) not in (64, GROUP):
             raise KeyError(f"{name} is packed as {kind}")
         weight, four = self.file.get_tensor(f"{name}.weight"), kind == NVFP4
         if (weight.shape[0], weight.shape[1] * (1 + four)) != (outside, inside):
             raise KeyError(f"{name} has the shape {tuple(weight.shape)}")
         scale = self.file.get_tensor(f"{name}.weight_scale_2" if four else f"{name}.{about.get('scale', 'weight_scale')}")
-        return Packed(kind, weight, scale, self.file.get_tensor(f"{name}.weight_scale") if four else None, bool(about.get("convrot")),
+        return Packed(kind, weight, scale, self.file.get_tensor(f"{name}.weight_scale") if four else None, about.get("convrot_groupsize", GROUP) if about.get("convrot") else 0,
                       self.file.get_tensor(f"{name}.bias").to(self.dtype) if bias else None)
 
     def part(self, build, prefix: str = "") -> nn.Module:
@@ -155,7 +197,7 @@ class File:
                     raise KeyError(f"{name} is packed as {about['format']}")
                 rows = rows * picked(f"{name}.weight_scale").to(self.dtype)
                 if about.get("convrot"):
-                    rows = turned(rows)
+                    rows = turned(rows, about.get("convrot_groupsize", GROUP))
             return rows
 
 

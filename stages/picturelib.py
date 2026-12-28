@@ -1,12 +1,15 @@
-"""What the models that Anazurie draws with itself have in common: kleinlib.py, mosslib.py, qwenlib.py and wanlib.py."""
+"""What the models that Anazurie draws with itself have in common: kleinlib.py, mosslib.py, qwenlib.py and birefnetlib.py."""
 
 from __future__ import annotations
 
 import contextlib
+import math
 from pathlib import Path
 from typing import Callable
 
 import numpy as np
+
+from stagelib import crashed
 
 Report = Callable[[str, float], None]
 
@@ -20,7 +23,7 @@ def plainly(stage_name: str):
         with torch.inference_mode():
             yield
     except torch.cuda.OutOfMemoryError:
-        raise SystemExit(f"{stage_name}: the graphics card ran out of memory. Was another program using it?") from None
+        raise crashed(f"{stage_name}: the graphics card ran out of memory. Was another program using it?") from None
 
 
 def start(stage_name: str, device: str) -> None:
@@ -50,7 +53,7 @@ def half(stage_name: str, kind, path: Path, device: str, dtype):
 
 
 def vae(stage_name: str, kind, path: Path, device: str):
-    """One half of FLUX.2's VAE: ``Flux2VAEEncoder`` or ``Decoder``."""
+    """One half of FLUX.2's VAE: ``Encoder`` or ``Decoder``."""
     import torch
 
     from native import flux2
@@ -61,13 +64,23 @@ def vae(stage_name: str, kind, path: Path, device: str):
 
 
 def picture(made):
-    """1 x 3 x rows x columns, from -1 to 1."""
+    """1 x 3 x rows x columns, from -1 to 1. Fractions of a shade are dropped, as ComfyUI does when it saves a picture."""
     from PIL import Image
 
-    return Image.fromarray(((made[0].float().clamp(-1, 1) + 1) * 127.5).round().byte().movedim(0, -1).cpu().numpy())
+    return Image.fromarray(((made[0].float().clamp(-1, 1) + 1) * 127.5).byte().movedim(0, -1).cpu().numpy())
 
 
 def pixels(shown, device: str):
+    """The other way round."""
     import torch
 
-    return torch.from_numpy(np.asarray(shown.convert("RGB")).astype(np.float32) / 127.5 - 1).movedim(-1, 0)[None].to(device, torch.float16)
+    return torch.from_numpy(np.asarray(shown.convert("RGB")).astype(np.float32) / 127.5 - 1).movedim(-1, 0)[None].to(device)
+
+
+def fitted(shown, size: int, step: int):
+    """The picture with about ``size`` x ``size`` pixels, in the shape it has, its sides multiples of ``step``."""
+    from PIL import Image
+
+    scale = math.sqrt(size * size / (shown.width * shown.height))
+    sides = tuple(max(step, round(side * scale / step) * step) for side in shown.size)
+    return shown.convert("RGB").resize(sides, Image.Resampling.LANCZOS)

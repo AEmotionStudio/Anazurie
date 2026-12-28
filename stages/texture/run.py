@@ -1,189 +1,155 @@
 """Texture stage: prepared mesh + reference photo -> textured PBR GLB (UltraTex or TRELLIS.2).
 
-Starts this stage's own ComfyUI (core nodes only) on a free local port for the
-length of the job, submits one workflow, collects the files and stops the
-server again, so GPU and system memory are fully released afterwards.
-
-The workflow is ComfyUI's built-in UltraTex template rebuilt for headless use:
-the template's browser-driven "Load 3D" camera is replaced by a Create Camera
-Info node, everything else follows the template.
+UltraTex, on FLUX.2 klein 9B, paints the mesh from six sides (stages/ultratexlib.py),
+the way ComfyUI's built-in template for it does. The paintings are then laid
+back onto the mesh. The views from above and below are held against the four
+sides first (poles.py), and a painting with made-up colours is done again with
+another seed (invented.py).
 
 TRELLIS.2, the openly licensed choice, is in trellis_paint.py.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import json
-import shutil
 import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 STAGE_DIR = Path(__file__).resolve().parent
-SIDE_MASK = "all.png"
-OUTSIDE = "#0000FF"  # around the model in the picture of how well the sides see it, which is grey itself
+OUTSIDE = "#0000FF"  # around the model in the pictures of what the sides make of it
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 EXTRA_VIEWS = ("right", "back", "left", "top", "bottom")  # the object's own sides, as the four views are named
-# UltraTex's node names its sides the other way round: it calls the orbit's second camera "right", and that camera
+# UltraTex names its sides the other way round: it calls the orbit's second camera "right", and that camera
 # stands at +X, on the own left of an object that faces +Z.
 ULTRATEX_SLOTS = {"right": "left", "left": "right"}
-ULTRATEX_VIEWS = ("front", "right", "back", "left", "top", "bottom")  # its painted views, by its names
-
-MODELS = {
-    "unet": "flux-2-klein-base-9b_int8_convrot.safetensors",
-    "lora_distill": "flux-2-klein-9b_distill_lora_avg_rank_345_bf16.safetensors",
-    "lora_albedo": "ultratex_flux2_klein_9b_albedo_lora_bf16.safetensors",
-    "lora_mr": "ultratex_flux2_klein_9b_metallic_roughness_lora_bf16.safetensors",
-    "empty_prompt": "flux-2-klein-9b_empty_prompt.safetensors",
-    "vae": "ultratex_flux2_vae_fp32.safetensors",
-    "birefnet": "birefnet.safetensors",
-}
 
 sys.path.insert(0, str(STAGE_DIR.parent))
-from comfylib import MODEL_PATHS, Comfy, need_model, newest  # noqa: E402
+import birefnetlib  # noqa: E402
+import trellislib  # noqa: E402
+import ultratexlib  # noqa: E402
+from drawlib import Teller  # noqa: E402
 from invented import LIMIT, TRIES, better, invented  # noqa: E402
+from picturelib import plainly  # noqa: E402
 from poles import compare  # noqa: E402
 from stagelib import Stage  # noqa: E402
+from trellis_paint import WORST_FIT, fit  # noqa: E402
 from unseen import refill  # noqa: E402
 
 
-def build_workflow(p: dict, mesh_name: str, image_name: str, extra_views: dict[str, str], unwrap: bool = False,
-                   pole_masks: list[str] | None = None) -> dict:
-    """The UltraTex graph in ComfyUI API format. Values are literals or [node id, output index]. Without `pole_masks` it
-    stops at the painted colours and what the four sides alone make of the model; with them, pictures of where the views
-    from above and below count, it paints the rest and writes the model. The
-    pictures of the first part carry the seed in their names, so that several can be tried."""
-    r = int(p["view_resolution"])
-    t = int(p["texture_size"])
-    seed = int(p["seed"])
-    png = {"format": "png", "format.bit_depth": "8-bit", "format.input_color_space": "sRGB"}
+# -- UltraTex -----------------------------------------------------------------------
 
-    g: dict[str, dict] = {}
 
-    def node(node_id: str, class_type: str, **inputs) -> list:
-        g[node_id] = {"class_type": class_type, "inputs": inputs}
-        return [node_id, 0]
+def squared(path: Path, size: int):
+    """A picture in the middle of a white square, as numbers from 0 to 1: size x size x 3."""
+    import torch
 
-    # Model: FLUX.2 Klein 9B with block-sparse attention, wearing the UltraTex LoRAs.
-    unet = node("unet", "UNETLoader", unet_name=MODELS["unet"], weight_dtype="default")
-    sparse = node(
-        "sparse", "BlockSparseAttention", model=unet, selection="sla", **{"selection.keep_percent": 20.0},
-        start_percent=0.0, end_percent=1.0, dense_blocks="", min_tokens=12288, extra_tokens=256,
-        sink_conditioning="exact_kv_and_rows", verbose=False,
-    )
-    distill = node("lora_distill", "LoraLoaderModelOnly", model=sparse, lora_name=MODELS["lora_distill"], strength_model=0.5)
-    model_albedo = node("lora_albedo", "LoraLoaderModelOnly", model=distill, lora_name=MODELS["lora_albedo"], strength_model=1.0)
-    empty_prompt = node("empty_prompt", "ConditioningLoader", conditioning_name=MODELS["empty_prompt"])
-    vae = node("vae", "VAELoader", vae_name=MODELS["vae"])
+    with Image.open(path) as opened:
+        shades = np.asarray(ImageOps.exif_transpose(opened).convert("RGB")).astype(np.float32) / 255.0
+    height, width = shades.shape[:2]
+    scale = min(size / width, size / height)
+    inner = int(height * scale), int(width * scale)
+    down, right = (size - inner[0]) // 2, (size - inner[1]) // 2
+    out = torch.ones(size, size, 3)
+    out[down:down + inner[0], right:right + inner[1]] = torch.nn.functional.interpolate(
+        torch.from_numpy(shades).movedim(-1, 0)[None], size=inner, mode="area")[0].movedim(0, -1)
+    return out
 
-    # Reference photo: padded to a square on white, with a foreground mask.
-    def reference(node_id: str, filename: str) -> list:
-        image = node(f"{node_id}_load", "LoadImage", image=filename)
-        return node(node_id, "ResizeAndPadImage", image=image, target_width=r, target_height=r,
-                    padding_color="white", interpolation="area")
 
-    front = reference("reference", image_name)
-    bg_model = node("bg_model", "LoadBackgroundRemovalModel", bg_removal_name=MODELS["birefnet"])
-    front_mask = node("reference_mask", "RemoveBackground", bg_removal_model=bg_model, image=front)
+def shades(picture) -> np.ndarray:
+    """Numbers from 0 to 1 as the 8 bits of a picture file."""
+    return (picture * 255).clamp(0, 255).byte().numpy()
 
-    # Mesh and the six-camera rig (four sides, top, bottom) starting at the front.
-    file_3d = node("load_mesh", "Load3DAdvanced", model_file=mesh_name, viewport_state={}, width=r, height=r)
-    mesh = node("mesh", "Get3DComponents", model_3d=file_3d)
-    if unwrap:
-        # ComfyUI's GPU unwrap: seconds where a CPU unwrap takes minutes.
-        mesh = node("unwrap", "UnwrapMesh", mesh=mesh, segmenter="pec", resolution=t,
-                    padding=max(1, t // 512), weld_distance=0.0)
-    camera = node(
-        "camera", "CreateCameraInfo", mode="orbit",
-        **{"mode.yaw": float(p["front_yaw"]), "mode.pitch": 0.0, "mode.distance": float(p["camera_distance"])},
-        target_x=0.0, target_y=0.0, target_z=0.0, roll=0.0, fov=float(p["camera_fov"]), zoom=1.0,
-        camera_type="perspective", mesh=mesh,
-    )
-    rig = node("rig", "CreateCameraOrbit", camera_info=camera, count=4, yaw=360.0, pitch=0.0, poles="top and bottom")
-    node("normals", "RenderMesh", mesh=mesh, mode="world normal", width=r, height=r, background="#ffffff", camera_info=rig)
 
-    views = {"extra_views": "off"}
-    if extra_views:
-        views = {"extra_views": "on"}
-        for name, filename in extra_views.items():
-            views[f"extra_views.{ULTRATEX_SLOTS.get(name, name)}"] = reference(f"reference_{name}", filename)
-    conditioning = node(
-        "conditioning", "UltraTexConditioning", conditioning=empty_prompt, vae=vae, normals=["normals", 0],
-        masks=["normals", 1], reference=front, reference_mask=front_mask, **views,
-    )
-    latent = node("latent", "EmptyFlux2LatentImage", width=r, height=r, batch_size=6)
+def paint_views(stage: Stage, painter: ultratexlib.UltraTex, masks, shown: dict) -> tuple[int, object, dict[int, float]]:
+    """Paints the colours, and again with the next seed while a side shows colours that the front does not have. Returns the
+    seed to keep, its six views, and the largest share of such colours for each seed tried."""
+    p = stage.params
+    known = {i for i, view in enumerate(ultratexlib.VIEWS[:4]) if view in shown}
+    models = [mask.numpy() > 0.5 for mask in masks[:4]]
+    views, shares = {}, {}
+    for i in range(TRIES):
+        seed = int(p["seed"]) + i
+        since, until = (0.25, 0.5) if i == 0 else (0.5 + 0.03 * (i - 1), 0.5 + 0.03 * i)
+        tell = Teller(stage, "", "Painting colour", "Decoding colour views")
+        views[seed] = painter.paint("albedo", seed, int(p["steps_albedo"]), tell.between(since, until))
+        shares[seed] = round(max(invented([shades(view) for view in views[seed][:4]], models, known)), 4)
+        if shares[seed] <= LIMIT:
+            break
+        stage.log(f"seed {seed}: {shares[seed]:.1%} of a side is in colours that the front does not have")
+    seed = better(shares)
+    return seed, views[seed], shares
 
-    if pole_masks:
-        shown = node("sides_count", "RepeatImageBatch", image=node("side_mask", "LoadImage", image=SIDE_MASK), amount=4)
-        for i, name in enumerate(pole_masks):
-            shown = node(f"with_pole_{i}", "ImageBatch", image1=shown, image2=node(f"pole_mask_{i}", "LoadImage", image=name))
-        shown = node("masks", "ImageToMask", image=shown, channel="red")
 
-    def painted(name: str, model: list, pass_seed: int, steps: int) -> list:
-        sampled = node(f"sample_{name}", "KSampler", model=model, seed=pass_seed, steps=steps, cfg=1.0,
-                       sampler_name="euler", scheduler="simple", positive=conditioning, negative=conditioning,
-                       latent_image=latent, denoise=1.0)
-        return node(f"decode_{name}", "VAEDecode", samples=sampled, vae=vae)
+def pole_masks(mesh, cameras: list, views, shown: dict, size: int) -> tuple[object, dict[str, float]]:
+    """Where each of the six views counts, 6 x height x width from 0 to 1, and the share of those from above and below that
+    does not. They are compared with what the four sides alone make of the model. A view with a photo of its own is not doubted."""
+    import torch
+    from native.mesh import bake_from_views, render
 
-    def paint(name: str, model: list, pass_seed: int, steps: int) -> list:
-        return node(f"bake_{name}", "BakeTextureFromViews", mesh=mesh, images=painted(name, model, pass_seed, steps), resolution=t,
-                    blend_exponent=4.0, fill_unseen=bool(p["fill_unseen"]), camera_info=rig, mask=shown)
+    colours, seen = bake_from_views(mesh, views[:4], cameras[:4], size)
+    side = views.shape[1]
+    colour, model = render(mesh, cameras[4:], side, side, "texture", OUTSIDE, colours)
+    seen = render(mesh, cameras[4:], side, side, "texture", OUTSIDE, seen[..., None].expand(-1, -1, 3))[0]
+    counts, shares = torch.ones(views.shape[:3]), {}
+    for i, name in enumerate(ultratexlib.VIEWS[4:]):
+        there = model[i].numpy() > 0
+        if name not in shown:
+            counts[4 + i] = torch.from_numpy(compare(shades(views[4 + i]), shades(colour[i]), shades(seen[i])[..., 0] / 255.0, there))
+        shares[name] = round(float((counts[4 + i] < 0.5).sum() / max(1, there.sum())), 4)
+    return counts, shares
 
-    if not pole_masks:
-        views = painted("albedo", model_albedo, seed, int(p["steps_albedo"]))
-        around = node("around", "CreateCameraOrbit", camera_info=camera, count=4, yaw=360.0, pitch=0.0, poles="none")
-        sides = node("bake_sides", "BakeTextureFromViews", mesh=mesh, images=node("sides", "ImageFromBatch", image=views, batch_index=0, length=4),
-                     resolution=min(t, 2048), blend_exponent=4.0, fill_unseen=True, camera_info=around)
-        for name, texture in (("colour", sides), ("seen", node("sides_seen", "MaskToImage", mask=["bake_sides", 1]))):
-            render = node(f"render_{name}", "RenderMesh", mesh=mesh, mode="texture", width=r, height=r, background=OUTSIDE, camera_info=rig, texture=texture)
-            node(f"save_{name}", "SaveImageAdvanced", images=node(f"poles_{name}", "ImageFromBatch", image=render, batch_index=4, length=2),
-                 filename_prefix=f"pole_{name}_{seed}", **png, **{"format.channels": "auto"})
-        node("save_painted", "SaveImageAdvanced", images=views, filename_prefix=f"painted_{seed}", **png, **{"format.channels": "auto"})
-        node("save_outline", "SaveImageAdvanced", images=node("outline", "MaskToImage", mask=["normals", 1]), filename_prefix=f"outline_{seed}",
-             **png, **{"format.channels": "auto"})
-        return g
 
-    albedo = paint("albedo", model_albedo, seed, int(p["steps_albedo"]))
-    albedo_saved = node("save_albedo", "SaveImageAdvanced", images=albedo, filename_prefix="albedo",
-                        **png, **{"format.channels": "auto"})
-    maps = {"base_color": albedo_saved}
-    if p["fill_unseen"]:
-        seen = node("confidence", "MaskToImage", mask=["bake_albedo", 1])
-        node("save_confidence", "SaveImageAdvanced", images=seen, filename_prefix="confidence", **png, **{"format.channels": "auto"})
+def paint_with_ultratex(stage: Stage, mesh, image: Path, given: dict[str, Path]) -> tuple[dict, dict]:
+    """The pictures for the mesh by name, with "seen", how well each place of them was seen; and what to note in the result."""
+    from native import packed
+    from native.mesh import bake_from_views, orbit_camera, render, rig
 
+    p = stage.params
+    size, texture_size = int(p["view_resolution"]), int(p["texture_size"])
+    where, remover = ultratexlib.files(stage.name), birefnetlib.file(stage.name)
+    stage.progress("work", 0.14, "Rendering the six views")
+    cameras = rig(orbit_camera(mesh, float(p["front_yaw"]), float(p["camera_distance"]), float(p["camera_fov"])), poles=True)
+    normals, masks = render(mesh, cameras, size, size, "world normal", "#ffffff")
+    shown = {"front": squared(image, size), **{ULTRATEX_SLOTS.get(view, view): squared(path, size) for view, path in given.items()}}
+    stage.progress("work", 0.15, "Cutting the subject out of the photo")
+    remove = birefnetlib.BiRefNet(stage.name, remover)
+    front_mask = remove.solid(shown["front"])
+    del remove
+    packed.free()
+
+    painter = ultratexlib.UltraTex(stage.name, where, normals, masks, shown, front_mask, Teller(stage, "", "", "").between(0.18, 0.25))
+    seed, views, shares = paint_views(stage, painter, masks, shown)
+    stage.progress("work", 0.56, "Comparing the views")
+    counts, overruled = pole_masks(mesh, cameras, views, shown, min(texture_size, 2048))
+    surface = None
     if p["metallic_roughness"]:
-        model_mr = node("lora_mr", "LoraLoaderModelOnly", model=sparse, lora_name=MODELS["lora_mr"], strength_model=1.0)
-        packed = paint("mr", model_mr, seed + 3, int(p["steps_metallic_roughness"]))
-        node("split_mr", "SplitImageChannels", image=packed)
-        grey = {**png, "format.channels": "grayscale (1 channel)"}
-        maps["roughness"] = node("save_roughness", "SaveImageAdvanced", images=["split_mr", 1], filename_prefix="roughness", **grey)
-        maps["metallic"] = node("save_metallic", "SaveImageAdvanced", images=["split_mr", 2], filename_prefix="metallic", **grey)
+        tell = Teller(stage, "", "Painting metal and roughness", "Decoding metal and roughness views")
+        surface = painter.paint("surface", seed + 3, int(p["steps_metallic_roughness"]), tell.between(0.58, 0.88))
+    painter.close()
 
-    textured = node("apply", "ApplyTextureToMesh", mesh=mesh, **maps)
-    node("save_glb", "SaveGLB", mesh=textured, filename_prefix="textured")
-    return g
+    def baked(views, since: float, label: str):
+        return bake_from_views(mesh, views, cameras, texture_size, fill_unseen=bool(p["fill_unseen"]), masks=counts,
+                               report=lambda done: stage.progress("work", round(since + 0.03 * done, 3), label))
+
+    made = {}
+    made["albedo"], seen = baked(views, 0.88, "Baking colour onto the mesh")
+    if p["fill_unseen"]:
+        made["seen"] = seen
+    if surface is not None:
+        packed_maps, _ = baked(surface, 0.91, "Baking metal and roughness onto the mesh")
+        made["roughness"], made["metallic"] = packed_maps[..., 1], packed_maps[..., 2]
+    return made, {"extra_views": sorted(given), "invented": shares, "seed": seed, "poles_overruled": overruled}
 
 
 # -- TRELLIS.2 ----------------------------------------------------------------------
 
 
-def uv_workflow(mesh_name: str, unwrap: bool, texture_size: int) -> dict:
-    """The mesh, unwrapped if need be, as one plain GLB with UVs."""
-    graph = {"load": {"class_type": "Load3DAdvanced", "inputs": {"model_file": mesh_name, "viewport_state": {}, "width": 512, "height": 512}},
-             "mesh": {"class_type": "Get3DComponents", "inputs": {"model_3d": ["load", 0]}}}
-    if unwrap:
-        graph["unwrap"] = {"class_type": "UnwrapMesh", "inputs": {"mesh": ["mesh", 0], "segmenter": "pec", "resolution": texture_size,
-                                                                  "padding": max(1, texture_size // 512), "weld_distance": 0.0}}
-    graph["save"] = {"class_type": "SaveGLB", "inputs": {"mesh": ["unwrap" if unwrap else "mesh", 0], "filename_prefix": "uv"}}
-    return graph
-
-
-def rough_shape(stage: Stage) -> tuple[Path, int, tuple[str, ...], dict]:
-    """The job's rough shape, the seed it was made with, and the pictures it was made from, by file name."""
-    from trellislib import on_black, trellis_frame, turnaround_views
-
+def rough_shape(stage: Stage) -> tuple[Path, int, object]:
+    """The job's rough shape, the seed it was made with, and what it was made from: one picture, or views by name."""
     result = stage.previous_result("geometry")
     report = stage.job_dir / "geometry" / "coarse.json"
     made = json.loads(report.read_text()) if report.is_file() else {}
@@ -196,63 +162,35 @@ def rough_shape(stage: Stage) -> tuple[Path, int, tuple[str, ...], dict]:
     if not path.is_file():
         raise SystemExit(f"texture: {stage.relative(path)} is gone; run the Shape step again")
     if made["model"] == "pixal3d-multiview-int8":
-        views = turnaround_views(stage)
-        return path, made["seeds"][pick - 1], tuple(views), {f"view_{v}.png": on_black(p) for v, p in views.items()}
+        return path, made["seeds"][pick - 1], {view: trellislib.on_black(drawn) for view, drawn in trellislib.turnaround_views(stage).items()}
     cutout = stage.job_dir / "cutout" / "cutout.png"
     source = cutout if cutout.is_file() else pick_image(stage, "image")
-    return path, made["seeds"][pick - 1], (), {"reference.png": trellis_frame(source, stage.name)}
+    return path, made["seeds"][pick - 1], trellislib.trellis_frame(source, stage.name)
 
 
-def paint_with_trellis(stage: Stage, comfy: Comfy, mesh_name: str, unwrap: bool) -> dict:
-    """Runs the TRELLIS.2 graphs; the files end up in ComfyUI's output folder under the same names as UltraTex's."""
-    from trellis_paint import WORST_FIT, Glb, fit
-    from trellislib import TRELLIS_TEXTURE_VAE, trellis_workflow
+def paint_with_trellis(stage: Stage, mesh) -> tuple[dict, dict]:
+    """The pictures for the mesh by name, and what to note in the result."""
+    import torch
+    from native.mesh import Mesh, bake_from_voxels, load_mesh
 
     p = stage.params
-    rough, seed, views, pictures = rough_shape(stage)
-    for name, picture in pictures.items():
-        picture.save(comfy.dirs["input"] / name)
-    vae = need_model("texture", "vae", TRELLIS_TEXTURE_VAE, "the TRELLIS.2 texture")
-    comfy.wait_ready()
-    stage.progress("unwrap", 0.02, "Unwrapping UVs")
-    comfy.run(uv_workflow(mesh_name, unwrap, int(p["texture_size"])), {}, {}, int(p["timeout_minutes"]), expected_seconds=200.0)
-    made = newest(comfy.dirs["output"], "uv", ".glb")
-    if made is None:
-        raise SystemExit("texture: ComfyUI finished but wrote no unwrapped mesh")
-    shutil.copyfile(made, comfy.dirs["input"] / "uv.glb")
-    ours = Glb(made)
-    scale, shift, left = fit(ours, Glb(rough))
+    rough, seed, pictures = rough_shape(stage)
+    where = trellislib.files(stage.name, isinstance(pictures, dict), colours=True)
+    scale, shift, left = fit(mesh, load_mesh(rough))
     stage.log(f"fitted over {stage.relative(rough)}: scale {scale.round(4).tolist()}, shift {shift.round(4).tolist()}, distance {left:.4f}")
     if left > WORST_FIT:
         raise SystemExit("texture: the mesh does not match the rough shape of this job, so TRELLIS.2's colours would land in the "
                          "wrong places. Use UltraTex for this one.")
-    ours.save_moved(ours.vertices * scale + shift, comfy.dirs["input"] / "aligned.glb")
-    graph, labels, weights = trellis_workflow(seed, views, {
-        "mesh": "uv.glb", "aligned": "aligned.glb", "vae": vae, "size": int(p["texture_size"]),
-        "metallic_roughness": bool(p["metallic_roughness"])})
-    (stage.out_dir / "workflow.json").write_text(json.dumps(graph, indent=2))
-    comfy.run(graph, labels, weights, int(p["timeout_minutes"]), expected_seconds=90.0)
-    return {"fit": round(left, 5), "seed": seed}
-
-
-# -- live progress labels ---------------------------------------------------------
-
-STEP_LABELS = {
-    "unet": "Loading the texture model",
-    "reference_mask": "Cutting the subject out of the photo",
-    "unwrap": "Unwrapping UVs",
-    "normals": "Rendering the six views",
-    "sample_albedo": "Painting colour",
-    "decode_albedo": "Decoding colour views",
-    "bake_sides": "Comparing the views",
-    "bake_albedo": "Baking colour onto the mesh",
-    "sample_mr": "Painting metal and roughness",
-    "decode_mr": "Decoding metal and roughness views",
-    "bake_mr": "Baking metal and roughness onto the mesh",
-    "save_glb": "Writing the model",
-}
-STEP_WEIGHTS = {"UNETLoader": 4.0, "UnwrapMesh": 4.0, "BakeTextureFromViews": 3.0, "RemoveBackground": 2.0,
-                "VAEDecode": 2.0, "SaveGLB": 2.0, "RenderMesh": 1.0}
+    aligned = dataclasses.replace(mesh, vertices=(mesh.vertices.double() * torch.from_numpy(scale) + torch.from_numpy(shift)).float())
+    tell = Teller(stage, "", "", "")
+    model = trellislib.Trellis(stage.name, pictures, where, tell.between(0.14, 0.18))
+    shape = model.shape(seed, tell.between(0.18, 0.68))
+    colours = model.colours(shape, seed, tell.between(0.68, 0.86))
+    model.close()
+    made = dict(zip(("albedo", "metallic", "roughness"), bake_from_voxels(
+        aligned, colours.coords, colours.numbers, colours.side, int(p["texture_size"]), Mesh(shape.points, shape.faces),
+        report=lambda done: stage.progress("work", round(0.86 + 0.08 * done, 3), "Baking colour onto the mesh"))))
+    return made if p["metallic_roughness"] else {"albedo": made["albedo"]}, {"extra_views": [], "fit": round(left, 5), "seed": seed}
 
 
 # -- stage ------------------------------------------------------------------------
@@ -271,44 +209,6 @@ def pick_image(stage: Stage, key: str) -> Path | None:
     if not found:
         raise SystemExit(f"texture: no image in {stage.job_dir / 'input'}")
     return found[0]
-
-
-def pictures(comfy: Comfy, name: str, seed: int) -> list[np.ndarray]:
-    """What the first part of the graph saved under this name, in order."""
-    return [np.asarray(Image.open(path).convert("RGB")) for path in sorted(comfy.dirs["output"].rglob(f"{name}_{seed}_*.png"))]
-
-
-def paint_views(stage: Stage, comfy: Comfy, p: dict, names: tuple, extra: dict[str, str]) -> tuple[int, dict[int, float]]:
-    """The first part of the graph, and again with the next seed while a side shows colours that the front does not have.
-    Returns the seed to keep and the largest share of such colours for each one tried."""
-    known = {0} | {ULTRATEX_VIEWS.index(ULTRATEX_SLOTS.get(view, view)) for view in extra} & {1, 2, 3}
-    shares: dict[int, float] = {}
-    for i in range(TRIES):
-        seed = int(p["seed"]) + i
-        since, until = (0.05, 0.4) if i == 0 else (0.4 + 0.02 * (i - 1), 0.4 + 0.02 * i)
-        comfy.run(build_workflow({**p, "seed": seed}, *names), STEP_LABELS, STEP_WEIGHTS, int(p["timeout_minutes"]), until=until, since=since)
-        sides, outlines = pictures(comfy, "painted", seed)[:4], pictures(comfy, "outline", seed)[:4]
-        shares[seed] = round(max(invented(sides, [outline[..., 0] > 127 for outline in outlines], known)), 4)
-        if shares[seed] <= LIMIT:
-            break
-        stage.log(f"seed {seed}: {shares[seed]:.1%} of a side is in colours that the front does not have")
-    return better(shares), shares
-
-
-def pole_masks(comfy: Comfy, extra: dict[str, str], seed: int) -> tuple[list[str], dict[str, float]]:
-    """Write where the views from above and below count, as pictures for the graph. Returns their names and the share of
-    each view that does not. A view with a photo of its own is not doubted."""
-    found = {"painted": pictures(comfy, "painted", seed)[4:], "colour": pictures(comfy, "pole_colour", seed), "seen": pictures(comfy, "pole_seen", seed)}
-    names, shares = [], {}
-    for i, side in enumerate(("top", "bottom")):
-        painted, colour, seen = (found[key][i] for key in ("painted", "colour", "seen"))
-        model = seen[..., 2] < seen[..., 0].astype(int) + 128
-        counts = np.ones(painted.shape[:2]) if side in extra else compare(painted, colour, seen[..., 0] / 255.0, model)
-        names.append(f"counts_{side}.png")
-        Image.fromarray(np.round(counts * 255).astype(np.uint8)).convert("RGB").save(comfy.dirs["input"] / names[-1])
-        shares[side] = round(float((counts < 0.5).sum() / max(1, model.sum())), 4)
-    Image.new("RGB", painted.shape[1::-1], "white").save(comfy.dirs["input"] / SIDE_MASK)
-    return names, shares
 
 
 def drawn_views(stage: Stage) -> dict[str, Path]:
@@ -359,82 +259,45 @@ def main() -> None:
         if made and stage.job_path(made) == flat:
             image_path = flat
             stage.log("reference: the cut-out on white")
+    given = {view: path for view in EXTRA_VIEWS if (path := pick_image(stage, f"view_{view}"))}
+    if p["drawn_views"] and not given:
+        given = drawn_views(stage)
+    unwrap_it = p["unwrap"] == "always" or (p["unwrap"] == "auto" and not glb_has_uvs(mesh_path))
+    stage.log(f"unwrap in this stage: {unwrap_it}")
     stage.require_free_gpu("start")
 
-    work = stage.out_dir / "_comfy"
-    shutil.rmtree(work, ignore_errors=True)
-    stage.progress("start", 0.0, "Starting ComfyUI")
-    model_paths = None
-    if painter == "trellis2":
-        work.mkdir(parents=True)
-        model_paths = work / "model_paths.yaml"
-        models = STAGE_DIR.parent.parent / "models" / "comfy"
-        model_paths.write_text(MODEL_PATHS.read_text() + f"trellis:\n  base_path: {models}\n  clip_vision: clip_vision\n")
-    comfy = Comfy(stage, work, stage.out_dir / "comfy.log", model_paths=model_paths)
-    try:
-        mesh_name = f"mesh{mesh_path.suffix.lower()}"
-        image_name = f"reference{image_path.suffix.lower()}"
-        shutil.copyfile(mesh_path, comfy.dirs["input"] / mesh_name)
-        shutil.copyfile(image_path, comfy.dirs["input"] / image_name)
-        extra: dict[str, str] = {}
-        given = {view: pick_image(stage, f"view_{view}") for view in EXTRA_VIEWS}
-        if p["drawn_views"] and not any(given.values()):
-            given = drawn_views(stage)
-        for view in EXTRA_VIEWS:
-            path = given.get(view)
-            if path is not None:
-                extra[view] = f"reference_{view}{path.suffix.lower()}"
-                shutil.copyfile(path, comfy.dirs["input"] / extra[view])
+    from native.mesh import apply_textures, load_mesh, save_glb, unwrap
 
-        unwrap = p["unwrap"] == "always" or (p["unwrap"] == "auto" and not glb_has_uvs(mesh_path))
-        stage.log(f"unwrap in this stage: {unwrap}")
-        if not unwrap and mesh_path.suffix.lower() == ".glb" and not glb_has_uvs(mesh_path):
+    stage.progress("start", 0.0, "Reading the model")
+    texture_size = int(p["texture_size"])
+    with plainly(stage.name):
+        try:
+            mesh = load_mesh(mesh_path)
+            if unwrap_it:
+                mesh = unwrap(mesh, texture_size, max(1, texture_size // 512),
+                              report=lambda done: stage.progress("unwrap", round(0.02 + 0.12 * done, 3), "Unwrapping UVs"))
+        except ValueError as error:  # the mesh tools say in plain words what is wrong with a mesh
+            raise SystemExit(f"texture: {error}") from None
+        if mesh.uvs is None:
             raise SystemExit("texture: the model has no UVs to paint on. Set Make UVs to auto.")
-        metrics: dict[str, object] = {"model": painter}
-        if painter == "trellis2":
-            metrics |= paint_with_trellis(stage, comfy, mesh_name, unwrap)
-        else:
-            comfy.wait_ready()
-            stage.progress("queue", 0.03, "Submitting workflow")
-            seed, metrics["invented"] = paint_views(stage, comfy, p, (mesh_name, image_name, extra, unwrap), extra)
-            metrics["seed"] = seed
-            names, metrics["poles_overruled"] = pole_masks(comfy, extra, seed)
-            # The same server still has the model, the UVs and the painted colours, and only goes on from there.
-            workflow = build_workflow({**p, "seed": seed}, mesh_name, image_name, extra, unwrap, names)
-            (stage.out_dir / "workflow.json").write_text(json.dumps(workflow, indent=2))
-            comfy.run(workflow, STEP_LABELS, STEP_WEIGHTS, int(p["timeout_minutes"]))
+        made, metrics = paint_with_trellis(stage, mesh) if painter == "trellis2" else paint_with_ultratex(stage, mesh, image_path, given)
+        stage.progress("work", 0.94, "Writing the model")
+        model = stage.out_dir / "textured.glb"
+        save_glb(apply_textures(mesh, made["albedo"], made.get("metallic"), made.get("roughness")), model)
 
-        stage.progress("collect", 0.96, "Collecting files")
-        outputs: dict[str, str] = {}
-        wanted = {"mesh": ("textured", ".glb", "textured.glb"), "albedo": ("albedo", ".png", "albedo.png"),
-                  "roughness": ("roughness", ".png", "roughness.png"), "metallic": ("metallic", ".png", "metallic.png")}
-        for key, (prefix, suffix, final_name) in wanted.items():
-            source = newest(comfy.dirs["output"], prefix, suffix)
-            if source is None:
-                if key in ("mesh", "albedo"):
-                    raise SystemExit(f"texture: ComfyUI finished but wrote no {final_name}")
-                continue
-            shutil.copyfile(source, stage.out_dir / final_name)
-            outputs[key] = stage.relative(stage.out_dir / final_name)
-        confidence = newest(comfy.dirs["output"], "confidence", ".png")
-        seen = None
-        if confidence:
-            with Image.open(confidence) as picture:
-                seen = np.asarray(picture.convert("L"), dtype=np.float32) / 255.0
-    finally:
-        comfy.stop()
-    shutil.rmtree(work, ignore_errors=True)
-
+    seen = made.pop("seen", None)
+    pictures = {name: shades(picture) for name, picture in made.items()}
     if seen is not None:
         stage.progress("unseen", 0.97, "Colouring the places no view shows")
-        pictures, share = refill(stage.out_dir / "textured.glb", seen)
+        redone, share = refill(model, shades(seen) / np.float32(255))
         metrics["poorly_seen_share"] = round(share, 4)
-        for key, picture in (("albedo", pictures["albedo"]), ("roughness", pictures["surface"][..., 1] if "surface" in pictures else None),
-                             ("metallic", pictures["surface"][..., 2] if "surface" in pictures else None)):
-            if key in outputs and picture is not None:
-                Image.fromarray(picture).save(stage.out_dir / f"{key}.png", compress_level=6)
-
-    stage.finish(outputs, {"bytes": (stage.out_dir / "textured.glb").stat().st_size, "extra_views": sorted(extra) if painter == "ultratex" else [], **metrics})
+        pictures["albedo"] = redone["albedo"]
+        if "surface" in redone:
+            pictures["roughness"], pictures["metallic"] = redone["surface"][..., 1], redone["surface"][..., 2]
+    for name, picture in pictures.items():
+        Image.fromarray(picture).save(stage.out_dir / f"{name}.png", compress_level=6)
+    outputs = {"mesh": stage.relative(model), **{name: stage.relative(stage.out_dir / f"{name}.png") for name in ("albedo", "roughness", "metallic") if name in pictures}}
+    stage.finish(outputs, {"bytes": model.stat().st_size, "model": painter, **metrics})
 
 
 if __name__ == "__main__":

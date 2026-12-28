@@ -531,13 +531,13 @@ fn accept(root: &Path, picked: Vec<Model>, adding: bool) -> Result<Vec<Model>, S
 const ENVIRONMENTS: [(&str, &str, f64); 3] = [
     ("stages/geometry/.venv/bin/python", "scripts/setup-geometry.sh", 6.0),
     ("stages/bridge/.venv/bin/python", "scripts/setup-bridge.sh", 0.3),
-    ("stages/texture/ComfyUI/main.py", "scripts/setup-texture.sh", 7.0),
+    ("stages/texture/.venv/bin/python", "scripts/setup-texture.sh", 6.0),
 ];
 
 /// Environments that come with a model: the folder, the scripts that make it, and GB. The three motion models share one.
 const OWN_ENVIRONMENTS: [(&str, &[&str], f64); 3] = [
     ("stages/retopo/.venv", &["setup-retopo"], 7.0),
-    ("stages/animate/.venv", &["setup-animate", "setup-kimodo", "setup-unimate"], 7.0),
+    ("stages/animate/.venv", &["setup-animate", "setup-kimodo", "setup-unimate"], 6.0),
     ("stages/parts/vendor/.venv", &["setup-parts"], 7.0),
 ];
 
@@ -566,7 +566,7 @@ fn too_small(gpus: &[sysinfo::Gpu], memory: Option<u64>) -> Vec<String> {
         _ => {}
     }
     if let Some(bytes) = memory.filter(|b| *b < 24_000_000_000) {
-        out.push(format!("This computer has {:.0} GB of memory. Painting a texture needs about 16 GB for itself, so 32 GB is advised.", bytes as f64 / 1e9));
+        out.push(format!("This computer has {:.0} GB of memory. The largest steps need about 12 GB for themselves, so 32 GB is advised.", bytes as f64 / 1e9));
     }
     out
 }

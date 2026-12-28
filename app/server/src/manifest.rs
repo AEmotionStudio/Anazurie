@@ -1,5 +1,6 @@
 //! Stage manifests (`stages/<name>/stage.toml`) and validation of settings.
 
+use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -402,8 +403,7 @@ impl Manifest {
 /// - `models/x.pt`: a file or folder, relative to the project folder; it may
 ///   start with `${VAR:-default}`, read from the environment.
 /// - `comfy:folder/name`: a file named `name` anywhere under `folder` in one
-///   of the ComfyUI model folders listed in `stages/texture/extra_model_paths.yaml`,
-///   searched the way the stages search them.
+///   of the model folders, searched the way the stages do (`stages/modelfiles.py`).
 /// - `hf:org/name`, `hf:org/name/path/file`: a downloaded Hugging Face
 ///   repository, or one file of it, in the project's cache (or `HF_HUB_CACHE`).
 /// - `a | b + c`: `a`, or both `b` and `c`.
@@ -414,7 +414,7 @@ pub fn present(root: &Path, spec: &str) -> bool {
 fn present_one(root: &Path, item: &str) -> bool {
     if let Some(rest) = item.strip_prefix("comfy:") {
         let Some((folder, name)) = rest.rsplit_once('/') else { return false };
-        return comfy_model_bases(root).iter().any(|base| find_file(&base.join(folder), name, 4));
+        return model_bases(root, std::env::var_os("MAIN_COMFY_MODELS"), std::env::var_os("HOME")).iter().any(|base| find_file(&base.join(folder), name, 4));
     }
     if let Some(spec) = item.strip_prefix("hf:") {
         let mut parts = spec.splitn(3, '/');
@@ -439,19 +439,11 @@ fn expand_env(item: &str) -> String {
     format!("{value}{after}")
 }
 
-/// The `base_path` entries of the private ComfyUI's model list, or the
-/// project's own models folder when setup has not written that list yet.
-fn comfy_model_bases(root: &Path) -> Vec<PathBuf> {
-    let list = std::fs::read_to_string(root.join("stages/texture/extra_model_paths.yaml")).unwrap_or_default();
-    let mut bases: Vec<PathBuf> = list
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("base_path:"))
-        .map(|p| PathBuf::from(p.trim()))
-        .collect();
-    if bases.is_empty() {
-        bases.push(root.join("models/comfy"));
-    }
-    bases
+/// Our own model folder, then that of a ComfyUI on this computer, whose models are used as well: the one named in
+/// MAIN_COMFY_MODELS (`named`), or `ComfyUI/models` in the user's home. The same as `bases` in stages/modelfiles.py.
+fn model_bases(root: &Path, named: Option<OsString>, home: Option<OsString>) -> Vec<PathBuf> {
+    let theirs = named.filter(|n| !n.is_empty()).map(PathBuf::from).or_else(|| home.map(|h| Path::new(&h).join("ComfyUI/models")));
+    std::iter::once(root.join("models/comfy")).chain(theirs).collect()
 }
 
 fn find_file(dir: &Path, name: &str, depth: u32) -> bool {
@@ -631,6 +623,16 @@ type = "bool"
         let bad = format!("{SAMPLE}[[requires]]\nname = \"A\"\nwhen = \"nope=1\"\n");
         assert!(Manifest::parse(&bad, Path::new("/x/stages/demo")).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_models_of_a_comfyui_on_this_computer_count() {
+        let bases = |named: Option<&str>, home: Option<&str>| model_bases(Path::new("/a"), named.map(Into::into), home.map(Into::into));
+        let ours = PathBuf::from("/a/models/comfy");
+        assert_eq!(bases(None, Some("/home/me")), [ours.clone(), "/home/me/ComfyUI/models".into()]);
+        assert_eq!(bases(Some(""), Some("/home/me")), [ours.clone(), "/home/me/ComfyUI/models".into()]);
+        assert_eq!(bases(Some("/big/models"), Some("/home/me")), [ours.clone(), "/big/models".into()]);
+        assert_eq!(bases(None, None), [ours]);
     }
 
     #[test]

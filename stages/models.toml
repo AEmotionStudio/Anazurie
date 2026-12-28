@@ -15,7 +15,7 @@
 #   needs      other models it works with
 #   files      what must be on disk; spelled as in app/server/src/manifest.rs (`present`)
 #   downloads  what scripts/get-model.py fetches, if `files` are not there yet:
-#              `to` is a ComfyUI model folder, or "cache" for a Hugging Face repository
+#              `to` is a folder in models/comfy, or "cache" for a Hugging Face repository
 #   run        scripts to run instead, or afterwards
 #
 # Licences read on 2026-12-19. They can change; the publisher's page is what counts.
@@ -161,9 +161,9 @@ terms = "open"
 sets = ["commercial", "best"]
 needs = ["dinov3"]
 files = [
-  "models/comfy/diffusion_models/trellis_2_int8_convrot.safetensors",
-  "models/comfy/vae/trellis_2_shape_vae_bf16.safetensors",
-  "models/comfy/clip_vision/dino_v3_vit_l.safetensors",
+  "comfy:diffusion_models/trellis_2_int8_convrot.safetensors",
+  "comfy:vae/trellis_2_shape_vae_bf16.safetensors",
+  "comfy:clip_vision/dino_v3_vit_l.safetensors",
 ]
 run = ["scripts/setup-trellis.sh"]
 
@@ -179,8 +179,8 @@ terms = "open"
 sets = ["commercial", "best"]
 needs = ["trellis2", "dinov3"]
 files = [
-  "models/comfy/diffusion_models/pixal3d_multiview_int8_convrot.safetensors",
-  "models/comfy/clip_vision/dino_v3_L_naf_fp32.safetensors",
+  "comfy:diffusion_models/pixal3d_multiview_int8_convrot.safetensors",
+  "comfy:clip_vision/dino_v3_L_naf_fp32.safetensors",
 ]
 run = ["scripts/setup-pixal3d.sh"]
 
@@ -246,9 +246,9 @@ terms = "conditions"
 note = "A commercial product must show \"Powered by Hi3D 1.0\". Above 200,000 monthly users or USD 1,000,000 monthly revenue it needs a separate licence."
 sets = []
 files = [
-  "models/comfy/checkpoints/hi3d_v1_int8.safetensors",
-  "models/comfy/clip_vision/dinov2-large.safetensors",
-  "models/comfy/clip_vision/clip-vit-large-patch14.safetensors",
+  "comfy:checkpoints/hi3d_v1_int8.safetensors",
+  "comfy:clip_vision/dinov2-large.safetensors",
+  "comfy:clip_vision/clip-vit-large-patch14.safetensors",
 ]
 run = ["scripts/setup-hi3d.sh"]
 
@@ -343,8 +343,7 @@ url = "https://huggingface.co/VAST-AI/SkinTokens"
 terms = "open"
 sets = ["commercial", "best"]
 files = [
-  "stages/rig/vendor/comfy_nodes/ComfyUI-SkinTokens/nodes_skintokens.py",
-  "models/comfy/checkpoints/skintokens_bf16.safetensors",
+  "comfy:checkpoints/skintokens_bf16.safetensors",
 ]
 run = ["scripts/setup-rig.sh"]
 
@@ -359,8 +358,7 @@ url = "https://huggingface.co/VAST-AI/SkinTokens"
 terms = "open"
 sets = []
 files = [
-  "stages/rig/vendor/comfy_nodes/ComfyUI-SkinTokens/nodes_skintokens.py",
-  "models/comfy/checkpoints/skintokens_int8_convrot.safetensors",
+  "comfy:checkpoints/skintokens_int8_convrot.safetensors",
 ]
 run = ["scripts/setup-rig.sh --int8"]
 
@@ -376,7 +374,7 @@ terms = "conditions"
 note = "Neither the model nor the clips it makes may be used in the EU, the UK or South Korea. Other limits apply."
 sets = ["best"]
 files = [
-  "stages/animate/vendor/comfy_nodes/ComfyUI-HyMotion/nodes_modular.py",
+  "stages/animate/vendor/comfy_nodes/ComfyUI-HyMotion/hymotion/network/hymotion_mmdit.py",
   "stages/animate/vendor/comfy_models/hymotion/HY-Motion-1.0/latest.ckpt",
   "stages/animate/vendor/comfy_models/text_encoders/clip-vit-large-patch14.safetensors",
   "stages/animate/vendor/comfy_models/text_encoders/Qwen3-8B_fp8.safetensors",

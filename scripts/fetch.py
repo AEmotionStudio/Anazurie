@@ -2,6 +2,9 @@
 
     <python> scripts/fetch.py <repo> <file> [revision]     a file, named by its original repository
     <python> scripts/fetch.py --mirror <file>              a file that only our mirror has
+    <python> scripts/fetch.py --model <kind/name> <the arguments of one of the two above>
+                                                           a file for the stages: kept as kind/name in models/comfy, and not
+                                                           fetched when a folder they search has it (stages/modelfiles.py)
     <python> scripts/fetch.py --url <file>                 print where our mirror has it, for curl; needs no packages
 
 Every file comes from our mirror, which stages/mirror.json lists. Only when the mirror
@@ -16,9 +19,14 @@ import hashlib
 import json
 import os
 import sys
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.append(str(ROOT / "stages"))
+from modelfiles import OWN, find_model_path  # noqa: E402
+
 os.environ.setdefault("HF_HUB_CACHE", str(ROOT / "models" / "hf" / "hub"))
 MIRROR = json.loads((ROOT / "stages" / "mirror.json").read_text())
 
@@ -89,6 +97,19 @@ def get(repo: str, file: str, revision: str | None = None) -> str:
     return got
 
 
+def place(model: str, fetched: Callable[[], str]) -> Path:
+    """Where the stages find the model file `model` (kind/name). When they do not have it yet, `fetched` gets it first."""
+    kind, name = model.split("/", 1)
+    if found := find_model_path(kind, name):
+        return found
+    got = fetched()
+    target = OWN / kind / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.unlink(missing_ok=True)  # only a dead link can be here: a file would have been found above
+    target.symlink_to(got)
+    return target
+
+
 def get_repository(repo: str, patterns: list[str] | None = None) -> None:
     """Fetch the files of `repo` that the mirror lists, into the Hub cache, so that the repository's own
     name finds them offline."""
@@ -113,12 +134,20 @@ def get_repository(repo: str, patterns: list[str] | None = None) -> None:
     (home / "refs" / "main").write_text(revision)
 
 
-if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--mirror":
-        print(from_mirror(sys.argv[2]))
-    elif len(sys.argv) == 3 and sys.argv[1] == "--url":
-        print(url(sys.argv[2]))
-    elif len(sys.argv) in (3, 4) and not sys.argv[1].startswith("-"):
-        print(get(*sys.argv[1:]))
+def main(words: list[str]) -> None:
+    model = None
+    if len(words) > 2 and words[0] == "--model" and "/" in words[1]:
+        model, words = words[1], words[2:]
+    if len(words) == 2 and words[0] == "--mirror":
+        fetched = partial(from_mirror, words[1])
+    elif len(words) == 2 and words[0] == "--url" and not model:
+        fetched = partial(url, words[1])
+    elif len(words) in (2, 3) and not words[0].startswith("-"):
+        fetched = partial(get, *words)
     else:
         sys.exit(__doc__)
+    print(place(model, fetched) if model else fetched())
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

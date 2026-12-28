@@ -290,10 +290,10 @@ mod tests {
     fn hub(name: &str) -> Arc<Hub> {
         let root = std::env::temp_dir().join(format!("anazurie-downloads-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        for dir in ["stages/one", "stages/.setup", "stages/geometry/.venv/bin", "stages/bridge/.venv/bin", "stages/texture/.venv/bin", "stages/texture/ComfyUI", "scripts", "here"] {
+        for dir in ["stages/one", "stages/.setup", "stages/geometry/.venv/bin", "stages/bridge/.venv/bin", "stages/texture/.venv/bin", "scripts", "here"] {
             std::fs::create_dir_all(root.join(dir)).unwrap();
         }
-        for file in ["stages/geometry/.venv/bin/python", "stages/bridge/.venv/bin/python", "stages/texture/ComfyUI/main.py"] {
+        for file in ["stages/geometry/.venv/bin/python", "stages/bridge/.venv/bin/python"] {
             std::fs::write(root.join(file), "").unwrap();
         }
         for name in ["geometry", "bridge", "texture"] {

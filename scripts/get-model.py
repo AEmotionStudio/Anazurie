@@ -3,15 +3,15 @@
     stages/texture/.venv/bin/python scripts/get-model.py <model id>
 
 Refuses a non-commercial model whose licence has not been accepted (models/accepted.json,
-written by the two above). Files that are already in one of the ComfyUI model
-folders are not fetched again, and a stopped download goes on where it was.
+written by the two above). Files that are already in one of the folders the stages
+search (stages/modelfiles.py) are not fetched again, and a stopped download goes on
+where it was.
 scripts/fetch.py does the downloading, from our mirror, or from the original when the mirror fails.
 """
 
 from __future__ import annotations
 
 import json
-import re
 import shlex
 import subprocess
 import sys
@@ -19,17 +19,12 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MODELS = ROOT / "models" / "comfy"
-MODEL_PATHS = ROOT / "stages" / "texture" / "extra_model_paths.yaml"
 sys.path.insert(0, str(ROOT / "scripts"))
-from fetch import get, get_repository  # noqa: E402
+from fetch import find_model_path, get, get_repository, place  # noqa: E402
 
 
-def in_comfy_folders(folder_and_name: str) -> bool:
-    folder, name = folder_and_name.split("/", 1)
-    bases = re.findall(r"^\s*base_path:\s*(.+?)\s*$", MODEL_PATHS.read_text(), flags=re.M) if MODEL_PATHS.is_file() else []
-    return any(path.is_file() for base in {*bases, str(MODELS)} if (Path(base) / folder).is_dir()
-               for path in (Path(base) / folder).rglob(name))
+def there(model: str) -> bool:
+    return find_model_path(*model.split("/", 1)) is not None
 
 
 def fetch(item: dict) -> None:
@@ -39,15 +34,11 @@ def fetch(item: dict) -> None:
         return
     name = Path(item["file"]).name
     other = item.get("instead_of")
-    if in_comfy_folders(f"{item['to']}/{name}") or other and all(in_comfy_folders(o) for o in other):
+    if there(f"{item['to']}/{name}") or other and all(there(o) for o in other):
         print(f"already there: {name}", flush=True)
         return
     print(f"{item['repo']}: {name}", flush=True)
-    got = get(item["repo"], item["file"], item.get("revision"))
-    target = MODELS / item["to"] / name
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.unlink(missing_ok=True)  # only a dead link can be here: a file would have been found above
-    target.symlink_to(got)
+    place(f"{item['to']}/{name}", lambda: get(item["repo"], item["file"], item.get("revision")))
 
 
 def main() -> None:

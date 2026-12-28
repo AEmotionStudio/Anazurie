@@ -45,7 +45,7 @@ label = "Motion model"
 help = """
 For upright, two-legged characters.
 auto: the first of these that you have set up.
-hy-motion: HY-Motion 1.0. The livelier one for punches and dancing. About 45 seconds a clip. Its licence does not allow use in the EU, the UK or South Korea.
+hy-motion: HY-Motion 1.0. The livelier one for punches and dancing. About 20 seconds a clip, and once as long to read the descriptions. Its licence does not allow use in the EU, the UK or South Korea.
 kimodo: Kimodo. Free to use commercially, everywhere. Good at standing, walking and running, calmer in big moves. A few seconds a clip, 10 seconds long at most, and a much smaller download.
 unimate: UniMate. Made for creatures; for people the other two are better. Not for commercial use.
 library: none. Only Ready clips and Your own clips are used; the Clips written in words are left out."""
@@ -145,7 +145,7 @@ default = 0
 min = 0
 max = 100
 label = "Steps"
-help = "Fewer is faster and rougher. 0 uses what suits the motion model: 50 for HY-Motion and UniMate, 100 for Kimodo."
+help = "Fewer is faster and rougher. 0 uses what suits the motion model: 50 for UniMate, 100 for Kimodo. HY-Motion chooses its own steps."
 
 [[settings]]
 key = "guidance"
@@ -164,12 +164,6 @@ label = "Keep the motion"
 help = "Keeps the motion from the last run and only fits it to the model again. Use it to try the other settings quickly. Ignored if the number of clips has changed."
 
 # What has to be on disk for this stage to run; the start-up screen checks it.
-[[requires]]
-name = "ComfyUI (private copy)"
-when = "model=hy-motion"
-files = ["stages/texture/ComfyUI/main.py", "stages/texture/extra_model_paths.yaml"]
-setup = "scripts/setup-texture.sh"
-
 [[requires]]
 model = "hy-motion"
 when = "model=hy-motion"

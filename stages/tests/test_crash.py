@@ -46,15 +46,3 @@ def test_a_shape_step_ended_by_a_signal(monkeypatch, capsys, tmp_path):
         with pytest.raises(SystemExit):
             geometry.orchestrate(stage)
         assert reasons(capsys.readouterr().out)[-1:] == (["crashed"] if worth_it else [])
-
-
-def test_comfyui_gone_before_the_workflow_is_sent(monkeypatch, capsys):
-    import comfylib
-    from types import SimpleNamespace
-    comfy = comfylib.Comfy.__new__(comfylib.Comfy)
-    comfy.stage, comfy.base = SimpleNamespace(name="texture"), "http://127.0.0.1:9"  # nobody listens there
-    done = SimpleNamespace(set=lambda: None, wait=lambda timeout: None)
-    monkeypatch.setattr(comfylib, "ProgressWatcher", lambda *a: SimpleNamespace(start=lambda: None, connected=done, stopped=done))
-    with pytest.raises(SystemExit, match="did not take the workflow"):
-        comfy.run({}, {}, {}, 1)
-    assert reasons(capsys.readouterr().out) == ["crashed"]

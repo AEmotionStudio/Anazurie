@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Set up Kimodo for the animate stage: NVIDIA's text-to-motion model. Safe to
-# re-run; finished steps are skipped. It needs no ComfyUI, and shares the
+# re-run; finished steps are skipped. It shares the
 # stage's Python environment (stages/animate/.venv) with HY-Motion.
 #
 # What it fetches, and under which terms:
@@ -38,7 +38,7 @@ say() { printf '\n== %s\n' "$*"; }
 say "Python environment"
 [ -x "$PY" ] || uv venv --python 3.12 "$STAGE/.venv"
 uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/animate.txt" "torch==$TORCH_VERSION" --index-url "$TORCH_INDEX"
-# The same limit on transformers as scripts/setup-animate.sh, so the two can share the environment.
+# The same limit on transformers as scripts/setup-unimate.sh, so the two can share the environment.
 uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/animate.txt" "torch==$TORCH_VERSION" --extra-index-url "$TORCH_INDEX" "transformers>=4.50.3,<5" \
   "hydra-core>=1.3,<1.4" "omegaconf>=2.3" einops numpy scipy pillow pydantic safetensors filelock packaging tqdm huggingface_hub
 

@@ -1,6 +1,6 @@
 """Colours for the places that none of the painted views shows well.
 
-Inside sleeves, under a coat or between the legs, ComfyUI grows the colour of the last seen place outwards ring by
+Inside sleeves, under a coat or between the legs, the bake grows the colour of the last seen place outwards ring by
 ring, which leaves hard bands, and places seen only at a glancing angle pick up streaks from the edge of the drawing.
 Here both are replaced: the colour runs smoothly along the surface between the places around that were seen well.
 """

@@ -15,7 +15,6 @@ dist/
 /stages/geometry/wheels/
 /stages/.setup/
 /stages/retopo/vendor/
-/stages/rig/vendor/
 /stages/cutout/vendor/
 /stages/animate/vendor/
 /stages/parts/vendor/
@@ -23,7 +22,6 @@ dist/
 /stages/face/vendor/
 /stages/hair/vendor/
 /stages/clothes/vendor/
-/stages/texture/ComfyUI/
 
 # Local secrets and editor files
 .env
@@ -33,8 +31,10 @@ dist/
 # Build leftovers
 *.egg-info/
 
-# Written by scripts/setup-texture.sh with this machine's paths
+# Left over from when Anazurie ran on a ComfyUI of its own; no longer used, and can be deleted
+/stages/texture/ComfyUI/
 /stages/texture/extra_model_paths.yaml
+/stages/rig/vendor/
 
 # Our own list of what is left to do
 /TODO.md

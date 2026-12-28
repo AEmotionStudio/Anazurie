@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Set up UniMate for the animate stage: motion from text for any skeleton, such
-# as a bird's or a snake's. Safe to re-run; finished steps are skipped. It needs
-# no ComfyUI, and shares the stage's Python environment (stages/animate/.venv)
-# with the other motion models.
+# as a bird's or a snake's. Safe to re-run; finished steps are skipped. It
+# shares the stage's Python environment (stages/animate/.venv) with the other
+# motion models.
 #
 # What it fetches, and under which terms:
 #   UniMate's code                  https://github.com/Friedrich-M/UniMate (MIT)
@@ -41,7 +41,7 @@ say() { printf '\n== %s\n' "$*"; }
 say "Python environment"
 [ -x "$PY" ] || uv venv --python 3.12 "$STAGE/.venv"
 uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/animate.txt" "torch==$TORCH_VERSION" --index-url "$TORCH_INDEX"
-# The same limit on transformers as scripts/setup-animate.sh, so all three can share the environment.
+# The same limit on transformers as scripts/setup-kimodo.sh, so the two can share the environment.
 uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/animate.txt" "torch==$TORCH_VERSION" --extra-index-url "$TORCH_INDEX" "transformers>=4.50.3,<5" \
   einops numpy scipy pillow safetensors huggingface_hub
 

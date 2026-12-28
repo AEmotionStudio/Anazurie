@@ -1,61 +1,34 @@
 #!/usr/bin/env bash
-# Set up the texture stage: a second, minimal ComfyUI with core nodes only,
-# in its own uv environment. The main ComfyUI install is never written to;
-# its models folder is only read.
+# Set up the Python environment of the steps that draw, paint and rig: Picture, Pose, Four views, Detail, Texture and
+# Rig. It is kept in stages/texture/.venv; the other steps have a link to it. scripts/get-model.py runs in it as well.
+# Safe to re-run; what is there already is kept.
 #
-# Weights are fetched by `scripts/studio.sh models`, after their licences were accepted.
+# The networks themselves are part of Anazurie (stages/native), so these are only libraries. Weights are fetched by
+# `scripts/studio.sh models`, after their licences were accepted.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 STAGE=$ROOT/stages/texture
-COMFY=$STAGE/ComfyUI
 PY=$STAGE/.venv/bin/python
-MODELS=$ROOT/models/comfy
-MAIN_COMFY_MODELS=${MAIN_COMFY_MODELS:-$HOME/ComfyUI/models}
 
-COMFY_REPO=https://github.com/comfyanonymous/ComfyUI.git
-COMFY_TAG=v0.48.2
 TORCH_VERSION=2.14.1
 TORCHVISION_VERSION=0.29.1
 TORCH_INDEX=https://download.pytorch.org/whl/cu130
 
 say() { printf '\n== %s\n' "$*"; }
 
-say "ComfyUI $COMFY_TAG"
-[ -d "$COMFY/.git" ] || git clone --depth 1 --branch "$COMFY_TAG" "$COMFY_REPO" "$COMFY"
-echo "ComfyUI at $(git -C "$COMFY" describe --tags --always)"
-# The projection drops paint in the background's colour next to every step in depth. White paint beside an eyelid is
-# an eye, though, so here it does that only along the outer outline.
-PROJECTION=$COMFY/comfy_extras/nodes_mesh_postprocess.py
-sed -i 's/_background_rim_keep(view, ~torch.isfinite(depth\[i\]), edges\[i\])/_background_rim_keep(view, ~torch.isfinite(depth[i]), ~torch.isfinite(depth[i]))/' "$PROJECTION"
-grep -q '_background_rim_keep(view, ~torch.isfinite(depth\[i\]), ~torch.isfinite(depth\[i\]))' "$PROJECTION" ||
-  { echo "the texture projection in ComfyUI $COMFY_TAG is not the one this script changes" >&2; exit 1; }
-
 say "Python environment"
 [ -x "$PY" ] || uv venv --python 3.12 "$STAGE/.venv"
 uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/texture.txt" "torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" --index-url "$TORCH_INDEX"
-uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/texture.txt" -r "$COMFY/requirements.txt" \
-  "torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" --extra-index-url "$TORCH_INDEX"
-
-say "Model search paths"
-mkdir -p "$MODELS"/{diffusion_models,loras,embeddings,vae,text_encoders,background_removal}
-{
-  echo "# Written by scripts/setup-texture.sh"
-  echo "studio:"
-  echo "  base_path: $MODELS"
-  echo "  is_default: true"
-  for d in diffusion_models loras embeddings vae text_encoders background_removal; do echo "  $d: $d"; done
-  if [ -d "$MAIN_COMFY_MODELS" ]; then
-    echo "main_comfyui:   # read only; nothing is written here"
-    echo "  base_path: $MAIN_COMFY_MODELS"
-    for d in diffusion_models loras embeddings vae text_encoders background_removal; do echo "  $d: $d"; done
-  fi
-} > "$STAGE/extra_model_paths.yaml"
-echo "wrote $STAGE/extra_model_paths.yaml"
-# The enhance stage runs on the same ComfyUI and Python environment.
+# huggingface_hub is for scripts/fetch.py.
+uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/texture.txt" numpy scipy pillow safetensors tokenizers huggingface_hub
 ln -sfn ../texture/.venv "$ROOT/stages/enhance/.venv"
 
 say "Check"
-"$PY" -c "import torch; print('torch', torch.__version__, 'cuda', torch.version.cuda)"
-echo "texture stage environment is ready"
+"$PY" -c "import huggingface_hub, numpy, PIL, safetensors, scipy, tokenizers, torch, torchvision; print('torch', torch.__version__, 'cuda', torch.version.cuda)"
+echo "The environment for drawing, painting and rigging is ready"
+# Anazurie ran these steps on a ComfyUI of its own before.
+for old in "$STAGE/ComfyUI" "$STAGE/extra_model_paths.yaml"; do
+  if [ -e "$old" ]; then echo "No longer used, and can be deleted: $old"; fi
+done
 "$ROOT/scripts/setup-done.sh" "$0" "$@"

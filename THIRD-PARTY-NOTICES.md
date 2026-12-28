@@ -171,4 +171,4 @@ Python packages, including NVIDIA's CUDA libraries, are installed from their pub
 
 Copies of the models are kept in a separate repository, [anazurie-models](https://huggingface.co/AEmotionStudio/anazurie-models), with each model's licence and notices beside it.
 
-The models' licences are listed under [Licences in the README](README.md#licences).
+The models' licences are listed under [Licences in the guide](docs/guide.md#licences).

@@ -131,3 +131,59 @@ def test_front_legs_held_up_follow_the_front_legs_of_a_clip():
     for mine, theirs in paired:
         assert mine["side"] == theirs["side"]
         assert (mine["kind"] == "arm") == (theirs["at"] < 1.0)  # the arms take the clip's front legs
+
+
+def dragon(up: float = 0.6):
+    """A dragon on four legs with its wings held up, a second finger on each, and its tail curled aside on the ground."""
+    names, parents, heads = dog()
+    rows = [(n, p, tuple(h)) for n, p, h in zip(names, parents, heads.tolist())]
+    rows[names.index("tail_1")] = ("tail_1", 0, (0, 0.6, -0.6))
+    rows[names.index("tail_2")] = ("tail_2", names.index("tail_1"), (0.05, 0.1, -1.1))
+    rows.append(("tail_3", names.index("tail_2"), (0.4, 0.0, -1.3)))
+    for side, x in (("l", 1), ("r", -1)):
+        at = len(rows)
+        rows += [(f"wing_1_{side}", names.index("spine"), (0.2 * x, 1.1, 0.4)), (f"wing_2_{side}", at, (0.6 * x, 1.1 + up, 0.0)),
+                 (f"wing_3_{side}", at + 1, (0.9 * x, 1.1 + 2 * up, -0.2)), (f"wing_tip_{side}", at + 2, (1.7 * x, 1.1 + 2 * up, -0.5)),
+                 (f"finger_{side}", at + 1, (0.88 * x, 1.1 + 1.9 * up, -0.2)), (f"finger_tip_{side}", at + 4, (1.2 * x, 1.1 + up, -0.5))]
+    return [r[0] for r in rows], [r[1] for r in rows], np.array([r[2] for r in rows], float)
+
+
+def test_a_tail_curled_on_the_ground_is_no_leg_and_raised_wings_are_no_ears():
+    names, parents, heads = dragon()
+    found = beasts.body(parents, heads, names)
+    assert names[found["main"][0]] == "head" and names[found["main"][-1]] == "tail_3"
+    assert sorted(limb["kind"] for limb in found["limbs"]) == ["leg"] * 4 + ["wing"] * 2
+    assert {names[limb["joints"][-1]] for limb in found["limbs"] if limb["kind"] == "wing"} == {"wing_tip_l", "wing_tip_r"}
+
+
+def test_raised_wings_beat_with_the_clip_and_do_not_cross():
+    names, parents, heads = dragon()
+    _, their_parents, their_rest = dragon(up=0.0)  # the clip's wings are level
+    turned = np.radians([0.0, 65.0, 0.0, -50.0])  # and beat far up and down
+    world = np.tile(np.eye(3), (4, len(names), 1, 1))
+    for k, name in enumerate(names):
+        if name.startswith(("wing", "finger")):
+            for f, a in enumerate(turned * (1 if name.endswith("l") else -1)):
+                world[f, k] = [[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]]
+    clip = {"parents": np.array(their_parents), "rest": their_rest, "world": world, "at": np.tile(their_rest, (4, 1, 1))}
+    turns, places = beasts.Target(Stand(names, parents, heads)).moved(clip)
+    tip = {side: places[:, names.index(f"wing_tip_{side}")] for side in "lr"}
+    assert np.ptp(tip["l"][:, 1]) > 1.5 and np.allclose(tip["l"][:, 1], tip["r"][:, 1])
+    for side, x in (("l", 1), ("r", -1)):
+        parts = [k for k, name in enumerate(names) if name.startswith(("wing", "finger")) and name.endswith(side)]
+        assert (places[:, parts, 0] * x > 0).all()  # each wing stays on its own side
+        assert np.allclose(turns[:, names.index(f"finger_{side}")], turns[:, names.index(f"wing_3_{side}")])
+
+
+def test_a_winged_body_walks_thigh_to_thigh_though_the_clip_has_bones_before_it():
+    names, parents, heads = dragon()
+    theirs, their_parents, their_rest = dragon(up=0.0)
+    thighs = [k for k, name in enumerate(theirs) if name == "leg" and their_parents[k] == 0]
+    for k in thighs:  # the clip's hind legs hang from the hips by a low bone between
+        theirs.append("link"), their_parents.append(0)
+        their_rest = np.vstack([their_rest, [their_rest[k, 0] / 2, 0.7, 0.0]])
+        their_parents[k] = len(theirs) - 1
+    clip = {"parents": np.array(their_parents), "rest": their_rest}
+    followed = dict(beasts.Target(Stand(names, parents, heads)).follow(clip))
+    for k in (k for k, name in enumerate(names) if name == "leg" and parents[k] == 0):
+        assert followed[k] in thighs and followed[k + 1] == followed[k] + 1  # and the knee the knee

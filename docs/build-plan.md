@@ -2688,3 +2688,27 @@ Three more models stand on a floor slab and were left out: the models differ on 
 **In 3D**, one seed, BEN3 against BiRefNet-V2. The horse is about the same. The dog has shaggier ears, chest, belly and legs with BiRefNet-V2, closer to the picture, with a few stray spikes on its back and a pale hind foot; with BEN3 it is smoother. That dog was also turned a quarter to the side.
 
 **Checked:** the set-up script; the cut-out step with both models by hand, with masks identical to the trial's; 228 Python tests, 58 Rust tests and the page's type check. **Not checked:** BiRefNet-V2 picked in the page or through `studio run` (its licence has to be accepted by a person first), the glass step with it, the lite version, and BiRefNet-V2 in place of BiRefNet in Four views, Texture and Direct3D-V3.
+
+## Wings held up (2026-12-27)
+
+The library's dragon Fly Flap barely moved the wings of the film's dragon. In the clip itself the wing bones turn 106 to 175 degrees from its first frame; on the model at most 5.
+
+**Cause**, in `beasts.body`. The tail lies on the ground with its tip curled aside, so its end passed for a foot. The end furthest back that was left was a wing's, which became the tail and followed the clip's tail. The other wing rises more than half its reach, and was left out as an ear.
+
+**Built**, in `stages/animate/beasts.py`
+- When the tail found is a line that goes aside, an end is looked for that keeps to the middle for half its way and goes back further than down, on the ground or not.
+- A branch that rises steeply is still a wing when it reaches far out to the side and there is one on the other side too (`raised`).
+- The clip's wings are level at rest and these stand up about 45 degrees. With the clip's turns alone they crossed above the back. They are first lowered by 0.75 of the difference (`LEVEL`). Share of the wings past the middle in the worst frame: 33 % at 0, 23 % at 0.25, 9 % at 0.5, 5 % at 0.75, 9 % at 1, where they cross under the belly.
+- Both raised wings follow the same bones of the clip, and a finger that starts beside the next joint turns with that joint; left to the springs, it tore a flap of skin loose.
+- With raised wings, legs are matched from the thigh down. Otherwise the thighs followed the clip's still hip bones, and the hind stride fell from 0.40 to 0.22 of the hips' height.
+
+| Dragon | Before | After | Clip |
+|---|---|---|---|
+| Fly Flap, largest turn of a wing bone | 5 degrees | 175 | 175 |
+| Fly Flap, torn edges, worst frame | 0.1 % | 1.3 % | |
+| Walk, hind stride (of the hips' height) | 0.40 / 0.36 | 0.38 / 0.33 | 0.42 / 0.40 |
+| Walk, front stride | 0.29 / 0.39 | 0.74 / 0.60 | 0.69 |
+
+**Checked.** The real step on a copy of the job, all three clips looked at in frames from the front and the side. All animal clips on every rig in `benchmark/runs` and `jobs`, and the eight library skeletons taken apart, with the code before and after: only this dragon differs. 231 stage tests (3 new).
+
+**Limits.** At the bottom of the beat a wing tip still passes close to, or a little into, a front leg. The new rules only act on wings held up in a pair, and on a tail when a wing was taken for it; a wingless animal whose tail lies curled on the ground may still have it read as a leg.

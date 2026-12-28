@@ -34,3 +34,6 @@ dist/
 
 # Written by scripts/setup-texture.sh with this machine's paths
 /stages/texture/extra_model_paths.yaml
+
+# Our own list of what is left to do
+/TODO.md

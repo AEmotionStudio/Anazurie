@@ -43,7 +43,9 @@ Drop in a picture, or describe a character, and get a 3D model that is ready for
 
 *Each made from the one picture beside it, as it came out, and picked from a larger set of tries. They have 8,000 to 10,000 triangles. The pictures were drawn from a description by MOSS-Image, which you can add to any choice of models; the sides a picture does not show are the models' guess.*
 
-**This is an early version**, built and tested on one computer with an RTX 4070. Say it an-AZH-uh-ree. Its sister [Selenarie](https://github.com/AEmotionStudio/Selenarie) turns photos into Gaussian splats.
+**This is an early version**, built and tested on one computer with an RTX 4070. Its sister [Selenarie](https://github.com/AEmotionStudio/Selenarie) turns photos into Gaussian splats.
+
+**The name** is from *azurite*, a deep blue crystal that painters ground into pigment, and *menagerie*, a collection of animals and other curious creatures. Say it an-AZH-uh-ree. The logo is an A cut from that crystal.
 
 ## What it makes
 

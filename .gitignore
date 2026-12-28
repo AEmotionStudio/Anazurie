@@ -3,6 +3,7 @@
 __pycache__/
 *.pyc
 target/
+/.programs/
 node_modules/
 dist/
 

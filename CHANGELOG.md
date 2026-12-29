@@ -1,6 +1,6 @@
 # Changelog
 
-What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
+What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. 0.1.0, of 2026-12-28, is the first release, an early one; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
 ## 2026-12-28: one command to install, and no more ComfyUI
 

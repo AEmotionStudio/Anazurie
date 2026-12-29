@@ -12,8 +12,10 @@ at_least() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n 1)" = "$2" ]; 
 have() {
   command -v "$1" > /dev/null || return 1
   case $1 in
+    uv) at_least "$(uv --version 2> /dev/null | cut -d' ' -f2)" 0.5 ;; # 0.4 does not find our PyTorch
     node) at_least "$(node --version 2> /dev/null | tr -d v)" 22.12 ;;
-    pnpm) at_least "$(cd / && pnpm --version 2> /dev/null)" 12 ;;
+    # Without input: Corepack's stand-in for pnpm would wait for an answer to a question that is not shown.
+    pnpm) at_least "$(cd / && pnpm --version 2> /dev/null < /dev/null)" 12 ;;
     cargo) at_least "$(cargo --version 2> /dev/null | cut -d' ' -f2)" 1.89 ;;
   esac
 }

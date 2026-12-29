@@ -13,7 +13,8 @@ The formats are NVIDIA's, in the way ComfyUI writes them to its files:
   and in a tile 32 rows by 4 groups of rows.
 
 In 32 bits, which the networks that read words use, a matrix is multiplied exactly. In bfloat16, which those that draw
-pictures use, 8-bit whole numbers are multiplied as they are, with what comes in rounded to 8 bits as well. That is quicker.
+pictures use, 8-bit whole numbers are multiplied as they are, with what comes in rounded to 8 bits as well. That is quicker,
+and more so with the kernels of kernels.py, where the card can run them.
 """
 
 from __future__ import annotations
@@ -27,6 +28,8 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 from torch import nn
+
+from native import kernels
 
 FP8, NVFP4, INT8 = "float8_e4m3fn", "nvfp4", "int8_tensorwise"
 BLOCKS = "float8_blocks"
@@ -78,8 +81,12 @@ class Packed(nn.Module):
         return (numbers.reshape(rows, across, 16) * scales.to(dtype)).reshape(rows, half * 2)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        if self.close and self.kind == INT8 and x.dtype == torch.bfloat16:
-            return self._as_comfyui(x)
+        if self.kind == INT8 and x.dtype == torch.bfloat16:
+            if self.turn in (0, kernels.TURN) and x.shape[-1] % kernels.WIDTHS == 0 and kernels.ready(x.device):
+                bias = None if self.bias is None else self.bias.float()
+                return kernels.multiplied(x.reshape(-1, x.shape[-1]), self.weight, self.scale, bias, bool(self.turn)).view(*x.shape[:-1], -1)
+            if self.close:
+                return self._as_comfyui(x)
         made = self._multiplied(turned(x, self.turn) if self.turn else x)
         return made if self.bias is None else made.add_(self.bias.to(made.dtype))
 
@@ -117,8 +124,8 @@ class Packed(nn.Module):
 
 
 def closely(network: nn.Module) -> nn.Module:
-    """Has a network round as ComfyUI does. For models where a small difference grows: in TRELLIS.2 one cell more or less
-    in the first grid gives all others different noise."""
+    """Has a network round as ComfyUI does also without the kernels, which always do. It is slower then. For models where a small
+    difference grows: in TRELLIS.2 one cell more or less in the first grid gives all others different noise."""
     for layer in network.modules():
         if isinstance(layer, Packed):
             layer.close = True

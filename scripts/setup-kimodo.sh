@@ -15,6 +15,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+export PATH="$ROOT/.programs/bin:$PATH" # uv, when install.sh got it
 STAGE=$ROOT/stages/animate
 PY=$STAGE/.venv/bin/python
 CODE=$STAGE/vendor/kimodo

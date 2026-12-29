@@ -38,9 +38,11 @@ main() {
   system_programs
   if [ -z "$ROOT" ]; then
     ROOT=${ANAZURIE_DIR:-$HOME/Anazurie}
-    if [ -f "$ROOT/scripts/programs.sh" ]; then
+    # The second is an Anazurie from before there was an install.sh.
+    if [ -f "$ROOT/scripts/programs.sh" ] || { [ -e "$ROOT/.git" ] && [ -f "$ROOT/scripts/studio.sh" ] && [ -d "$ROOT/app/server" ]; }; then
       say "Anazurie is in $ROOT already; updating it"
       git -C "$ROOT" pull --ff-only || echo "It could not be updated; going on with the version that is there." >&2
+      [ -f "$ROOT/scripts/programs.sh" ] || stop "The version in $ROOT is too old for this. Bring it up to date with git pull, then run this again."
     else
       [ ! -e "$ROOT" ] || [ -z "$(ls -A "$ROOT")" ] || stop "$ROOT exists and is something else. Name another folder: ANAZURIE_DIR=/some/folder"
       say "Fetching Anazurie into $ROOT"
@@ -48,6 +50,7 @@ main() {
     fi
   fi
   cd "$ROOT"
+  ROOT=$PWD # ANAZURIE_DIR may be given from the folder one is in
   source scripts/programs.sh
 
   local p missing

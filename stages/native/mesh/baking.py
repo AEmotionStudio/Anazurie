@@ -27,13 +27,15 @@ from .uvs import within_square
 Report = Callable[[float], None]  # told how much is done, from 0 to 1
 
 CHUNK = 1 << 22  # texels at once
+ROWS = 512  # rows of a texture at once
 FINEST = 2048  # views are asked at most this finely which places they show; larger ones add colour, not form
 FROM_SURFACE = 1024  # and the texture at most this finely how far the mesh is off the shape it was made from
 FADE = 12  # pixels from an outline over which a view gains its full weight
 
 
 def spread(picture: torch.Tensor, known: torch.Tensor) -> torch.Tensor:
-    """The picture (H, W, C) with each unknown pixel taking the colour of the nearest known one (jump flooding)."""
+    """The picture (H, W, C) with each unknown pixel taking the colour of the nearest known one (jump flooding).
+    The picture itself is changed."""
     if not bool(known.any()):
         return picture
     height, width = known.shape
@@ -53,7 +55,10 @@ def spread(picture: torch.Tensor, known: torch.Tensor) -> torch.Tensor:
                 nearer = theirs < ours
                 from_y, from_x = torch.where(nearer, other_y, from_y), torch.where(nearer, other_x, from_x)
         step //= 2
-    return picture[from_y.long(), from_x.long()]
+    del ys, xs, ny, nx, other_y, other_x, theirs, ours, nearer
+    for picture_part, y, x in zip(picture.split(ROWS), from_y.split(ROWS), from_x.split(ROWS)):
+        picture_part[:] = picture[y.long(), x.long()]  # a known pixel keeps its colour, so nothing is read after it changed
+    return picture
 
 
 # -- from voxels ------------------------------------------------------------------
@@ -405,12 +410,13 @@ def bake_from_views(mesh: Mesh, views: torch.Tensor, cameras: Sequence[Camera], 
         colours[unseen] = (part[:, :, None] * around[corners[unseen]]).sum(1) / part.sum(1, keepdim=True).clamp_min(1e-12)
         filled[unseen] = part.sum(1) > 0
         known[covered] = filled
-    picture = torch.zeros((size, size, 3), device=device)
-    picture[covered] = colours.clamp(0.0, 1.0)
+    # a texture of 8192 leaves a card of 12 GB no room for these beside the picture
+    del points, facing, parts, corners, total, weights, share, depth, fades, seen, painted, below
+    picture = torch.zeros((size, size, 4), device=device)
+    picture[covered] = torch.cat([colours.clamp_(0.0, 1.0), seen_well[:texels, None]], -1)
+    del colours
     # between the islands lies the colour of the nearest texel, so that the seams do not show
-    confidence = torch.zeros((size, size, 1), device=device)
-    confidence[covered] = seen_well[:texels, None]
-    picture = spread(torch.cat([picture, confidence], -1), known)
+    picture = spread(picture, known)
     picture[..., 3][covered] = seen_well[:texels]  # only colour spreads into places that no view shows
     report(1.0)
     picture = picture.cpu()

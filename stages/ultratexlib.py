@@ -30,6 +30,7 @@ TILES = ((0, 0), (0, 2), (1, 0), (0, 1), (1, 1), (1, 2))  # where each view lies
 SQUARE = 16  # pixels to a side of a token
 SHIFT = 2.02  # how much longer the picture stays with much noise
 ROWS = 2048  # tokens that the widest parts of the network work on at a time
+SHARE = 0.25  # of all tokens, that each looks at closely when there are many; as near to all as ComfyUI's kernel comes with 0.2
 DECODING = 1900  # bytes of the card for each pixel of a view that is made of its numbers
 
 
@@ -161,7 +162,7 @@ class UltraTex:
         lora.put_on(self.stage_name, network, [(self.where[name], strength) for name, strength in LORAS[what]], self.device)
         visiting.visit(waiting, self.device)
         packed.free()
-        self.network, self.wearing = flux2.for_long(network, ROWS), what
+        self.network, self.wearing = flux2.for_long(network, ROWS, SHARE), what
 
     def paint(self, what: str, seed: int, steps: int, report: Report = lambda *_: None):
         """The six views, 6 x size x size x 3 from 0 to 1. ``what`` is "albedo" or "surface": in that, green is how rough and

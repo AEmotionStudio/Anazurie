@@ -130,7 +130,7 @@ licence = "MIT"
 url = "https://huggingface.co/ZhengPeng7/BiRefNet"
 terms = "open"
 sets = ["commercial", "best"]
-files = ["hf:ZhengPeng7/BiRefNet", "comfy:background_removal/birefnet.safetensors"]
+files = ["hf:ZhengPeng7/BiRefNet/model.safetensors", "comfy:background_removal/birefnet.safetensors"]
 downloads = [
   { repo = "ZhengPeng7/BiRefNet", to = "cache", patterns = ["*.json", "*.py", "model.safetensors"] },
   { repo = "Comfy-Org/BiRefNet", file = "background_removal/birefnet.safetensors", to = "background_removal" },
@@ -195,7 +195,7 @@ url = "https://github.com/DreamTechAI/VecShape"
 terms = "conditions"
 note = "The Tencent parts are not licensed for use in the EU, the UK or South Korea."
 sets = []
-files = ["hf:wushuang98/VecShape"]
+files = ["hf:wushuang98/VecShape/dit/model.safetensors", "hf:wushuang98/VecShape/vae_decoder/model.safetensors"]
 downloads = [{ repo = "wushuang98/VecShape", to = "cache" }]
 run = ["scripts/setup-geometry.sh --vecshape"]
 
@@ -443,7 +443,7 @@ run = ["scripts/setup-mocapanything.sh"]
 [[model]]
 id = "mesh2motion"
 title = "Mesh2Motion clips"
-use = "334 ready-made animation clips: 250 for people (walks, runs, fights, dances, work) and 84 for animals: four-legged ones, birds, dragons, kaiju, fish, snakes and spiders. No graphics card needed"
+use = "333 ready-made animation clips: 249 for people (walks, runs, fights, dances, work) and 84 for animals: four-legged ones, birds, dragons, kaiju, fish, snakes and spiders. No graphics card needed"
 step = "Motion"
 size_gb = 0.05
 licence = "CC0 1.0"

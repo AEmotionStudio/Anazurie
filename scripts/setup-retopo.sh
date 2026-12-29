@@ -14,6 +14,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+export PATH="$ROOT/.programs/bin:$PATH" # uv, when install.sh got it
 STAGE=$ROOT/stages/retopo
 PORT=$STAGE/vendor/ComfyUI-LATO2
 LATO=$STAGE/vendor/LATO.2
@@ -61,15 +62,16 @@ uv pip install --python "$PY" --constraint "$ROOT/scripts/versions/retopo.txt" "
 
 say "LATO.2 weights -> $MODELS"
 mkdir -p "$MODELS"
-if [ "$(cat "$MODELS/.revision" 2>/dev/null)" != "$WEIGHTS_REVISION" ]; then
-  for file in vflow.pt vvae.pt offset_head.pt tflow.pt tvae.pt voxel_encoder.pt; do
-    ln -sfn "$("$PY" "$ROOT/scripts/fetch.py" "$WEIGHTS_REPO" "$file" "$WEIGHTS_REVISION")" "$MODELS/$file"
-    echo "$file"
-  done
-  echo "$WEIGHTS_REVISION" > "$MODELS/.revision"
-else
-  echo "weights already at $WEIGHTS_REVISION"
-fi
+have=$(cat "$MODELS/.revision" 2>/dev/null || true)
+for file in vflow.pt vvae.pt offset_head.pt tflow.pt tvae.pt voxel_encoder.pt; do
+  # A link can lead nowhere: when the folder was moved, or the cache cleared.
+  if [ "$have" = "$WEIGHTS_REVISION" ] && [ -e "$MODELS/$file" ]; then continue; fi
+  from=$("$PY" "$ROOT/scripts/fetch.py" "$WEIGHTS_REPO" "$file" "$WEIGHTS_REVISION")
+  ln -sfn "$from" "$MODELS/$file"
+  echo "$file"
+done
+echo "$WEIGHTS_REVISION" > "$MODELS/.revision"
+echo "weights at $WEIGHTS_REVISION"
 
 say "DINOv2 -> $MODELS/dinov2"
 # LATO.2 loads DINOv2 through torch.hub; fetch its code and weights now, not on the first job.

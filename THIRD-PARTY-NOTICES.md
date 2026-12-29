@@ -57,6 +57,8 @@ Much of that code comes from others in turn, and keeps their licences:
 
 The mesh tools follow the methods of [CuMesh](https://github.com/JeffreyXiang/CuMesh) (closing a surface by dual contouring) and CelloCut ([arXiv 2605.17853](https://arxiv.org/abs/2605.17853)) as ComfyUI does. No code was copied from either project directly.
 
+The kernels for the graphics card in `stages/native/kernels.py` are our own. Their attention follows Sol-Attn ([arXiv 2607.24027](https://arxiv.org/abs/2607.24027)), and was written after reading the version of it in ComfyUI's comfy-kitchen (Apache-2.0), whose way of rounding they follow too. No code was copied from it.
+
 ### Word lists
 
 `stages/assets/qwen_merges.txt` and `stages/assets/qwen35_words.txt.xz` are the word lists of the Qwen models, by the Qwen team, Alibaba Group, under Apache-2.0 ([text](stages/assets/qwen_merges.LICENSE)).

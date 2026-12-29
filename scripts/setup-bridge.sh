@@ -6,6 +6,7 @@
 #   meshoptimizer 1.3   MIT   https://github.com/zeux/meshoptimizer   (source, about 0.5 MB; needs a C++ compiler)
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+export PATH="$ROOT/.programs/bin:$PATH" # uv, when install.sh got it
 cd "$ROOT/stages/bridge"
 uv sync --locked
 .venv/bin/python -c "import trimesh, pyfqmr, xatlas; print('bridge stage environment is ready')"

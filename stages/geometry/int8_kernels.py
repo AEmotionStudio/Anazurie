@@ -21,12 +21,13 @@ import math
 import torch
 import torch.nn.functional as F
 
+from native import kernels
+from native.kernels import TILE
+
 OLD_CARD = "it needs an RTX 30-series card or newer"
 HEAD_WIDTH = 96
 FEWEST_ROWS = 64  # smaller attention windows are left to PyTorch
 CHUNK = 256  # inputs quantised at a time; the widths have to divide by it
-# The products' tile: 128 x 128, and 8 warps. With 4 warps they ran about 6 times slower on an RTX 4070 (Triton 3.8).
-TILE = {"TILE": 128, "num_warps": 8, "num_stages": 4}
 
 _kernels: dict = {}
 
@@ -57,26 +58,6 @@ def _build() -> dict:
             x = tl.load(source + at + start, mask=inside[:, None], other=0.0).to(tl.float32) * up[:, None]
             tl.store(codes + at + start, tl.floor(x + 0.5).to(tl.int8), mask=inside[:, None])
         tl.store(scales + r, largest * factor / 127.0, mask=inside)
-
-    @triton.jit(do_not_specialize=["rows"])
-    def product(x, w, out, x_scale, w_scale, bias, rows, width, columns, BIAS: tl.constexpr, TILE: tl.constexpr):
-        """x [rows, width] times w [columns, width] transposed, scaled back, plus the bias."""
-        across = columns // TILE
-        r = (tl.program_id(0) // across) * TILE + tl.arange(0, TILE)
-        c = (tl.program_id(0) % across) * TILE + tl.arange(0, TILE)
-        inside = r < rows
-        k = tl.arange(0, TILE)
-        x_at = x + (r % rows)[:, None].to(tl.int64) * width + k[None, :]  # past the end: any row, thrown away below
-        w_at = w + c[None, :].to(tl.int64) * width + k[:, None]
-        total = tl.zeros([TILE, TILE], dtype=tl.int32)
-        for _ in range(0, width, TILE):
-            total = tl.dot(tl.load(x_at), tl.load(w_at), total, out_dtype=tl.int32)
-            x_at += TILE
-            w_at += TILE
-        y = total.to(tl.float32) * tl.load(x_scale + r % rows)[:, None] * tl.load(w_scale + c)[None, :]
-        if BIAS:
-            y += tl.load(bias + c)[None, :]
-        tl.store(out + r[:, None].to(tl.int64) * columns + c[None, :], y.to(out.dtype.element_ty), mask=inside[:, None])
 
     @triton.jit(do_not_specialize=["queries", "keys"])
     def attend(q, q_scale, k, k_scale, v, v_scale, out, queries, keys, heads, v_row, v_head, ROWS: tl.constexpr, KEYS: tl.constexpr):
@@ -119,7 +100,7 @@ def _build() -> dict:
         tl.store(o + wide[None, :], (sum_wide * back).to(out.dtype.element_ty), mask=inside[:, None])
         tl.store(o + narrow[None, :], (sum_narrow * back).to(out.dtype.element_ty), mask=inside[:, None])
 
-    _kernels.update(quantise=quantise, product=product, attend=attend)
+    _kernels.update(quantise=quantise, product=kernels.compiled()["product"], attend=attend)
     return _kernels
 
 

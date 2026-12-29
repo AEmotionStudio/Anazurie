@@ -535,16 +535,19 @@ const ENVIRONMENTS: [(&str, &str, f64); 3] = [
 ];
 
 /// Environments that come with a model: the folder, the scripts that make it, and GB. The three motion models share one.
-const OWN_ENVIRONMENTS: [(&str, &[&str], f64); 3] = [
+const OWN_ENVIRONMENTS: [(&str, &[&str], f64); 5] = [
     ("stages/retopo/.venv", &["setup-retopo"], 7.0),
     ("stages/animate/.venv", &["setup-animate", "setup-kimodo", "setup-unimate"], 6.0),
     ("stages/parts/vendor/.venv", &["setup-parts"], 7.0),
+    ("stages/hair/.venv", &["setup-hair"], 5.5),
+    ("stages/clothes/vendor/venv", &["setup-nedo"], 6.0),
 ];
 
-/// The environment still to be made for this model, with its size in GB.
+/// The environment still to be made for this model, with its size in GB. A setup that broke off counts in full.
 fn own_environment(root: &Path, m: &Model) -> Option<(&'static str, f64)> {
     let needs = |names: &[&str]| m.run.iter().any(|c| names.iter().any(|n| c.contains(n)));
-    OWN_ENVIRONMENTS.iter().find(|(folder, names, _)| needs(names) && !root.join(folder).exists()).map(|(folder, _, gb)| (*folder, *gb))
+    let to_make = |folder: &str, names: &[&str]| !root.join(folder).exists() || names.iter().all(|n| setup(root, &format!("scripts/{n}.sh")) == Setup::Unfinished);
+    OWN_ENVIRONMENTS.iter().find(|(folder, names, _)| needs(names) && to_make(folder, names)).map(|(folder, _, gb)| (*folder, *gb))
 }
 
 /// Space for the Python environments that are still to be made, in GB. One that is there and only gets newer programs
@@ -829,6 +832,14 @@ mod tests {
         assert!((programs_gb(&root, &[]) - 6.3).abs() < 1e-9, "only the two that are missing");
         std::fs::remove_file(root.join("stages/.setup/setup-texture")).unwrap();
         assert!((programs_gb(&root, &[]) - 12.3).abs() < 1e-9, "a setup that broke off counts in full");
+
+        let mut kimodo = parse(LIST).unwrap().remove(0);
+        kimodo.run = vec!["scripts/setup-kimodo.sh".into()];
+        let own = || own_environment(&root, &kimodo).map(|(_, gb)| gb);
+        std::fs::create_dir_all(root.join("stages/animate/.venv")).unwrap();
+        assert_eq!(own(), Some(6.0), "the same for a model's own environment");
+        std::fs::write(root.join("stages/.setup/setup-animate"), "").unwrap();
+        assert_eq!(own(), None, "it is there already, for another model");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

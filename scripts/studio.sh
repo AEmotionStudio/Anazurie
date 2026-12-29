@@ -25,7 +25,19 @@ fi
 
 scripts/menu.sh moved || true # this folder may be somewhere else now
 
-if [ ! -f app/ui/dist/index.html ] || [ -n "$(find app/ui/src app/ui/index.html -newer app/ui/dist/index.html -print -quit)" ]; then
+# The model folder of a ComfyUI that is somewhere else has to be named only once. An older Anazurie wrote it into the second file.
+kept=models/.comfy-models
+old=stages/texture/extra_model_paths.yaml
+if [ -n "${MAIN_COMFY_MODELS:-}" ]; then
+  mkdir -p models
+  printf '%s\n' "$MAIN_COMFY_MODELS" > "$kept"
+elif [ ! -f "$kept" ] && [ -f "$old" ]; then
+  mkdir -p models
+  sed -n '/^main_comfyui:/,$ s/^  base_path: //p' "$old" > "$kept"
+fi
+if [ -s "$kept" ]; then export MAIN_COMFY_MODELS=$(cat "$kept"); fi
+
+if [ ! -f app/ui/dist/index.html ] || [ -n "$(find app/ui \( -name node_modules -o -name dist \) -prune -o -type f -newer app/ui/dist/index.html -print -quit)" ]; then
   if [ -t 2 ] && [ -z "${NO_COLOR:-}" ]; then printf '\033[1;36m━━\033[0m Building the page…\n' >&2; else echo "Building the page…" >&2; fi
   (cd app/ui && pnpm install --frozen-lockfile --silent && pnpm build >&2)
 fi

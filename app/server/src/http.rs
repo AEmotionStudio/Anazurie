@@ -112,11 +112,23 @@ pub fn refusal(headers: &HeaderMap, port: u16, token: &str) -> Option<(StatusCod
     None
 }
 
+/// A file for the user only, in the folder where nobody else on this computer can look; without such a folder there is none.
+pub fn private_file(port: u16, kind: &str) -> Option<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR").map(|dir| PathBuf::from(dir).join(format!("anazurie-{port}.{kind}")))
+}
+
+/// Whether this is the key that `open_page` left in the file. It works once.
+fn spent(file: &FsPath, given: &str) -> bool {
+    std::fs::read(file).is_ok_and(|key| !key.is_empty() && constant_time_eq(&key, given.as_bytes())) && std::fs::remove_file(file).is_ok()
+}
+
 async fn guard(State(app): Shared, request: Request, next: Next) -> Response {
     // First visit: the printed link carries the token; move it into a cookie
     // so it does not stay in the address bar or in links.
     if request.method() == Method::GET && request.uri().path() == "/" {
-        let given = request.uri().query().and_then(|q| q.split('&').find_map(|p| p.strip_prefix("token=")));
+        let asked = |name: &str| request.uri().query().and_then(|q| q.split('&').find_map(|p| p.strip_prefix(name)));
+        let opened = asked("open=").is_some_and(|key| private_file(app.port, "open").is_some_and(|file| spent(&file, key)));
+        let given = if opened { Some(app.token.as_str()) } else { asked("token=") };
         if let Some(given) = given {
             let mut probe = request.headers().clone();
             probe.remove(header::AUTHORIZATION);
@@ -676,6 +688,15 @@ mod tests {
             h.append(axum::http::HeaderName::from_bytes(k.as_bytes()).unwrap(), HeaderValue::from_str(v).unwrap());
         }
         h
+    }
+
+    #[test]
+    fn the_key_for_the_browser_works_once() {
+        let file = std::env::temp_dir().join(format!("anazurie-open-{}", std::process::id()));
+        std::fs::write(&file, "key").unwrap();
+        assert!(!spent(&file, "kex") && !spent(&file, ""), "a wrong one does not use it up");
+        assert!(spent(&file, "key"));
+        assert!(!spent(&file, "key"));
     }
 
     #[test]

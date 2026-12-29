@@ -53,7 +53,7 @@ Drop in a picture, or describe a character, and get a 3D model that is ready for
 |---|---|---|
 | **Models** | a textured 3D model of nearly anything, from a photo or a description, with up to a million triangles or as few as you like | [Starting a job](docs/guide.md#starting-a-job) |
 | **Game characters** | a low-poly mesh with UVs, baked textures, a skeleton and skin weights | [Game characters](docs/guide.md#game-characters) |
-| **Movement** | clips from a sentence, from a video, from 334 ready ones or from your own files | [Clips](docs/guide.md#clips-from-words) |
+| **Movement** | clips from a sentence, from a video, from 333 ready ones or from your own files | [Clips](docs/guide.md#clips-from-words) |
 | **Animals and creatures** | the same for four legs, wings, or none at all; ready clips and videos move them, and clips from a sentence need UniMate (non-commercial) | [Ready-made clips](docs/guide.md#ready-made-clips), [creatures](docs/guide.md#creatures) |
 | **The finer things** | capes and skirts that sway, hair that swings, a face that blinks and talks | [Cloth](docs/guide.md#loose-cloth), [hair](docs/guide.md#hair), [faces](docs/guide.md#faces) |
 | **Parts** | a hat, a bag or an arm as an object of its own, picked with a click | [Pick parts](docs/guide.md#pick-parts) |
@@ -62,7 +62,7 @@ Drop in a picture, or describe a character, and get a 3D model that is ready for
 
 ![A fox goes through the steps: a rough shape, fine detail, a low-poly mesh, textures, a skeleton, and then it walks](https://github.com/AEmotionStudio/Anazurie/releases/download/assets-v1/anazurie-steps.webp)
 
-*A rough shape first, then four million triangles of detail, rebuilt as a mesh of about 10,000 with the detail kept in its textures. The skeleton is placed for this body, and the walk was made from one sentence. Waiting is left out: each character took 11 to 19 minutes with the Best quality models on an RTX 4070.* [How it works](docs/guide.md#how-it-is-put-together)
+*A rough shape first, then four million triangles of detail, rebuilt as a mesh of about 10,000 with the detail kept in its textures. The skeleton is placed for this body, and the walk was made from one sentence. Waiting is left out: a character takes 14 to 20 minutes with the Best quality models on an RTX 4070.* [How it works](docs/guide.md#how-it-is-put-together)
 
 ### Make it move
 
@@ -86,7 +86,7 @@ The files were checked in Blender, three.js and Unity. The Godot and Unreal pack
 - **Linux**, 64-bit, as new as Ubuntu 22.04. It does not run on Windows or macOS.
 - **An NVIDIA graphics card** with 12 GB, RTX 20 series or newer, with NVIDIA's driver 580 or newer, and about 10 GB of it free while a job runs. It was built and tested on an RTX 4070; other cards have not been tried yet.
 - **Memory:** 32 GB is best. The largest steps need about 12 GB for themselves.
-- **Disk space:** 80 to 130 GB for one of the two ready-made choices of models, with the programs they need.
+- **Disk space:** 95 to 150 GB for one of the two ready-made choices of models, with the programs they need.
 
 Everything else is fetched for you.
 

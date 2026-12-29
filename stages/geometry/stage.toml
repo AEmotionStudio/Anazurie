@@ -59,7 +59,7 @@ label = "Detail model"
 help = """
 Adds the fine surface to the rough shape.
 direct3d-v3: Direct3D-V3 1.1, the usual choice.
-hi3d: Hi3D, a second opinion when you do not like the first result. It has not been tested together with Detail reference. About two minutes at 1024. Needs to be among your models (scripts/studio.sh models)."""
+hi3d: Hi3D, a second opinion when you do not like the first result. It has not been tested together with Detail reference. About a minute and a half at 1024. Needs to be among your models (scripts/studio.sh models)."""
 
 [[settings]]
 key = "resolution"
@@ -69,7 +69,7 @@ choices = [512, 1024, 1536]
 label = "Detail resolution"
 help = """
 How finely the detail pass works. 1024 suits most models.
-1536 with Direct3D-V3 adds little, takes two to four times as long and needs another 6 GB download. It fits a 12 GB graphics card, unless Detail speed is "released": then lower the token budget to about 60000. With Hi3D it fits as it is and takes about six minutes."""
+1536 with Direct3D-V3 adds little, takes two to four times as long and needs another 6 GB download. It fits a 12 GB graphics card, unless Detail speed is "released": then lower the token budget to about 60000. With Hi3D it fits as it is and takes a little over five minutes."""
 
 [[settings]]
 key = "max_tokens"

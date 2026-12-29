@@ -2720,7 +2720,7 @@ The library's dragon Fly Flap barely moved the wings of the film's dragon. In th
 
 **Built.** Every step that ran on the private ComfyUI (v0.48.2) now runs its models in a program of its own. The networks and mesh tools are in `stages/native`, the way through each model in `stages/*lib.py`. Two models keep their own code outside the repository because of their licences, fetched at the same pinned commits as before: Hi3D (`native/hi3d.py` lends it the few names it asks of ComfyUI) and HY-Motion. `install.sh` installs and starts Anazurie with one command.
 
-**Compared**, old route against new, same input and seed, RTX 4070. One character per line unless it says otherwise, so these are samples, not averages. Card: graphics memory added, but for the drawing models, where it is the peak.
+**Compared**, old route against new, before the kernels [below](#our-own-kernels-and-what-a-review-found-2026-12-28), same input and seed, RTX 4070. One character per line unless it says otherwise, so these are samples, not averages. Card: graphics memory added, but for the drawing models, where it is the peak.
 
 | Step | Seconds, old | New | Card, old | New |
 |---|---|---|---|---|
@@ -2742,10 +2742,43 @@ The library's dragon Fly Flap barely moved the wings of the film's dragon. In th
 
 **How close.** The mesh tools give the same result, or one within rounding. Given ComfyUI's state at each step, TRELLIS.2 and Pixal3D make the same cells, points and faces. Run whole, tiny differences in rounding grow, and the same seed gives another sample: the pictures differ by 24 to 44 dB with the same composition (one sheet of four views 17 dB, with two figures shifted), a TRELLIS.2 or Pixal3D shape lies 0.45 % of the model's size from the old one on average, and 30 of 80 skeletons have other bones. By the Skeleton step's own measure, those 80 are as good as the old ones (mean penalty 0.493 against 0.514). HY-Motion's clips stay within 0.8 cm.
 
-**Why slower.** ComfyUI uses compiled kernels (comfy-kitchen) for 8-bit products, sparse attention and closing a mesh. Closing the rough shape takes 28 s in PyTorch against 3. UltraTex paints with full attention; our own sparse attention was slower still. Against ComfyUI with full attention the colours agree to 37 to 42 dB.
+**Why slower.** ComfyUI uses compiled kernels (comfy-kitchen) for 8-bit products, sparse attention and closing a mesh. Closing the rough shape takes 28 s in PyTorch against 3. UltraTex painted with full attention; our first sparse attention, without a kernel, was slower still. Against ComfyUI with full attention the colours agree to 37 to 42 dB.
 
 **TRELLIS.2 textures.** The old route's files carried material factors of 0.22 for colour, 0 for metallic and 0.5 for roughness, which made those models too dark and never metallic. The new files have 1, 1 and 1.
 
 **Limits.** On the frog, Pixal3D's colours came out weaker than before at one seed, blotchy on the cape; it looks like another sample, not a fault, but few characters were tried. Painting an old job again with TRELLIS.2 can put colours from the other side on thin parts. The 2048 view resolution leaves white patches on the fox's tail in both routes.
 
-**Not checked.** UltraTex at 768 and with texture sizes other than 4096; Qwen-Image's base model with the Turbo LoRA; cards other than the RTX 4070.
+**Not checked.** UltraTex with texture sizes other than 4096 and 8192; Qwen-Image's base model with the Turbo LoRA; cards other than the RTX 4070.
+
+### Our own kernels, and what a review found (2026-12-28)
+
+**Kernels.** `stages/native/kernels.py` has two, written in Triton, which comes with PyTorch: products of 8-bit whole numbers, rounded as ComfyUI rounds them, and attention for 12,288 tokens or more, after Sol-Attn. There a block of 64 tokens looks closely at a quarter of the others and at the rest in sum. Without Triton, without a C compiler or on a card older than the RTX 30 series PyTorch does the work as before, only slower. Compiling takes 5 s the first time and 1.4 s in later runs.
+
+| Whole step, seconds | ComfyUI | Before the kernels | With them |
+|---|---|---|---|
+| UltraTex, views of 1024 (princess) | 122 | 167 | 136 |
+| UltraTex, 1536 (fox) | 171 | 250 | 185 |
+| UltraTex, 2048 (fox) | 227 | 457 | 275 |
+| Rough shape, TRELLIS.2 (fox) | 47 | 83 | 65 |
+| Rough shape, Pixal3D (frog) | 94 | 95 | 70 |
+| Picture, MOSS-Image | 55 | 60 | 58 |
+| Picture, Qwen-Image | 61 | 25 | 26 |
+| Hi3D at 1536 (fox) | 269 | 332 | 314 |
+
+One run each. Runs of the same step differed by up to a tenth from hour to hour, which is why some of the middle figures are not those of the table above. Hi3D at 1024 took 97 s for the detail pass.
+
+**How close.** Against the old route the princess's colours went from 32.5 to 37.5 dB; against ComfyUI with full attention from 41.7 to 36.8, about as far as the old route itself (34.5). The fox at 1536 is mixed: colour 29.4 to 27.1 dB, metallic 21.2 to 22.2. The shapes are as near to ComfyUI's as before. The same seed gives slightly different results with and without the kernels.
+
+**Two reviewers** read the branch and ran steps on copies of jobs. Repaired:
+- UltraTex with a texture of 8192 ran out of graphics memory in the last bake. The bake now lets go of its work before it fills the gaps, and fills them in parts. The whole step, with views of 768: 169 s, card at most 10.4 GB with 1.2 GB of that in use by the desktop. The result is the same number for number at smaller sizes.
+- `install.sh` took an Anazurie from before it for something else, and failed with a folder named from where one stands (`ANAZURIE_DIR=Anazurie`).
+- uv older than 0.5 was accepted, though it does not find our PyTorch. Corepack's stand-in for pnpm made the start wait for ever for an answer to a question nobody saw.
+- The setup scripts did not find the uv that `install.sh` fetched when they were run by hand.
+- LATO.2's setup never looked at its links again, so dead ones stayed dead.
+- The model folder of a ComfyUI elsewhere was forgotten. It is kept in `models/.comfy-models` now, and taken over from the old file.
+- The space needed left out the environments of HairDeck and NeDO (12 GB) and setups that broke off. Best quality takes up to about 150 GB, the Commercial set about 95.
+- BiRefNet and VecShape counted as downloaded with only their folder there.
+- The link with the session key was among the browser's arguments, which every user of the computer can read. The browser gets a key of its own now, that works once; tried with Chromium and Firefox.
+- The page was not rebuilt when only a library or a picture changed.
+
+**Not checked.** UltraTex at 8192 with views of 1024 or more; an update from the real repository.

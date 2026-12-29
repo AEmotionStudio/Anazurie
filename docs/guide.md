@@ -45,8 +45,8 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 ### Starting a job
 
 - **What to make** fills in the settings for a common goal. Low-poly makes a 20,000-triangle model with a 2K texture; Max detail makes a one-million-triangle model with a 4K normal map; Game character adds the low-poly game mesh with its textures and a rig; Animated character adds motion clips to that, and redraws a photo in a neutral pose first (switch that off for an animal). Settings can still be changed after picking one.
-- **Check the cut-out and the rough shape before going on** stops the job twice: after a few seconds, to show how the object was cut out of the photo, and after about a minute and a half, to show the rough shape before the slow detail pass. Set **Rough shapes to try** (Shape settings) to 2–4 to get several shapes to choose from; the one on screen when you press the button is the one used. Each extra shape adds about a minute and a half.
-- **From a description** draws a picture (15 to 25 seconds, or a little over a minute with MOSS-Image) and builds the model from it. Say what the object is, what it is made of and its colours; one object works best. Tick the check box to see the picture first: **Looks right, continue** goes on, **Try another picture** draws a new one. **Frame it for 3D** (Picture from text settings, on by default) adds to your words that the picture should show one whole object from the front on plain white in even light, which is what the later stages build best from. **Drawing model** picks Qwen-Image 2.1, MOSS-Image or FLUX.2 klein 4B; the last two may be used commercially.
+- **Check the cut-out and the rough shape before going on** stops the job twice: after a few seconds, to show how the object was cut out of the photo, and after a little over a minute, to show the rough shape before the slow detail pass. Set **Rough shapes to try** (Shape settings) to 2–4 to get several shapes to choose from; the one on screen when you press the button is the one used. Each extra shape adds about a minute and a half.
+- **From a description** draws a picture (15 to 25 seconds, or about a minute with MOSS-Image) and builds the model from it. Say what the object is, what it is made of and its colours; one object works best. Tick the check box to see the picture first: **Looks right, continue** goes on, **Try another picture** draws a new one. **Frame it for 3D** (Picture from text settings, on by default) adds to your words that the picture should show one whole object from the front on plain white in even light, which is what the later stages build best from. **Drawing model** picks Qwen-Image 2.1, MOSS-Image or FLUX.2 klein 4B; the last two may be used commercially.
 - **A photo with a transparent background** is used as it is: your own cut-out replaces the automatic one.
 - **Redraw it in a neutral pose** (Neutral pose settings, off by default) is for characters on two legs that should get a skeleton. The character is redrawn upright with its arms away from its body, and the model is built from that drawing. Use it when the picture shows the arms close to the body, or the character sitting or crouching. It takes about half a minute. The drawing is close to the picture but not identical, and things held in the hands are usually left out, so tick the check box and compare it first. FLUX.2 klein 4B, the first choice, keeps the body shape closest; Qwen-Image 2.1 tends to make stout characters slimmer.
 - **Cut-out model** (Cut-out settings) picks what removes the background. **BEN3**, the first choice, leaves no pale fringe around hair and fur and copes better with a busy background, but may trim the thinnest strands. **BiRefNet-V2** has the most exact edges of the three and keeps fine strands of hair and fur, but may keep lettering that is in the picture, and leaves glass solid, so a glass dome is not made clear. **BiRefNet** is the older version, which other steps need anyway.
@@ -213,7 +213,7 @@ Results land in `jobs/<job>/`: `bake/final.glb` is the finished model, `texture/
 
 ## Setting up
 
-You need Linux as new as Ubuntu 22.04 on a 64-bit Intel or AMD processor, an NVIDIA card with 12 GB (RTX 20 series or newer) with NVIDIA's driver 580 or newer, and 80 to 130 GB of disk for the two ready-made choices of models with their Python environments. Then one command does the rest:
+You need Linux as new as Ubuntu 22.04 on a 64-bit Intel or AMD processor, an NVIDIA card with 12 GB (RTX 20 series or newer) with NVIDIA's driver 580 or newer, and 95 to 150 GB of disk for the two ready-made choices of models with their Python environments. Then one command does the rest:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/AEmotionStudio/Anazurie/main/install.sh | bash
@@ -238,7 +238,7 @@ curl -fsSL https://raw.githubusercontent.com/AEmotionStudio/Anazurie/main/instal
 
 If you have fetched the folder yourself, with `git clone`, run `./install.sh` in it; it knows the same two options.
 
-**Models you already have.** If there is a ComfyUI on this computer, the model files in `~/ComfyUI/models` are found and not downloaded again. If its models are somewhere else, name that folder in `MAIN_COMFY_MODELS` each time you start Anazurie: `MAIN_COMFY_MODELS=/big/disk/models scripts/studio.sh`. Anazurie only reads there, and does not need ComfyUI itself.
+**Models you already have.** If there is a ComfyUI on this computer, the model files in `~/ComfyUI/models` are found and not downloaded again. If its models are somewhere else, name that folder once: `MAIN_COMFY_MODELS=/big/disk/models scripts/studio.sh`. It is remembered, in `models/.comfy-models`. Anazurie only reads there, and does not need ComfyUI itself.
 
 ### Updating
 
@@ -320,14 +320,14 @@ A job passes through nineteen stages, one at a time. Each stage is a separate pr
 
 | Stage | Folder | What it does | Typical time |
 |---|---|---|---|
-| Picture from text (optional) | `stages/concept` | Draws a picture from a description, with Qwen-Image 2.1, MOSS-Image or FLUX.2 klein 4B | 15–25 s; about 70 s with MOSS-Image |
+| Picture from text (optional) | `stages/concept` | Draws a picture from a description, with Qwen-Image 2.1, MOSS-Image or FLUX.2 klein 4B | 15–25 s; about 60 s with MOSS-Image |
 | Neutral pose (optional) | `stages/pose` | Redraws a two-legged character upright with its arms away from its body, with FLUX.2 klein 4B or Qwen-Image 2.1 | 30–40 s |
 | Cut-out | `stages/cutout` | Removes the photo's background once, for every later stage, with BEN3, BiRefNet-V2 or BiRefNet | 6–8 s |
 | Detail reference (optional) | `stages/enhance` | Photo → normal map or clay render, with Qwen-Image 2.1 or FLUX.2 klein 4B | 25–55 s |
 | Four views (optional) | `stages/turnaround` | Front, left, back and right views for the Pixal3D rough shape, with Qwen-Image 2.1 or FLUX.2 klein 4B | about 95 s; about 65 s with klein |
-| Shape | `stages/geometry` | TRELLIS.2 (or Pixal3D, or VecShape) rough mesh, then Direct3D-V3 1.1 (or Hi3D) detail | 2–5 min, of which TRELLIS.2 about 85 s |
+| Shape | `stages/geometry` | TRELLIS.2 (or Pixal3D, or VecShape) rough mesh, then Direct3D-V3 1.1 (or Hi3D) detail | 2–5 min, of which TRELLIS.2 about 65 s |
 | Clean-up | `stages/bridge` | Weld, cut away a generated ground plate (closing the soles), reduce to 300k faces, drop loose bits, normalise size | 5–10 s |
-| Texture | `stages/texture` | UV unwrap on the GPU, UltraTex or TRELLIS.2 colours, PBR maps | about 3 min with UltraTex, about 2 min with TRELLIS.2 |
+| Texture | `stages/texture` | UV unwrap on the GPU, UltraTex or TRELLIS.2 colours, PBR maps | 2–3 min with UltraTex, about 2 min with TRELLIS.2 |
 | Fine detail | `stages/bake` | Normal map from the full-detail mesh, on the CPU | about 10 s |
 | Low-poly mesh (optional) | `stages/retopo` | LATO.2 rebuilds the prepared mesh as a game mesh, part by part when PartLLM is set up (up to 8,000 vertices), otherwise in one go (up to 5,000) | 3–4 min (in one go: about 1 min) |
 | Low-poly UVs | `stages/unwrap` | UV islands for the low-poly mesh: our own seams and flattening, packed into one square by foil; skipped when there is no low-poly mesh | 10–30 s |

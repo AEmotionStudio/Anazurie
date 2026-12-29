@@ -38,9 +38,8 @@ def turns(coords: torch.Tensor, each: int = WIDTH // HEADS) -> torch.Tensor:
 
 def turned(x: torch.Tensor, turn: torch.Tensor) -> torch.Tensor:
     """Batch x rows x heads x numbers, with each two neighbours turned as a pair. In 32 bits."""
-    a, b = x.float().unflatten(-1, (-1, 2)).unbind(-1)
-    cos, sin = turn[:, None].unbind(-1)
-    return torch.stack([cos * a - sin * b, sin * a + cos * b], dim=-1).flatten(-2).to(x.dtype)
+    pairs = torch.view_as_complex(x.float().unflatten(-1, (-1, 2)))  # to turn a pair is one product of complex numbers
+    return torch.view_as_real(pairs * torch.view_as_complex(turn)[:, None]).flatten(-2).to(x.dtype)
 
 
 class MultiHeadRMSNorm(nn.Module):

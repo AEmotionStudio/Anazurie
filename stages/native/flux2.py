@@ -22,12 +22,15 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from native import kernels
+
 SMALLEST = torch.finfo(torch.float32).eps  # keeps a norm from dividing by nothing; what PyTorch takes when it is not told
 HEAD = 128  # numbers for each head; the wider the network, the more heads
 AXES, THETA = (32, 32, 32, 32), 2000  # each of the four numbers of a place turns 32 of the 128 numbers of a head
 APART = 10  # how far each picture that is drawn after lies from the one before, along the first of the four
 READ, READ_AT = 2560, (9, 18, 27)  # the reader's width, and after how many layers its thoughts are taken
 
+MANY = 12288  # tokens from which on looking at a share of them is quicker than at all; ComfyUI's limit too
 STRIP = 1024 * 128  # pixels that the VAE works on at a time
 
 
@@ -160,8 +163,8 @@ def places(ids: torch.Tensor, theta: float = THETA, axes: tuple[int, ...] = AXES
 
 
 def rope(x, pe):
-    a, b = x.float().unflatten(-1, (-1, 2)).unbind(-1)
-    return torch.stack([a * pe[0] - b * pe[1], a * pe[1] + b * pe[0]], dim=-1).flatten(-2).type_as(x)
+    pairs = torch.view_as_complex(x.float().unflatten(-1, (-1, 2)))  # to turn a pair is one product of complex numbers
+    return torch.view_as_real(pairs * torch.complex(*pe)).flatten(-2).type_as(x)
 
 
 def qkv_of(x, norm: QKNorm):
@@ -173,7 +176,7 @@ class Block(nn.Module):
     """What the two kinds of blocks share. With many tokens the widest numbers, up to nine times those of a token, are made
     ``rows`` tokens at a time."""
 
-    rows = None  # see for_long()
+    rows = share = None  # see for_long()
 
     def each(self, work, x):
         """``work`` done on every token, a few at a time."""
@@ -189,13 +192,16 @@ class Block(nn.Module):
         return made[0] if len(made) == 1 else tuple(torch.cat(parts, dim=2) for parts in zip(*made))
 
     def seen(self, q, k, v):
+        if self.share and q.shape[2] >= MANY and kernels.ready(q.device):
+            return kernels.picked_attention(q, k, v, self.share).transpose(1, 2).flatten(2)
         return F.scaled_dot_product_attention(q, k, v).transpose(1, 2).flatten(2)
 
 
-def for_long(network: Klein, rows: int) -> Klein:
-    """Has the network spare memory where it draws with many tokens."""
+def for_long(network: Klein, rows: int, share: float | None = None) -> Klein:
+    """Has the network spare memory where it draws with many tokens. With a ``share``, and MANY tokens, it also spares time: a
+    token looks closely only at that share of the others (kernels.picked_attention)."""
     for block in [*network.double_blocks, *network.single_blocks]:
-        block.rows = rows
+        block.rows, block.share = rows, share
     return network
 
 

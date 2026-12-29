@@ -146,6 +146,14 @@ def test_painted_views_come_back_from_the_texture(laid_ball):
     assert float(seen.max()) <= 1 and float((seen > 0).float().mean()) > 0.3
 
 
+def test_a_colour_spreads_to_the_places_nearest_to_it():
+    picture, known = torch.zeros(1500, 40, 1), torch.zeros(1500, 40, dtype=torch.bool)  # more rows than are coloured at once
+    for row, colour in ((100, 1.0), (1300, 2.0)):
+        picture[row], known[row] = colour, True
+    spread = baking.spread(picture, known)
+    assert (spread[:700] == 1.0).all() and (spread[701:] == 2.0).all()
+
+
 def test_a_masked_view_paints_nothing(laid_ball):
     cameras = [orbit_camera(laid_ball, 0.0, 1.5, 40.0)]
     red = torch.tensor([1.0, 0.0, 0.0]).expand(1, 64, 64, 3)

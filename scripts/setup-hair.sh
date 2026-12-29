@@ -16,6 +16,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+export PATH="$ROOT/.programs/bin:$PATH" # uv, when install.sh got it
 STAGE=$ROOT/stages/hair
 PY=$STAGE/.venv/bin/python
 VENDOR=$STAGE/vendor

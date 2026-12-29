@@ -164,7 +164,7 @@
   {#if clips === null}
     <p class="note">Loading…</p>
   {:else if !clips.length}
-    <p class="note">The clip library is not set up. <button type="button" class="link" onclick={chooseModels}>Choose the Mesh2Motion clips</button> under Models: 334 ready-made clips for people and animals, about 50 MB, free for any use.</p>
+    <p class="note">The clip library is not set up. <button type="button" class="link" onclick={chooseModels}>Choose the Mesh2Motion clips</button> under Models: 333 ready-made clips for people and animals, about 50 MB, free for any use.</p>
   {:else}
     <p class="note">{@render explained(
         "library",

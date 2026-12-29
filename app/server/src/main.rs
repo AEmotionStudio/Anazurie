@@ -307,17 +307,16 @@ async fn follow(hub: &Arc<Hub>, id: &str, start: impl FnOnce() -> Result<(), Str
     }
 }
 
-/// Where the running server leaves the link to its page, for a second start with `--open`. The link lets its reader in, so
-/// it goes only where nobody else on this computer can look; without such a folder there is none.
+/// Where the running server leaves the link to its page, for a second start with `--open`. The link lets its reader in.
 fn link_file(port: u16) -> Option<PathBuf> {
-    std::env::var_os("XDG_RUNTIME_DIR").map(|dir| PathBuf::from(dir).join(format!("anazurie-{port}.link")))
+    http::private_file(port, "link")
 }
 
-fn leave_link(file: &Path, url: &str) -> std::io::Result<()> {
+fn leave(file: &Path, secret: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let _ = std::fs::remove_file(file);
-    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(file)?.write_all(url.as_bytes())
+    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(file)?.write_all(secret.as_bytes())
 }
 
 /// The link to the page of a server that runs at this port. A server that was killed leaves its link behind; nobody answers then.
@@ -327,9 +326,15 @@ fn running(port: u16) -> Option<String> {
     std::net::TcpStream::connect_timeout(&at, std::time::Duration::from_secs(1)).ok().map(|_| url)
 }
 
-/// Show the page in the user's browser. The link is printed as well, so nothing is lost when this does not work.
-fn open_page(url: &str) {
+/// Show the page in the user's browser. The link is printed as well, so nothing is lost when this does not work. Everyone on
+/// this computer can read what a program is started with, so the browser gets a key of its own, which works only once.
+fn open_page(port: u16) {
     use std::process::{Command, Stdio};
+    let Some((file, key)) = http::private_file(port, "open").zip(jobs::new_token().ok()) else { return };
+    if leave(&file, &key).is_err() {
+        return;
+    }
+    let url = format!("http://127.0.0.1:{port}/?open={key}");
     if let Ok(mut child) = Command::new("xdg-open").arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
         std::thread::spawn(move || child.wait());
     }
@@ -343,9 +348,9 @@ async fn serve(hub: Arc<Hub>, port: u16, open: bool) -> Result<(), String> {
         .map_err(|e| format!("could not listen on 127.0.0.1:{port}: {e}"))?;
     let url = format!("http://127.0.0.1:{port}/?token={token}");
     console::banner(&hub, port, &url).await;
-    let link = link_file(port).filter(|file| leave_link(file, &url).is_ok());
+    let link = link_file(port).filter(|file| leave(file, &url).is_ok());
     if open {
-        open_page(&url);
+        open_page(port);
     }
     hub.requeue_waiting();
     hub.spawn_worker();
@@ -374,7 +379,7 @@ async fn serve(hub: Arc<Hub>, port: u16, open: bool) -> Result<(), String> {
     // Let the last events (a stage cancelled by the stop) reach the screen.
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     watcher.abort();
-    if let Some(file) = link {
+    for file in link.into_iter().chain(http::private_file(port, "open")) {
         let _ = std::fs::remove_file(file);
     }
     term::clear_status();
@@ -442,7 +447,7 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
         && let Some(url) = running(port)
     {
         term::print(&format!("Anazurie is running already; its page opens in the browser: {url}"));
-        open_page(&url);
+        open_page(port);
         return Ok(ExitCode::SUCCESS);
     }
     let hub = Hub::open(root)?;
@@ -577,7 +582,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let file = std::env::temp_dir().join(format!("anazurie-link-{}", std::process::id()));
         std::fs::write(&file, "an old one, open to all").unwrap();
-        leave_link(&file, "http://127.0.0.1:1/?token=a").unwrap();
+        leave(&file, "http://127.0.0.1:1/?token=a").unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "http://127.0.0.1:1/?token=a");
         assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
         let _ = std::fs::remove_file(file);

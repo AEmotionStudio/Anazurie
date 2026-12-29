@@ -2,6 +2,21 @@
 
 What changed in Anazurie (called 3DStudio until 2026-12-19), newest first. No version has been released yet; entries are grouped by day. Measurements, and what was and was not checked for each change, are in [docs/build-plan.md](docs/build-plan.md).
 
+## 2026-12-28: one command to install, and no more ComfyUI
+
+- **Anazurie installs and starts with one command.** It fetches Anazurie and the programs it is built with into a folder of its own, adds it to the applications menu and opens the page. It asks for your password only when your system lacks something. Run it again to update. See [Start](README.md#start).
+- **Anazurie no longer runs on ComfyUI.** The steps that draw, build, paint, rig and move used to start a private copy of it; they now run the models themselves. There is less to install and nothing to start first. Model files in `~/ComfyUI/models` are still found and used.
+- **The same seed gives another character than before.** The numbers are rounded a little differently, and the models make another version of the same thing from that: a picture changes in small details, a shape or a skeleton can change more. Finished jobs keep all their files.
+- **Some steps are faster:** a picture from a description takes 16 seconds instead of 29 with FLUX.2 klein 4B and 24 instead of 61 with Qwen-Image. Two clips with HY-Motion take about a minute instead of nearly three.
+- **Others are slower:** UltraTex took 167 seconds instead of 122 on one character, and at a view resolution of 2048 on another 457 instead of 227. The rough shape took 84 seconds instead of 47 with TRELLIS.2 and 105 instead of 94 with Pixal3D; Hi3D 332 instead of 269 at 1536. MOSS-Image, and Four views with klein, take 17 seconds longer.
+- **Most need less memory.** TRELLIS.2 adds 3.3 GB to the graphics card instead of 9, Pixal3D and Hi3D about 5 instead of 9. HY-Motion no longer needs 17 GB of the computer's memory: it uses 1 GB of its own, and up to 8 with model files that the system can let go. UltraTex still takes about 10 GB of the card.
+- **Fixed: TRELLIS.2 textures came out too dark and never metallic.**
+- **Fixed: Models said that an update did not fit on the disk,** because it counted Python programs that were there already.
+
+**If you have Anazurie already:** open **Models** and press **Save and update**. Models you have are not downloaded again. The folder `stages/texture/ComfyUI`, the file `stages/texture/extra_model_paths.yaml` and the folder `stages/rig/vendor` are no longer used; you can delete them by hand.
+
+For a model made before this, run Shape again before you paint it with TRELLIS.2: its colours are made for a shape that now comes out slightly different, and thin parts can pick up the colour of their other side. UltraTex is not affected. If the skeletons of an old job are made again, joints you placed by hand may no longer fit.
+
 ## 2026-12-28: a film, and a shorter README
 
 - **A film of Anazurie at work,** and new pictures and clips in the README. They are kept in the `assets-v1` release, so the repository stays small.

@@ -116,6 +116,17 @@ def test_a_few_rows_at_a_time_give_the_same(painter):
     assert torch.allclose(whole, one.paint("albedo", 1, 1), atol=1e-5)
 
 
+def test_the_network_makes_way_for_large_views(painter, monkeypatch):
+    one = painter()
+    monkeypatch.setattr(torch.cuda, "is_initialized", lambda: False)
+    one.device, one.wearing = "cuda", "albedo"
+    needed = ultratexlib.DECODING * SIDE**2
+    for free, stays in ((needed, True), (needed - 1, False)):
+        monkeypatch.setattr(torch.cuda, "mem_get_info", lambda free=free: (free, 0))
+        one._clear_for_decoding()
+        assert (one.network is not None) == (one.wearing == "albedo") == stays
+
+
 # -- what lets a large network work ---------------------------------------------------
 
 

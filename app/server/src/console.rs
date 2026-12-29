@@ -11,14 +11,12 @@ use serde_json::Value;
 
 use crate::jobs::{Hub, Job, Status};
 use crate::manifest::Manifest;
-use crate::models::{Model, Shelf};
+use crate::models::{LARGEST_STEP_RAM, Model, Shelf};
 use crate::sysinfo::{self, Gpu, Memory};
 use crate::{logo, term};
 
 /// About what one job needs free on the graphics card (stagelib's check).
 const JOB_GPU_MIB: u64 = 10 * 1024;
-/// About what the animate stage needs in system memory with HY-Motion. Kimodo needs far less.
-const ANIMATE_RAM: u64 = 17 << 30;
 const LOW_DISK: u64 = 20 << 30;
 const BIG_JOBS: u64 = 20 << 30;
 
@@ -272,11 +270,11 @@ pub async fn banner(hub: &Hub, port: u16, url: &str) {
     match sysinfo::memory() {
         Some(m) => {
             out.push(row("Memory", &memory_line(&m)));
-            if m.available < ANIMATE_RAM {
+            if m.available < LARGEST_STEP_RAM {
                 warnings.push(format!(
-                    "{} of system memory free; HY-Motion, which makes animations, needs about {}",
+                    "{} of system memory free; the largest steps need about {}",
                     term::bytes(m.available),
-                    term::bytes(ANIMATE_RAM)
+                    term::bytes(LARGEST_STEP_RAM)
                 ));
             }
         }

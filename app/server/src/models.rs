@@ -379,7 +379,7 @@ pub fn overview(root: &Path, models: &[Model]) -> Result<Value, String> {
         "answered": answered,
         "models": list,
         "programs_waiting": !scripts.is_empty(),
-        "programs_gb": programs_gb(root, &[], &scripts),
+        "programs_gb": programs_gb(root, &[]),
         "free_gb": sysinfo::free_space(root).map(|b| b as f64 / 1e9),
         "computer": too_small(&sysinfo::gpus(), sysinfo::memory().map(|m| m.total)),
     }))
@@ -413,7 +413,7 @@ pub fn chosen(root: &Path, models: &[Model]) -> Vec<Model> {
 }
 
 fn to_download(root: &Path, picked: &[Model]) -> f64 {
-    picked.iter().filter(|m| !m.installed(root)).map(|m| m.size_gb).sum()
+    picked.iter().filter(|m| !m.installed(root)).map(|m| m.size_gb).sum::<f64>() + 0.0 // the sum of nothing is -0.0, which would be shown as such
 }
 
 fn terms_label(t: Terms) -> String {
@@ -547,12 +547,17 @@ fn own_environment(root: &Path, m: &Model) -> Option<(&'static str, f64)> {
     OWN_ENVIRONMENTS.iter().find(|(folder, names, _)| needs(names) && !root.join(folder).exists()).map(|(folder, _, gb)| (*folder, *gb))
 }
 
-/// Space for the Python environments that are still to be made, in GB.
-fn programs_gb(root: &Path, wanted: &[&Model], scripts: &[&str]) -> f64 {
-    let basic: f64 = ENVIRONMENTS.iter().filter(|(_, script, _)| scripts.contains(script)).map(|(_, _, gb)| gb).sum();
+/// Space for the Python environments that are still to be made, in GB. One that is there and only gets newer programs
+/// takes about what it took before.
+fn programs_gb(root: &Path, wanted: &[&Model]) -> f64 {
+    let to_make = |file: &str, script: &str| !root.join(file).exists() || setup(root, script) == Setup::Unfinished;
+    let basic: f64 = ENVIRONMENTS.iter().filter(|(file, script, _)| to_make(file, script)).map(|(_, _, gb)| gb).sum();
     let own: BTreeMap<&str, f64> = wanted.iter().filter_map(|m| own_environment(root, m)).collect();
-    basic + own.values().sum::<f64>()
+    basic + own.values().sum::<f64>() + 0.0 // as in to_download
 }
+
+/// System memory of the steps that use the most: Direct3D-V3 at 1536 (11.8 GB), and the four views with Qwen-Image (10 GB).
+pub const LARGEST_STEP_RAM: u64 = 12 << 30;
 
 /// What this computer is too small for, said before anything is downloaded.
 fn too_small(gpus: &[sysinfo::Gpu], memory: Option<u64>) -> Vec<String> {
@@ -566,7 +571,7 @@ fn too_small(gpus: &[sysinfo::Gpu], memory: Option<u64>) -> Vec<String> {
         _ => {}
     }
     if let Some(bytes) = memory.filter(|b| *b < 24_000_000_000) {
-        out.push(format!("This computer has {:.0} GB of memory. The largest steps need about 12 GB for themselves, so 32 GB is advised.", bytes as f64 / 1e9));
+        out.push(format!("This computer has {:.0} GB of memory. The largest steps need about {} GB for themselves, so 32 GB is advised.", bytes as f64 / 1e9, LARGEST_STEP_RAM >> 30));
     }
     out
 }
@@ -629,7 +634,7 @@ fn download(root: &Path, picked: &[Model]) -> Result<(), String> {
         return Ok(());
     }
     let total = to_download(root, picked);
-    let programs = programs_gb(root, &wanted, &scripts);
+    let programs = programs_gb(root, &wanted);
     println!("\n{}", term::accent("Download"));
     for m in &wanted {
         println!("  {} {:>6.1} GB", term::pad(&term::bold(&m.title), 34), m.size_gb);
@@ -637,8 +642,10 @@ fn download(root: &Path, picked: &[Model]) -> Result<(), String> {
     if !updates.is_empty() {
         println!("  {}", term::dim(&format!("and newer programs for {}", updates.iter().map(|m| m.title.as_str()).collect::<Vec<_>>().join(", "))));
     }
-    if !scripts.is_empty() {
+    if programs > 0.0 {
         println!("  {}", term::dim(&format!("and the programs that run them: up to {programs:.0} GB of Python environments")));
+    } else if !scripts.is_empty() {
+        println!("  {}", term::dim("and newer programs that every model needs"));
     }
     let free = sysinfo::free_space(root).map(|b| b as f64 / 1e9);
     println!("  {} {total:>6.1} GB{}", term::pad("Together", 34), free.map(|f| term::dim(&format!("   ({f:.0} GB free on this disk)"))).unwrap_or_default());
@@ -809,6 +816,22 @@ mod tests {
         needs = ["base"]
         files = ["here/sharp"]
     "#;
+
+    #[test]
+    fn an_update_of_programs_that_are_there_asks_for_no_space() {
+        let root = folder("programs", &[]);
+        // As an earlier Anazurie left it, with the ComfyUI it ran on.
+        for file in ["stages/texture/.venv/bin/python", "stages/texture/ComfyUI/main.py", "stages/.setup/setup-texture", "scripts/setup-texture.sh"] {
+            std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+            std::fs::write(root.join(file), file).unwrap();
+        }
+        assert!(unfinished(&root).contains(&"scripts/setup-texture.sh"), "the update is offered");
+        assert!((programs_gb(&root, &[]) - 6.3).abs() < 1e-9, "only the two that are missing");
+        std::fs::remove_file(root.join("stages/.setup/setup-texture")).unwrap();
+        assert!((programs_gb(&root, &[]) - 12.3).abs() < 1e-9, "a setup that broke off counts in full");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn a_result_names_the_models_that_made_it() {
         let models = parse(LIST).unwrap();

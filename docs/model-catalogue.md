@@ -96,7 +96,7 @@ No dedicated T-pose LoRA was found; 2511 + AnyPose is the route.
 | [Hi3D v1.0](https://github.com/hi3d-official/Hi3Dv1.0) | Detail refiner (ex-Sparc3D) | Hi3D Open License 1.0 | Open+ (V) | ~3.7 GB per transformer; fp8 ~2 GB | In Anazurie. Needs "Powered by Hi3D 1.0" branding; 200k MAU / USD 1M monthly revenue threshold |
 | [VecShape](https://github.com/DreamTechAI/VecShape) | Rough shape | MIT, with two files under Tencent FlashVDM licence | Territory in part (V, NOTICE) | not stated | In Anazurie. `decoder.py` region attention and `mesh.py` grid evaluation carry the Tencent terms; rewriting those two would make it fully open |
 | [TRELLIS (v1) text-large / text-xlarge](https://github.com/microsoft/TRELLIS) | Text → 3D, CLIP-conditioned | MIT / MIT | Open (V) | 1.1B / 2B | **Not used.** TRELLIS.2 dropped text input; Microsoft's own notes rate the v1 text models below its image route. Anazurie does text with Qwen-Image 2.1 → TRELLIS.2 instead (`concept` stage) |
-| [Pixal3D](https://github.com/TencentARC/Pixal3D) | Pixel-aligned shape, multi-view mode | MIT / MIT (model card, V) | Open (V) | INT8 multi-view 5.6 GB ([Comfy-Org repack](https://huggingface.co/Comfy-Org/Pixal3D)); 51 s, about as much memory as TRELLIS.2 | In Anazurie as an option (`rough_model = pixal3d`, from the `turnaround` stage). Frog: level with TRELLIS.2. Axe: worse, because the drawn side views were wrong. Only as good as its views |
+| [Pixal3D](https://github.com/TencentARC/Pixal3D) | Pixel-aligned shape, multi-view mode | MIT / MIT (model card, V) | Open (V) | INT8 multi-view 5.6 GB ([Comfy-Org repack](https://huggingface.co/Comfy-Org/Pixal3D)); 105 s, 5.1 GB of graphics memory added | In Anazurie as an option (`rough_model = pixal3d`, from the `turnaround` stage). Frog: level with TRELLIS.2. Axe: worse, because the drawn side views were wrong. Only as good as its views |
 | [Hunyuan3D 2.1](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1) | Shape + PBR paint | Tencent community licence | Territory (V) | 10 GB shape, 29 GB with paint | Excludes EU, UK, South Korea; 1M MAU |
 | [UltraShape 1.0](https://huggingface.co/infinith/UltraShape) | Refiner | Apache tag; fine-tune of Hunyuan3D 2.1 | Territory likely | 7.4 GB | Superseded by Direct3D-V3 and Hi3D |
 | [TripoSG](https://github.com/VAST-AI-Research/TripoSG) | Light generator | MIT code; weights unstated | Open (V code) | 1.5B; 8 GB+ | Mid quality, light fallback |
@@ -261,7 +261,7 @@ No tool, neural or classical, places edge loops at joints automatically ("neithe
 | [PartUV](https://github.com/EricWang12/PartUV) | Apache code; needs PartField | NC via dependency (V) | Part-aware charts; best packing needs paid UVPackmaster |
 | [UVAtlas](https://github.com/microsoft/UVAtlas) | MIT | Open (V) | Solid charting, Windows-centric |
 | [OptCuts](https://github.com/liminchen/OptCuts) | MIT | Open (V) | Joint seam and distortion optimisation; slow |
-| ComfyUI UnwrapMesh | GPL-3.0 | Open (S) | GPU charting; our texture stage uses it |
+| ComfyUI UnwrapMesh | GPL-3.0 | Open (S) | GPU charting; our texture stage uses its method, rewritten in `stages/native/mesh` |
 
 ArtUV, SeamGPT and Hunyuan UV are not released. The video's 56-island chart script (faces grouped by facing direction, seams on chart borders, minimum-stretch unwrap) is the pattern to copy.
 
@@ -285,7 +285,7 @@ None of this needs a differentiable rasteriser, so nvdiffrast is not involved. T
 |---|---|---|---|---|
 | Own baker (`stages/lowbake`) | Normal, colour, metallic, roughness, AO | ours | — | Built; nearest-point matching. See above |
 | Blender Cycles bake (headless) | Normal, colour, AO, roughness, emission; metallic via emission | GPL | Open | Reference only. Cages, GPU |
-| ComfyUI built-in bakers | Normal, AO, texture from views/voxels | GPL-3.0 | Open (S) | Pure torch rasteriser and BVH, no nvdiffrast |
+| ComfyUI built-in bakers | Normal, AO, texture from views/voxels | GPL-3.0 | Open (S) | Pure torch rasteriser and BVH, no nvdiffrast. Our texture stage bakes after them, in `stages/native/mesh` |
 | [LODTailor Bake Forger](https://github.com/Mstafa-awad/LODTailor-Bake-Forger) v1.2 | Colour, normal, roughness, metallic, emission, AO | GPL-3.0+ | Open (S) | A wrapper around background Blender; AO was black in the video |
 | Anazurie `stages/bake/run.py` (today) | Tangent-space normal | ours | — | CPU, KD-tree nearest vertex |
 
@@ -343,7 +343,7 @@ Anazurie's own stages currently use none of nvdiffrast, pytorch3d, pymeshlab or 
 | [Anymate](https://github.com/yfde/Anymate) | Rig + skin baseline | HF card Apache | Open (V card) | — | — | Weaker |
 | [RigNet](https://github.com/zhan-xu/RigNet) | 2020 baseline | GPL-3.0 | Open | — | — | Obsolete |
 
-**Built as the `rig` stage (2026-12-14):** SkinTokens through the Aero-Ex node pack on the private ComfyUI, full-precision weights by default. Four seeds are tried and scored by a bend test, agreement between tries, distance from surface to bones and joints inside the body; the best is kept and its weights are made equal across UV seams, smoothed, pruned and capped at four bones. **Measured here (RTX 4070):** about 25 s for four tries, 2 to 4 s a try, about 2.2 GB of graphics memory; 27 bones on the frog, 39 on the lion. Checked in three.js against the stage's own posing. The INT8 weights run and scored slightly worse on two models. Rigging the 177,000-vertex detailed model gave 42 to 92 bones depending on the seed, so only the game model is rigged. Figures and shortcomings in `docs/build-plan.md`.
+**Built as the `rig` stage (2026-12-14):** SkinTokens, first through the Aero-Ex node pack on a private ComfyUI and since 2026-12-28 with networks of our own (`stages/native/skintokens`), full-precision weights by default. Four seeds are tried and scored by a bend test, agreement between tries, distance from surface to bones and joints inside the body; the best is kept and its weights are made equal across UV seams, smoothed, pruned and capped at four bones. **Measured here (RTX 4070):** 24 to 51 s for four tries, 1 to 10 s a try, up to 2.9 GB of graphics memory; 27 bones on the frog, 39 on the lion. Checked in three.js against the stage's own posing. The INT8 weights run and scored slightly worse on two models. Rigging the 177,000-vertex detailed model gave 42 to 92 bones depending on the seed, so only the game model is rigged. Figures and shortcomings in `docs/build-plan.md`.
 
 **Benchmark (SkinTokens paper, authors' numbers; lower is better)**
 
@@ -401,7 +401,7 @@ TokenRig's training set includes ModelsResource and VRoid, so the comparison is 
 | [MoMask](https://github.com/EricGuo5513/momask-codes) | MIT code; HumanML3D-derived weights | NC in effect | small, CPU-capable | BVH 22-joint | Stale since 2024 |
 | MoMask++, MotionGPT3, MDM, T2M-GPT, MotionStreamer, MotionLCM, DART and similar | mostly MIT code; AMASS/HumanML3D weights | NC in effect (S) | — | SMPL | Not checked individually |
 
-**Built as the `animate` stage (2026-12-14):** HY-Motion 1.0 (full model) through the Aero-Ex node pack on the private ComfyUI, in its own Python environment; only its generation and NPZ nodes are used, so the FBX SDK is not needed. Looping, retargeting, foot placement and holding, and the checks are our own code. **Measured here (RTX 4070):** about 40 s a clip, of which the Qwen3-8B text model on the processor is 20 to 35 s; 5.5 GB of graphics memory, 17 GB of system memory. Seven clips on one character. Figures and shortcomings in `docs/build-plan.md`.
+**Built as the `animate` stage (2026-12-14):** HY-Motion 1.0 (full model) in its own Python environment, first through the Aero-Ex node pack on a private ComfyUI and since 2026-12-28 by `stages/animate/hymotion.py`, which loads only Tencent's network files from that pack; the FBX SDK is not needed. Looping, retargeting, foot placement and holding, and the checks are our own code. **Measured here (RTX 4070):** about 16 s to read the descriptions, then 20 s for each clip of 5 s; 5.3 GB of graphics memory, 1 GB of system memory and up to 7.7 GB with model files that the system can drop. Seven clips on one character. Figures and shortcomings in `docs/build-plan.md`.
 
 ### Video → motion, hands, face
 

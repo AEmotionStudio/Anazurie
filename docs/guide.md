@@ -6,9 +6,13 @@ Everything the [README](../README.md) leaves out: each option in the page, the c
 
 ## Starting
 
+Start Anazurie from the applications menu, or in a terminal in its folder (`~/Anazurie`, unless you chose another):
+
 ```sh
 scripts/studio.sh
 ```
+
+If it is not installed yet, see [Setting up](#setting-up).
 
 Anazurie comes without models, so at the first start the page opens its **Models** window. Models for commercial use are on one side, those for non-commercial or research use on the other. Tick the ones you want, or begin with a ready-made choice:
 
@@ -19,7 +23,7 @@ Each model is listed with its size, its licence, a link and a plain warning wher
 
 Models come from [our mirror](https://huggingface.co/AEmotionStudio/anazurie-models), and the files in [stages/mirror.json](../stages/mirror.json) are checked against known checksums. Only when the mirror cannot be used is the same file fetched from its original page, at a fixed version and with the same check. The licences are the same wherever a file comes from. HY-Motion has [a mirror of its own](https://huggingface.co/AEmotionStudio/anazurie-hy-motion), because its licence applies only outside the EU, the UK and South Korea.
 
-After that, the same command builds anything that is out of date, then shows the start-up screen and a link such as `http://127.0.0.1:7860/?token=…`. Open it in a browser. The link carries a one-session key; without it the server refuses requests. Stop with Ctrl-C.
+Each start builds anything that is out of date, then shows the start-up screen and a link such as `http://127.0.0.1:7860/?token=…`. From the menu the page opens by itself; from a terminal, open the link in a browser, or start with `scripts/studio.sh serve --open`. The link carries a one-session key; without it the server refuses requests. Stop with Ctrl-C, or close the terminal window.
 
 The start-up screen reports the machine (system, CPU, memory, graphics card and its free memory, free disk), the settings in use (memory cap, any `STUDIO_*` variables), each stage with the models it needs and whether they are installed (a missing one says how to get it), the jobs on disk, and warnings, for example too little free graphics memory for a job. After that, the terminal keeps a line for each event (a stage started, finished, failed with the path of its log, a job waiting for a check) under a status area that shows the running job's stage, progress and time, with the graphics card, memory and disk below it. `scripts/studio.sh run` shows the same.
 
@@ -41,8 +45,8 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 ### Starting a job
 
 - **What to make** fills in the settings for a common goal. Low-poly makes a 20,000-triangle model with a 2K texture; Max detail makes a one-million-triangle model with a 4K normal map; Game character adds the low-poly game mesh with its textures and a rig; Animated character adds motion clips to that, and redraws a photo in a neutral pose first (switch that off for an animal). Settings can still be changed after picking one.
-- **Check the cut-out and the rough shape before going on** stops the job twice: after a few seconds, to show how the object was cut out of the photo, and after about a minute, to show the rough shape before the slow detail pass. Set **Rough shapes to try** (Shape settings) to 2–4 to get several shapes to choose from; the one on screen when you press the button is the one used. Each extra shape adds about a minute and a half.
-- **From a description** draws a picture (about 30 seconds) and builds the model from it. Say what the object is, what it is made of and its colours; one object works best. Tick the check box to see the picture first: **Looks right, continue** goes on, **Try another picture** draws a new one. **Frame it for 3D** (Picture from text settings, on by default) adds to your words that the picture should show one whole object from the front on plain white in even light, which is what the later stages build best from. **Drawing model** picks Qwen-Image 2.1, MOSS-Image or FLUX.2 klein 4B; the last two may be used commercially.
+- **Check the cut-out and the rough shape before going on** stops the job twice: after a few seconds, to show how the object was cut out of the photo, and after about a minute and a half, to show the rough shape before the slow detail pass. Set **Rough shapes to try** (Shape settings) to 2–4 to get several shapes to choose from; the one on screen when you press the button is the one used. Each extra shape adds about a minute and a half.
+- **From a description** draws a picture (15 to 25 seconds, or a little over a minute with MOSS-Image) and builds the model from it. Say what the object is, what it is made of and its colours; one object works best. Tick the check box to see the picture first: **Looks right, continue** goes on, **Try another picture** draws a new one. **Frame it for 3D** (Picture from text settings, on by default) adds to your words that the picture should show one whole object from the front on plain white in even light, which is what the later stages build best from. **Drawing model** picks Qwen-Image 2.1, MOSS-Image or FLUX.2 klein 4B; the last two may be used commercially.
 - **A photo with a transparent background** is used as it is: your own cut-out replaces the automatic one.
 - **Redraw it in a neutral pose** (Neutral pose settings, off by default) is for characters on two legs that should get a skeleton. The character is redrawn upright with its arms away from its body, and the model is built from that drawing. Use it when the picture shows the arms close to the body, or the character sitting or crouching. It takes about half a minute. The drawing is close to the picture but not identical, and things held in the hands are usually left out, so tick the check box and compare it first. FLUX.2 klein 4B, the first choice, keeps the body shape closest; Qwen-Image 2.1 tends to make stout characters slimmer.
 - **Cut-out model** (Cut-out settings) picks what removes the background. **BEN3**, the first choice, leaves no pale fringe around hair and fur and copes better with a busy background, but may trim the thinnest strands. **BiRefNet-V2** has the most exact edges of the three and keeps fine strands of hair and fur, but may keep lettering that is in the picture, and leaves glass solid, so a glass dome is not made clear. **BiRefNet** is the older version, which other steps need anyway.
@@ -50,11 +54,11 @@ Best photos: one object, seen from the front, in flat even light. Shadows and hi
 
 ### Shape and texture
 
-- **Detail reference** (off by default) first turns the photo into a normal map, and the detail pass follows that instead of the photo. It gives crisper surface detail and adds about a minute. It can change small features such as eyes and add relief that your picture does not have, so no preset switches it on; look at **Detail reference** to see what it made. With FLUX.2 klein 4B as the drawing model it makes a grey clay render instead of a normal map.
-- **Rough-shape model** (Shape settings) switches the rough shape from TRELLIS.2 to VecShape. TRELLIS.2, the default, takes about a minute against two, gives a cleaner shape with no tears, and is the better choice for most pictures. It may turn the object to face its own way rather than the photo's, and it needs the cut-out stage left on (or a photo with a transparent background). VecShape is the model Direct3D-V3 was published with and works without a cut-out.
-- **Four views** (off by default) draws the object from the front, left, back and right with Qwen-Image 2.1 (about a minute and a half) or FLUX.2 klein 4B (under a minute), and **Rough-shape model: Pixal3D** (Shape settings) builds the rough shape from those four views instead of the photo alone. Choosing Pixal3D in the page switches Four views on for you, and the page warns when only one of the two is on; on the command line, set both. Worth trying when TRELLIS.2 gets the sides or back of a character wrong; on flat or thin objects the drawn side views are often wrong, and then so is the shape. Tick the check box to see the four views first: **Draw another turnaround** tries a new seed. Needs Pixal3D among your models.
-- **Texture model** (Texture settings) chooses between UltraTex, which is the sharpest and keeps closest to the picture but may not be used commercially, and TRELLIS.2, which may. TRELLIS.2 is softer, most of all in faces and small patterns. It can only colour a model whose rough shape came from TRELLIS.2 or Pixal3D, not your own rough mesh.
-- **Detail model** (Shape settings) switches the detail pass from Direct3D-V3 1.1 to Hi3D v1.0. Both build on the same rough shape, so it is a second opinion when the first result is not what you wanted: tick the rough-shape check, or use **Run again from here** on Shape. Hi3D needs to be among your models (**Models**, at the bottom of the rail). At the default 1024 it takes about two minutes; at 1536, about five.
+- **Detail reference** (off by default) first turns the photo into a normal map, and the detail pass follows that instead of the photo. It gives crisper surface detail and adds half a minute to a minute. It can change small features such as eyes and add relief that your picture does not have, so no preset switches it on; look at **Detail reference** to see what it made. With FLUX.2 klein 4B as the drawing model it makes a grey clay render instead of a normal map.
+- **Rough-shape model** (Shape settings) switches the rough shape from TRELLIS.2 to VecShape. TRELLIS.2, the default, takes about a minute and a half against two, gives a cleaner shape with no tears, and is the better choice for most pictures. It may turn the object to face its own way rather than the photo's, and it needs the cut-out stage left on (or a photo with a transparent background). VecShape is the model Direct3D-V3 was published with and works without a cut-out.
+- **Four views** (off by default) draws the object from the front, left, back and right with Qwen-Image 2.1 (about a minute and a half) or FLUX.2 klein 4B (about a minute), and **Rough-shape model: Pixal3D** (Shape settings) builds the rough shape from those four views instead of the photo alone. Choosing Pixal3D in the page switches Four views on for you, and the page warns when only one of the two is on; on the command line, set both. Worth trying when TRELLIS.2 gets the sides or back of a character wrong; on flat or thin objects the drawn side views are often wrong, and then so is the shape. Tick the check box to see the four views first: **Draw another turnaround** tries a new seed. Needs Pixal3D among your models.
+- **Texture model** (Texture settings) chooses between UltraTex, which is the sharpest and keeps closest to the picture but may not be used commercially, and TRELLIS.2, which may. TRELLIS.2 is softer, most of all in faces and small patterns. It can only colour a model whose rough shape came from TRELLIS.2 or Pixal3D, not your own rough mesh. TRELLIS.2 takes about two minutes. UltraTex takes about three, and more with a larger **View resolution**: about four at 1536 and seven and a half at 2048.
+- **Detail model** (Shape settings) switches the detail pass from Direct3D-V3 1.1 to Hi3D v1.0. Both build on the same rough shape, so it is a second opinion when the first result is not what you wanted: tick the rough-shape check, or use **Run again from here** on Shape. Hi3D needs to be among your models (**Models**, at the bottom of the rail). At 1536 it takes about five and a half minutes, at the default 1024 less.
 - **Your own rough mesh** and **More pictures** go with a single photo: a rough mesh (GLB, OBJ or PLY), and your own clay render or normal map. A rough mesh of your own skips the rough-shape model. More pictures also takes photos of the back, sides, top and bottom for the texture; without them the unseen sides are made up from the front photo.
 
 ### Game characters
@@ -85,7 +89,9 @@ A joint in the wrong place can be put right by hand: show **Rigged model** or **
 
 **Paint weights**, beside Place bones, shows how strongly one bone moves the skin, from blue (not at all) to red (alone), and lets you paint it: **Add**, **Take away** or **Even out**, with a size and strength, on both sides at once if you like; Alt-click picks the bone that moves a spot most, and a clip can be played to see the result. **Whole piece** gives a whole separate piece of the mesh to the bone with one click: choose the hand and click a sword modelled with the character, and it stays stiff in the hand. **Apply** runs the Rig step again in a few seconds, with your weights put over the ones it made, and what follows.
 
-**Weapon**, in the **Move** panel, joins a model to the right or left hand: a GLB file, or the game model of another job. It hangs from a bone of its own, moves with every clip and goes into every export; its colours share the character's textures, at half their size. By itself the narrower end of the model goes into the palm, pointing forward, 45 % as long as the character is tall. **Place in the view** moves it, turns it and makes it larger or smaller with handles; **Apply** runs the Rig step again in seconds. Needs SkinTokens among your models, takes about 25 seconds and about 2.2 GB of graphics memory.
+**Weapon**, in the **Move** panel, joins a model to the right or left hand: a GLB file, or the game model of another job. It hangs from a bone of its own, moves with every clip and goes into every export; its colours share the character's textures, at half their size. By itself the narrower end of the model goes into the palm, pointing forward, 45 % as long as the character is tall. **Place in the view** moves it, turns it and makes it larger or smaller with handles; **Apply** runs the Rig step again in seconds.
+
+The whole Skeleton step takes 25 to 50 seconds and up to 3 GB of graphics memory, and needs SkinTokens among your models.
 
 #### Clips from words
 
@@ -111,7 +117,7 @@ Add a video under **Your own clips** in the **Move** panel, and your model does 
 
 #### Which motion model
 
-**Motion model** (Clips settings) picks what makes the motion of a two-legged character. **Kimodo** is free to use commercially in every country, small (2.5 GB) and quick: a few seconds a clip, 2.5 GB of graphics memory. **HY-Motion 1.0** is livelier in big moves such as punches and dancing, but takes 15 GB of disk, about 45 seconds a clip, about 5.5 GB of graphics memory and 17 GB of system memory, and its licence does not allow use in the EU, the UK or South Korea; read it before using the clips.
+**Motion model** (Clips settings) picks what makes the motion of a two-legged character. **Kimodo** is free to use commercially in every country, small (2.5 GB) and quick: a few seconds a clip, 2.5 GB of graphics memory. **HY-Motion 1.0** is livelier in big moves such as punches and dancing, but takes 15 GB of disk, about 20 seconds a clip after about 20 seconds to begin, and about 5.5 GB of graphics memory, and its licence does not allow use in the EU, the UK or South Korea; read it before using the clips.
 
 #### Creatures
 
@@ -207,17 +213,64 @@ Results land in `jobs/<job>/`: `bake/final.glb` is the finished model, `texture/
 
 ## Setting up
 
-Needs: an NVIDIA card with 12 GB (RTX 20 series or newer) and driver 580 or newer, Linux as new as Ubuntu 22.04, `git`, `curl`, a C++ compiler (`g++`), for NeDO the libraries `libgl1` and `libopengl0` (most desktops have the first), [`uv`](https://docs.astral.sh/uv/), a [Rust](https://rustup.rs) toolchain, [Node](https://nodejs.org) 20.19, 22.12 or newer with `pnpm` (the one in Ubuntu 22.04 and 24.04 is too old), and 80 to 130 GB of disk for the two ready-made choices with their Python environments.
+You need Linux as new as Ubuntu 22.04 on a 64-bit Intel or AMD processor, an NVIDIA card with 12 GB (RTX 20 series or newer) with NVIDIA's driver 580 or newer, and 80 to 130 GB of disk for the two ready-made choices of models with their Python environments. Then one command does the rest:
 
 ```sh
-scripts/studio.sh
+curl -fsSL https://raw.githubusercontent.com/AEmotionStudio/Anazurie/main/install.sh | bash
 ```
 
-The page asks for the models at the first start, then sets up the Python environments and downloads what you chose. Nothing has to be compiled for the graphics card: the two CUDA extensions come ready-made, and only where they do not load is NVIDIA's CUDA toolkit needed to build them. A download that was stopped goes on where it was when you save your choice under **Models** again, and files already in a ComfyUI models folder are not fetched twice.
+If the system says that `curl` is not found, install it first, on Ubuntu with `sudo apt install curl`. This is what the command does:
 
-**After an update**, start Anazurie as usual. When a setup script has changed, or an earlier setup broke off, the start-up screen says so; open **Models** and press **Save and update**, and only what changed is done again. The Python packages are installed in the versions Anazurie was tested with, listed in `scripts/versions`.
+1. **It looks for what only your system can give:** git, curl, a C++ compiler, xz and two OpenGL libraries. If one is missing, it names it, asks for your password and installs it with apt, dnf, pacman or zypper. With another package manager it stops and says what to install.
+2. **It fetches Anazurie** into `~/Anazurie`.
+3. **It gets the programs Anazurie is built with:** [uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org), [pnpm](https://pnpm.io) and [Rust](https://rustup.rs). They go into the folder `.programs` inside Anazurie's own; one you already have is used when it is new enough, and is not changed.
+4. **It builds Anazurie,** which takes a few minutes the first time, adds it to your applications menu, starts it and opens the page.
 
-The setup scripts can still be run by hand; each one says at its top what it does. `setup-geometry.sh`, `setup-bridge.sh` and `setup-texture.sh` install programs only. The others (`setup-ben3.sh`, `setup-birefnet-v2.sh`, `setup-trellis.sh`, `setup-pixal3d.sh`, `setup-hi3d.sh`, `setup-retopo.sh`, `setup-autoremesher.sh`, `setup-hullyeah.sh`, `setup-rig.sh`, `setup-animate.sh`, `setup-kimodo.sh`, `setup-unimate.sh`, `setup-library.sh`, `setup-mocapanything.sh`, `setup-parts.sh`, `setup-geosam2.sh`) also download models, under the licences listed [below](#licences), without asking.
+It does not install NVIDIA's driver, only says when it finds none. It downloads no models: you choose those in the page, which then sets up the Python environments they need. Nothing has to be compiled for the graphics card: the two CUDA extensions come ready-made, and only where they do not load is NVIDIA's CUDA toolkit needed to build them. A download that was stopped goes on where it was when you save your choice under **Models** again.
+
+**Options.** They go after `bash -s --`, and another folder before `bash`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/AEmotionStudio/Anazurie/main/install.sh | bash -s -- --no-start   # install, do not start
+curl -fsSL https://raw.githubusercontent.com/AEmotionStudio/Anazurie/main/install.sh | bash -s -- --no-menu    # no entry in the applications menu
+curl -fsSL https://raw.githubusercontent.com/AEmotionStudio/Anazurie/main/install.sh | ANAZURIE_DIR=/big/disk/Anazurie bash   # another folder
+```
+
+If you have fetched the folder yourself, with `git clone`, run `./install.sh` in it; it knows the same two options.
+
+**Models you already have.** If there is a ComfyUI on this computer, the model files in `~/ComfyUI/models` are found and not downloaded again. If its models are somewhere else, name that folder in `MAIN_COMFY_MODELS` each time you start Anazurie: `MAIN_COMFY_MODELS=/big/disk/models scripts/studio.sh`. Anazurie only reads there, and does not need ComfyUI itself.
+
+### Updating
+
+Stop Anazurie and run the same command again, with the same `ANAZURIE_DIR` if you gave one. It fetches the newest version, builds it and starts it; your models, settings and jobs stay. In a folder that you cloned yourself, use `git pull` and then `./install.sh`.
+
+When a setup script has changed, or an earlier setup broke off, the start-up screen says so; open **Models** and press **Save and update**, and only what changed is done again. Models that are there already are not downloaded again. The Python packages are installed in the versions Anazurie was tested with, listed in `scripts/versions`.
+
+### Moving and removing
+
+**To move Anazurie,** for example to a larger disk, stop it, move the folder and leave a link in the old place:
+
+```sh
+mv ~/Anazurie /big/disk/Anazurie
+ln -s /big/disk/Anazurie ~/Anazurie
+```
+
+The link is needed, because the folder holds links to its model files by their full path; without it, models seem to be missing. The menu entry goes on working through the link.
+
+**To remove it,** save what you want to keep from `jobs`, then:
+
+```sh
+~/Anazurie/scripts/menu.sh remove   # takes it out of the applications menu
+rm -rf ~/Anazurie
+```
+
+If you moved the folder as above, `~/Anazurie` is only the link; delete the real folder as well.
+
+What stays in your home folder is what uv and pnpm keep of their downloads, in `~/.cache/uv`, `~/.local/share/uv` and `~/.local/share/pnpm`, and Rust in `~/.cargo` if you had your own. Other projects may use those too. Programs that were installed with your password stay as well.
+
+### The setup scripts
+
+**Save and download** runs these by itself. They can also be run by hand; each one says at its top what it does. `setup-geometry.sh`, `setup-bridge.sh` and `setup-texture.sh` install programs only; the environment of `setup-texture.sh` (6 GB) serves every step that draws, paints or makes a skeleton. The others (`setup-ben3.sh`, `setup-birefnet-v2.sh`, `setup-trellis.sh`, `setup-pixal3d.sh`, `setup-hi3d.sh`, `setup-retopo.sh`, `setup-autoremesher.sh`, `setup-hullyeah.sh`, `setup-rig.sh`, `setup-animate.sh`, `setup-kimodo.sh`, `setup-unimate.sh`, `setup-library.sh`, `setup-mocapanything.sh`, `setup-parts.sh`, `setup-geosam2.sh`) also download models, under the licences listed [below](#licences), without asking.
 
 LATO.2's code and the `sakalond/ComfyUI-LATO2` runners that start it are kept in `stages/retopo/vendor` at pinned commits; the runners replace LATO.2's compiled extensions with plain Python and rebuild its faces into one closed surface. Weights go to `models/lato2`. AutoRemesher's AppImage is checked against the copy we tested and unpacked into `stages/retopo/vendor/autoremesher`, so it needs no FUSE.
 
@@ -231,17 +284,19 @@ BEN3 runs in the geometry stage's Python environment, so `setup-geometry.sh` has
 
 MoCapAnything V2 runs there too, beside BEN3, so `setup-geometry.sh` and `setup-ben3.sh` have to come before `setup-mocapanything.sh`. Its weights and its two readers (2.6 GB in all) come from their publishers, not from our mirror.
 
-Hi3D runs on the private ComfyUI described below, through the `Aero-Ex/ComfyUI-Hi3D` node pack, which is kept in `stages/geometry/vendor/comfy_nodes` at a pinned commit. The script downloads one INT8 file (4.3 GB) that we made from the official weights; with `--convert` it makes that file here from the official weights instead (7.7 GB more to download, under a minute on the graphics card). Two image encoders add 3 GB.
+Hi3D runs in the geometry stage's Python environment, so `setup-geometry.sh` has to come before `setup-hi3d.sh`. Its licence does not let its code be part of Anazurie, so the code is fetched from the `Aero-Ex/ComfyUI-Hi3D` repository into `stages/geometry/vendor/comfy_nodes` at a pinned commit. The weights are one INT8 file (4.3 GB) that we made from the official ones, and two image encoders (3 GB).
 
-TRELLIS.2 runs on the same private ComfyUI with ComfyUI's own nodes, so `scripts/setup-trellis.sh` only fetches weights: the INT8 model (5.3 GB), its shape decoder (1.1 GB) and the DINOv3 ViT-L image encoder (1.2 GB). It needs about 10 GB of free graphics memory while it runs.
+TRELLIS.2 and Pixal3D run in the same environment, and their networks are part of Anazurie, so `setup-trellis.sh` and `setup-pixal3d.sh` only fetch weights: for TRELLIS.2 the INT8 model (5.3 GB), its shape decoder (1.1 GB) and the DINOv3 ViT-L image encoder (1.2 GB); for Pixal3D 6.8 GB more. While they run, TRELLIS.2 took 3.3 GB of graphics memory and Pixal3D 5.1 GB.
 
-### The other ComfyUI
+SkinTokens' networks are part of Anazurie too, and `setup-rig.sh` only fetches weights (1.1 GB). It needs `setup-texture.sh` first.
 
-The concept, pose, enhance, turnaround, texture and rig stages, Hi3D, TRELLIS.2 and Pixal3D in the geometry stage, and HY-Motion in the animate stage run a private, headless ComfyUI in `stages/texture/ComfyUI`, started for each job and stopped after it. If you have a main ComfyUI at `~/ComfyUI`, its `models/` folder is read so weights are not downloaded twice. Nothing is ever written there.
+HY-Motion, Kimodo and UniMate share one Python environment in `stages/animate` (6 GB with all three). HY-Motion's network code is Tencent's and is not part of Anazurie; `setup-animate.sh` fetches it with the `Aero-Ex/ComfyUI-HyMotion` repository at a pinned commit.
+
+Neither of these two repositories needs ComfyUI here.
 
 ## When something goes wrong
 
-- **"another program is using the graphics card"** — a stage checks for enough free graphics memory before it starts, about 9.5 GB for the larger ones. If there is too little, it waits 20 seconds and looks once more. Close the other program (a second ComfyUI, a game, a local LLM) and use **Run again from here**. If another program takes the card while a stage is running, that stage runs out of memory, is tried once more, and then fails; the fix is the same.
+- **"another program is using the graphics card"** — a stage checks for enough free graphics memory before it starts, about 9.5 GB for the larger ones. If there is too little, it waits 20 seconds and looks once more. Close the other program (ComfyUI, a game, a local LLM) and use **Run again from here**. If another program takes the card while a stage is running, that stage runs out of memory, is tried once more, and then fails; the fix is the same.
 - **"tried twice"** — a step that crashes is run once more by itself. This one crashed both times, so trying again seldom helps. Its log has the output of both tries.
 - **Dents or dark specks on thin parts of a low-poly model** (a sword blade, for example) — 20,000 triangles is too few for that part. Raise **Triangles** under Mesh preparation with **Change settings or add steps**.
 - **Loose fragments or a wrong shape** — run Shape again with a new seed, or turn on the rough-shape check and retry until the shape is right.
@@ -249,8 +304,10 @@ The concept, pose, enhance, turnaround, texture and rig stages, Hi3D, TRELLIS.2 
 - **A joint of the skeleton in the wrong place** — choose **Place bones** under **Correct the rig** below the model and drag it.
 - **No usable skeleton, or limbs that stick together when the character moves** — switch on **Redraw it in a neutral pose** with **Change settings or add steps**. It builds the whole model again from the new drawing.
 - **A pale fringe on hair, ears or fur** — choose BEN3 as the **Cut-out model** with **Change settings or add steps**.
-- **Dark or streaky texture** — run Texture again with a new seed. It takes about 80 seconds and keeps the mesh.
+- **Dark or streaky texture** — run Texture again with a new seed. It takes two to three minutes and keeps the mesh.
+- **Thin parts of an older model show the colour of their other side** — that can happen when TRELLIS.2 paints a model again whose shape was made before 2026-12-28, because the same seed now gives a slightly different shape. Run Shape again, or paint with UltraTex.
 - **A stage was stopped for using too much memory** — the limit is 20 GB of RAM plus 4 GB of swap per stage. Raise it with `STUDIO_MEM_MAX=24G scripts/studio.sh` if the machine has room.
+- **"Anazurie still needs: …"** — a program it is built with is missing or too old. Run `./install.sh` in Anazurie's folder; it gets what is missing.
 - **"Anazurie is already running here"** — only one copy runs jobs at a time. Use the page that is already open, or stop the other one (Ctrl-C in its terminal) first.
 - **"the full-detail mesh is gone"** — Free space removed it. Use **Run again from here** on Shape to rebuild it.
 - **The page says "Open the link printed in the terminal…"** — open the full link the server printed, including `?token=…`. A new key is made each time the server starts.
@@ -263,22 +320,22 @@ A job passes through nineteen stages, one at a time. Each stage is a separate pr
 
 | Stage | Folder | What it does | Typical time |
 |---|---|---|---|
-| Picture from text (optional) | `stages/concept` | Draws a picture from a description, with Qwen-Image 2.1, MOSS-Image or FLUX.2 klein 4B | about 30 s |
-| Neutral pose (optional) | `stages/pose` | Redraws a two-legged character upright with its arms away from its body, with FLUX.2 klein 4B or Qwen-Image 2.1 | about 30 s |
+| Picture from text (optional) | `stages/concept` | Draws a picture from a description, with Qwen-Image 2.1, MOSS-Image or FLUX.2 klein 4B | 15–25 s; about 70 s with MOSS-Image |
+| Neutral pose (optional) | `stages/pose` | Redraws a two-legged character upright with its arms away from its body, with FLUX.2 klein 4B or Qwen-Image 2.1 | 30–40 s |
 | Cut-out | `stages/cutout` | Removes the photo's background once, for every later stage, with BEN3, BiRefNet-V2 or BiRefNet | 6–8 s |
-| Detail reference (optional) | `stages/enhance` | Photo → normal map or clay render, with Qwen-Image 2.1 or FLUX.2 klein 4B | 50–80 s |
-| Four views (optional) | `stages/turnaround` | Front, left, back and right views for the Pixal3D rough shape, with Qwen-Image 2.1 or FLUX.2 klein 4B | about 90 s |
-| Shape | `stages/geometry` | TRELLIS.2 (or Pixal3D, or VecShape) rough mesh, then Direct3D-V3 1.1 (or Hi3D) detail | 4–5 min |
+| Detail reference (optional) | `stages/enhance` | Photo → normal map or clay render, with Qwen-Image 2.1 or FLUX.2 klein 4B | 25–55 s |
+| Four views (optional) | `stages/turnaround` | Front, left, back and right views for the Pixal3D rough shape, with Qwen-Image 2.1 or FLUX.2 klein 4B | about 95 s; about 65 s with klein |
+| Shape | `stages/geometry` | TRELLIS.2 (or Pixal3D, or VecShape) rough mesh, then Direct3D-V3 1.1 (or Hi3D) detail | 2–5 min, of which TRELLIS.2 about 85 s |
 | Clean-up | `stages/bridge` | Weld, cut away a generated ground plate (closing the soles), reduce to 300k faces, drop loose bits, normalise size | 5–10 s |
-| Texture | `stages/texture` | UV unwrap on the GPU, UltraTex or TRELLIS.2 colours, PBR maps | 75–90 s |
+| Texture | `stages/texture` | UV unwrap on the GPU, UltraTex or TRELLIS.2 colours, PBR maps | about 3 min with UltraTex, about 2 min with TRELLIS.2 |
 | Fine detail | `stages/bake` | Normal map from the full-detail mesh, on the CPU | about 10 s |
 | Low-poly mesh (optional) | `stages/retopo` | LATO.2 rebuilds the prepared mesh as a game mesh, part by part when PartLLM is set up (up to 8,000 vertices), otherwise in one go (up to 5,000) | 3–4 min (in one go: about 1 min) |
 | Low-poly UVs | `stages/unwrap` | UV islands for the low-poly mesh: our own seams and flattening, packed into one square by foil; skipped when there is no low-poly mesh | 10–30 s |
 | Low-poly textures | `stages/lowbake` | Colour, normal, and occlusion-roughness-metallic maps for the low-poly mesh, taken from the textured model; skipped when there is no low-poly mesh | about 1 min |
-| Skeleton | `stages/rig` | A skeleton and skin weights for the game model, from SkinTokens; the best of several tries. Bodies without limbs get a line of bones. Off unless asked for | about 25 s |
+| Skeleton | `stages/rig` | A skeleton and skin weights for the game model, from SkinTokens; the best of several tries. Bodies without limbs get a line of bones. Off unless asked for | 25–50 s |
 | Loose cloth (optional) | `stages/clothes` | Chains of spring bones from the hips in loose cloth below them (skirts, dresses, robes, coat tails, loincloths), the cloth bound to them and cut from the ankles | about 3 s |
 | Hair (optional) | `stages/hair` | Hair cards on chains of spring bones under the head, from HairDeck, for the hair face parsing finds on the model; the model's own hair is drawn in under the cards and bound to the same bones | about 35 s |
-| Clips | `stages/animate` | Motion clips from text (HY-Motion 1.0 or Kimodo for people, UniMate for creatures), from a video (MoCapAnything V2), from ready clips or from files of your own, fitted to the rig, looped and with feet held on the ground; loose parts such as tails and ears swing after the body. Off unless asked for | three clips: about 170 s with HY-Motion, 30 s with Kimodo, about 60 s with UniMate |
+| Clips | `stages/animate` | Motion clips from text (HY-Motion 1.0 or Kimodo for people, UniMate for creatures), from a video (MoCapAnything V2), from ready clips or from files of your own, fitted to the rig, looped and with feet held on the ground; loose parts such as tails and ears swing after the body. Off unless asked for | two clips: about 1 min with HY-Motion; three clips: 30 s with Kimodo, about 60 s with UniMate |
 | Face (optional) | `stages/face` | 53 face shapes under ARKit's names for a rigged character: MediaPipe finds the face, the ICT-FaceKit template's expressions are moved onto it, the lips are cut apart with a mouth inside, and blinks go into the clips | about 10 s |
 | Separate parts (optional) | `stages/parts` | PartLLM finds the parts, or GeoSAM2 those you click on; our own code cuts the model along their borders and closes the cuts | 1–2 min (only clicked parts: about 10 s) |
 | Files (optional) | `stages/export` | OBJ, FBX and GLB with skeleton and clips, packages for Godot, Unity and Unreal, STL, 3MF, STL of each part; levels of detail and collision shapes | 3 s; about 15 s with print files; about 40 s with levels of detail of a full-detail model |
@@ -287,6 +344,8 @@ Other folders:
 
 - `app/server` — the Rust program (`studio`): job queue, stage runner, local web server.
 - `app/ui` — the browser page (Svelte, TypeScript, Three.js).
+- `stages/native` — the networks of the drawing, painting, shape and skeleton models, and the mesh tools (closing, unwrapping, rendering, baking), in plain PyTorch. The files beside it (`stages/*.py`) are the way through each model, shared by the stages.
+- `install.sh` — fetches, builds and starts Anazurie; `.programs/` holds the programs it got.
 - `scripts/` — setup scripts, the launcher, and `capped.sh`, which runs every stage under a memory limit so a runaway stage is stopped without taking the desktop down.
 - `stages/models.toml` — every model, with its licence, size and source.
 - `models/` — downloaded weights (about 65 GB or 101 GB for the two ready-made choices), your choice of models and the licences you accepted. `jobs/` — one folder per job. Neither is tracked by git.
@@ -313,6 +372,12 @@ Every push runs these on GitHub; none of them needs a graphics card or the model
 (cd app/server && cargo test)
 (cd app/ui && pnpm check)
 uv run --no-project --python 3.12 --with-requirements stages/tests/requirements.txt pytest stages/tests
+```
+
+The tests of the models' networks need PyTorch and are left out without it. To run them too, once the drawing environment is set up:
+
+```bash
+uv run --no-project --python stages/texture/.venv/bin/python --with-requirements stages/tests/requirements.txt pytest stages/tests
 ```
 
 To see whether a change made the characters better or worse, `scripts/benchmark.py` runs the 16 characters of `benchmark/characters.toml` with the models on your machine, at 12 to 15 minutes each, and compares their figures with an earlier run. It also puts their pictures on one sheet, because much of what matters cannot be measured. `--help` shows how to run only some characters, or only the later stages.

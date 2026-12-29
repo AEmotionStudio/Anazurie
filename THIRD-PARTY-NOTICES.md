@@ -36,6 +36,31 @@ SOFTWARE.
 
 `stages/geometry/lean_forward.py` is adapted from `direct3d/models/lean.py` in Igor Aherne's fork of Direct3D-V3, made for [spellcast3d](https://github.com/IgorAherne/spellcast3d) (commit a51e6aa). It is under the same MIT licence as above, with the same copyright line. What was changed is listed at the top of the file.
 
+### Networks and mesh tools written after ComfyUI
+
+Anazurie runs its models with its own programs. Most of the networks in `stages/native`, the mesh tools in `stages/native/mesh`, and the files that lead through each model (`stages/*lib.py`, `stages/texture/run.py` and `stages/animate/hymotion.py`) were written after [ComfyUI](https://github.com/comfyanonymous/ComfyUI) v0.48.2, which is under the GNU General Public License, version 3, like Anazurie. Each file says at its top which part of ComfyUI it follows and what was changed.
+
+Much of that code comes from others in turn, and keeps their licences:
+
+| Work | Copyright | Licence | Where |
+|---|---|---|---|
+| [FLUX.2](https://github.com/black-forest-labs/flux2): the drawing network and its VAE | Black Forest Labs | Apache-2.0, [text](stages/native/flux2.LICENSE) | `stages/native/flux2.py` |
+| [Transformers](https://github.com/huggingface/transformers): Qwen3, Qwen3-VL, Qwen3.5, DINOv2, DINOv3 and CLIP | The Hugging Face team; the Qwen team, Alibaba Group; Meta AI; the OpenAI team authors | Apache-2.0, [text](stages/native/flux2.LICENSE) | `flux2.py`, `qwen.py`, `moss.py`, `dinov2.py`, `dinov3.py` and `skintokens/writing.py` in `stages/native`; `stages/animate/hymotion.py` |
+| [Diffusers](https://github.com/huggingface/diffusers): the drawing network of Qwen-Image 2.1 | 2025 Qwen-Image Team, The InstantX Team and The HuggingFace Team | Apache-2.0, [text](stages/native/flux2.LICENSE) | `stages/native/qwen.py` |
+| [Wan 2.2](https://github.com/Wan-Video/Wan2.2): the layout of the VAE | 2024-2025 The Alibaba Wan Team Authors | Apache-2.0, [text](stages/native/flux2.LICENSE) | `stages/native/qwen.py` |
+| [MOSS-Image](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT): the drawing network | OpenMOSS Team | Apache-2.0, [text](stages/native/flux2.LICENSE) | `stages/native/moss.py` |
+| [NAF](https://github.com/valeoai/NAF) | valeo.ai | Apache-2.0, [text](stages/native/flux2.LICENSE) | `stages/native/dinov3.py` |
+| [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) | 2024 ZhengPeng | MIT, [text](stages/native/birefnet.LICENSE) | `stages/native/birefnet.py` |
+| [TRELLIS.2](https://github.com/microsoft/TRELLIS.2) | Microsoft Corporation | MIT, [text](stages/native/trellis2.LICENSE) | `trellis2.py`, `trellis2_sparse.py` and `trellis2_vae.py` in `stages/native` |
+| [Pixal3D](https://github.com/TencentARC/Pixal3D): the views, seen from the cells of the grid | 2026 Tencent | MIT, [text](stages/native/pixal3d.LICENSE) | `stages/native/trellis2.py` |
+| [SkinTokens](https://github.com/VAST-AI-Research/SkinTokens), by way of [ComfyUI-SkinTokens](https://github.com/Aero-Ex/ComfyUI-SkinTokens) by Aero-Ex | 2025 VAST-AI-Research | MIT, [text](stages/native/skintokens/LICENSE) | `stages/native/skintokens` |
+
+The mesh tools follow the methods of [CuMesh](https://github.com/JeffreyXiang/CuMesh) (closing a surface by dual contouring) and CelloCut ([arXiv 2605.17853](https://arxiv.org/abs/2605.17853)) as ComfyUI does. No code was copied from either project directly.
+
+### Word lists
+
+`stages/assets/qwen_merges.txt` and `stages/assets/qwen35_words.txt.xz` are the word lists of the Qwen models, by the Qwen team, Alibaba Group, under Apache-2.0 ([text](stages/assets/qwen_merges.LICENSE)).
+
 ### Fonts
 
 The page carries one font, under the SIL Open Font License, version 1.1. The files are unchanged copies of the Latin and extended Latin files from [Fontsource](https://github.com/fontsource/font-files), and a copy of the licence, `OFL.txt`, lies beside them.
@@ -148,7 +173,7 @@ None of this is part of the repository. Each item is downloaded to the user's ma
 
 | Program | Licence | How it is used |
 |---|---|---|
-| [ComfyUI](https://github.com/comfyanonymous/ComfyUI) | GPL-3.0 | Started as a separate program, spoken to over local HTTP |
+| [uv](https://github.com/astral-sh/uv), [Node.js](https://github.com/nodejs/node), [pnpm](https://github.com/pnpm/pnpm), [Rust](https://github.com/rust-lang/rust) | MIT or Apache-2.0; MIT; MIT; MIT or Apache-2.0 | Fetched by `install.sh` into `.programs` when the computer does not have them; Anazurie is built with them |
 | [ComfyUI-LATO2](https://github.com/sakalond/ComfyUI-LATO2) | GPL-3.0 | Its runner is started as a separate program |
 | [LATO.2](https://github.com/LoHhhha/LATO.2) | MIT | Run by ComfyUI-LATO2 |
 | [AutoRemesher](https://github.com/huxingyi/autoremesher) 1.2.0 | MIT; the Qt libraries inside its AppImage LGPL-3.0, as separate shared libraries | Started as a separate program by the low-poly stage, when chosen |
@@ -158,9 +183,8 @@ None of this is part of the repository. Each item is downloaded to the user's ma
 | [BiRefNet-V2](https://huggingface.co/ZhengPeng7/BiRefNet-V2-DIS5K) | MIT | Loaded by the cut-out stage |
 | [BEN3](https://github.com/PramaLLC/BEN3) | MIT, says its README; there is no licence file | Loaded by the cut-out stage |
 | [VecShape](https://github.com/DreamTechAI/VecShape) | MIT, except parts adapted from FlashVDM (region attention in `decoder.py`, grid evaluation in `mesh.py`), which are under the Tencent Hunyuan FlashVDM Community License. That licence does not apply in the EU, the UK or South Korea. | Installed with the geometry stage; runs only when chosen as the rough-shape model |
-| [ComfyUI-Hi3D](https://github.com/Aero-Ex/ComfyUI-Hi3D) | Hi3D Open License Agreement 1.0 | Optional ComfyUI nodes |
-| [ComfyUI-SkinTokens](https://github.com/Aero-Ex/ComfyUI-SkinTokens) | MIT | Optional ComfyUI nodes |
-| [ComfyUI-HyMotion](https://github.com/Aero-Ex/ComfyUI-HyMotion) | States MIT; the HY-Motion model it runs has its own licence | Optional ComfyUI nodes |
+| [ComfyUI-Hi3D](https://github.com/Aero-Ex/ComfyUI-Hi3D) | Hi3D Open License Agreement 1.0; parts of TRELLIS, Pointcept and O-CNN in it MIT, FlexiCubes Apache-2.0 | Hi3D's own code in it is loaded by the geometry stage when Hi3D is chosen. The licence limits what it may be used for, so none of it is in this repository |
+| [ComfyUI-HyMotion](https://github.com/Aero-Ex/ComfyUI-HyMotion) | States MIT; its folder `hymotion` appears to be Tencent's own code, which we treat as under the Tencent HY-Motion Community License | The network, the body and the prompt texts in `hymotion` are loaded by the animate stage when HY-Motion is chosen. None of them is in this repository |
 | [Kimodo](https://github.com/nv-tlabs/kimodo) | Apache-2.0 | Run by the animate stage when chosen as the motion model |
 | [MoCapAnything V2](https://github.com/phongdaot/MocapAnything) | MIT | Its network is loaded by the animate stage to read a motion from a video |
 | [UniMate](https://github.com/Friedrich-M/UniMate) | MIT | Its network is loaded by the animate stage to move creatures |

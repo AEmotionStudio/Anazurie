@@ -2,6 +2,8 @@
 
 The project was called 3DStudio until 2026-12-19; the local folder and some paths below keep that name.
 
+Until 2026-12-28 many steps ran on a private ComfyUI in `stages/texture/ComfyUI`, and everything below that was written before then says so. They now run the models themselves: see [Without ComfyUI](#without-comfyui-2026-12-28) at the end.
+
 ## Context
 
 Anazurie is a local, single-user tool that turns a photo into a textured 3D model using Direct3D-V3 (geometry) and UltraTex (texture) on an RTX 4070 with 12 GB VRAM and 32 GB RAM. The project folder holds only `docs/stack-decision-review.md`; nothing is built.
@@ -18,7 +20,7 @@ Outcome wanted: a working photo → textured GLB pipeline first, proven on the c
 ## Route (decisions now fixed)
 
 - **Layout:** one folder per stage, each with its own uv venv, run one at a time as a separate process. No Docker/podman at runtime.
-- **Stages:** `geometry` (Direct3D-V3 + VecShape, official code) → `bridge` (cleanup, reduce, UV unwrap; no torch) → `texture` (second, minimal headless ComfyUI with the core UltraTex template).
+- **Stages:** `geometry` (Direct3D-V3 + VecShape, official code) → `bridge` (cleanup, reduce, UV unwrap; no torch) → `texture` (UltraTex; until 2026-12-28 on a second, minimal headless ComfyUI with its core template).
 - **Contract:** each stage is `run.py --job <dir>`; it reads inputs from the job folder, writes outputs plus `result.json`, and prints JSON progress lines. Each stage has a `stage.toml` describing command, inputs, outputs and settings; the UI builds its forms from it.
 - **Mesh handoff:** GLB, Y-up, centred, normalised to a unit box. Front axis to be fixed in Phase 3 against what UltraTex expects.
 - **Same torch pin in both torch venvs** (Python 3.12, torch 2.14.1 + cu130) so uv stores it once on btrfs.
@@ -34,7 +36,8 @@ Anazurie/
   docs/stack-decision-review.md # marked superseded, corrections noted
   stages/geometry/              # stage.toml, run.py, pyproject.toml, vendor/Direct3D-V3 (pinned), wheels/
   stages/bridge/                # stage.toml, run.py, pyproject.toml
-  stages/texture/               # stage.toml, run.py, ComfyUI/ (pinned tag), workflow/, extra_model_paths.yaml
+  stages/texture/               # stage.toml, run.py
+  stages/native/                # networks and mesh tools shared by the stages (since 2026-12-28)
   models/                       # shared weights: hf/ (HF_HOME), comfy/ (UltraTex files)
   jobs/<id>/                    # job.json, input/, geometry/, bridge/, texture/, logs/
   app/server/                   # Rust crate: `studio run` and `studio serve`
@@ -2712,3 +2715,37 @@ The library's dragon Fly Flap barely moved the wings of the film's dragon. In th
 **Checked.** The real step on a copy of the job, all three clips looked at in frames from the front and the side. All animal clips on every rig in `benchmark/runs` and `jobs`, and the eight library skeletons taken apart, with the code before and after: only this dragon differs. 231 stage tests (3 new).
 
 **Limits.** At the bottom of the beat a wing tip still passes close to, or a little into, a front leg. The new rules only act on wings held up in a pair, and on a tail when a wing was taken for it; a wingless animal whose tail lies curled on the ground may still have it read as a leg.
+
+## Without ComfyUI (2026-12-28)
+
+**Built.** Every step that ran on the private ComfyUI (v0.48.2) now runs its models in a program of its own. The networks and mesh tools are in `stages/native`, the way through each model in `stages/*lib.py`. Two models keep their own code outside the repository because of their licences, fetched at the same pinned commits as before: Hi3D (`native/hi3d.py` lends it the few names it asks of ComfyUI) and HY-Motion. `install.sh` installs and starts Anazurie with one command.
+
+**Compared**, old route against new, same input and seed, RTX 4070. One character per line unless it says otherwise, so these are samples, not averages. Card: graphics memory added, but for the drawing models, where it is the peak.
+
+| Step | Seconds, old | New | Card, old | New |
+|---|---|---|---|---|
+| Picture, klein 4B | 29 | 16 | 8.7 GB | 5.9 GB |
+| Picture, Qwen-Image 2.1 | 61 | 24 | 9.3 GB | 7.7 GB |
+| Picture, MOSS-Image | 55 | 72 | 10.0 GB | 6.3 GB |
+| Neutral pose, klein / Qwen | 35 / 40 | 29 / 38 | 9.2 / 9.8 GB | 7.6 / 8.7 GB |
+| Detail reference, klein / Qwen | 25 / 57 | 26 / 52 | 9.3 / 8.9 GB | 8.1 / 8.9 GB |
+| Four views, klein / Qwen | 48 / 112 | 65 / 95 | 9.1 / 9.2 GB | 7.7 / 9.4 GB |
+| Rough shape, TRELLIS.2 | 47 | 84 | 9.0 GB | 3.3 GB |
+| Rough shape, Pixal3D | 94 | 105 | 9.2 GB | 5.1 GB |
+| Hi3D at 1536 | 269 | 332 | 8.9 GB | 5.4 GB |
+| Texture, UltraTex, views of 1024 (princess) | 122 | 167 | 9.9 GB | 9.8 GB |
+| Texture, UltraTex, 1536 (fox) | 171 | 250 | 10.5 GB | 10.0 GB |
+| Texture, UltraTex, 2048 (fox) | 227 | 457 | 9.9 GB | 10.3 GB |
+| Texture, TRELLIS.2 (fox / frog) | 109 / 173 | 107 / 116 | 10.3 GB | 4.1 to 6.0 GB |
+| Skeleton, four tries (witch / robot / dragon) | 42 / 27 / 47 | 36 / 24 / 51 | 2.3 to 2.5 GB | 2.3 to 2.9 GB |
+| HY-Motion, two clips of 5 s, model only | 167 | 62 | not measured | 5.3 GB |
+
+**How close.** The mesh tools give the same result, or one within rounding. Given ComfyUI's state at each step, TRELLIS.2 and Pixal3D make the same cells, points and faces. Run whole, tiny differences in rounding grow, and the same seed gives another sample: the pictures differ by 24 to 44 dB with the same composition (one sheet of four views 17 dB, with two figures shifted), a TRELLIS.2 or Pixal3D shape lies 0.45 % of the model's size from the old one on average, and 30 of 80 skeletons have other bones. By the Skeleton step's own measure, those 80 are as good as the old ones (mean penalty 0.493 against 0.514). HY-Motion's clips stay within 0.8 cm.
+
+**Why slower.** ComfyUI uses compiled kernels (comfy-kitchen) for 8-bit products, sparse attention and closing a mesh. Closing the rough shape takes 28 s in PyTorch against 3. UltraTex paints with full attention; our own sparse attention was slower still. Against ComfyUI with full attention the colours agree to 37 to 42 dB.
+
+**TRELLIS.2 textures.** The old route's files carried material factors of 0.22 for colour, 0 for metallic and 0.5 for roughness, which made those models too dark and never metallic. The new files have 1, 1 and 1.
+
+**Limits.** On the frog, Pixal3D's colours came out weaker than before at one seed, blotchy on the cape; it looks like another sample, not a fault, but few characters were tried. Painting an old job again with TRELLIS.2 can put colours from the other side on thin parts. The 2048 view resolution leaves white patches on the fox's tail in both routes.
+
+**Not checked.** UltraTex at 768 and with texture sizes other than 4096; Qwen-Image's base model with the Turbo LoRA; cards other than the RTX 4070.

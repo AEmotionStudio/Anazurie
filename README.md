@@ -85,38 +85,34 @@ The files were checked in Blender, three.js and Unity. The Godot and Unreal pack
 
 - **Linux**, 64-bit, as new as Ubuntu 22.04. It does not run on Windows or macOS.
 - **An NVIDIA graphics card** with 12 GB, RTX 20 series or newer, with NVIDIA's driver 580 or newer, and about 10 GB of it free while a job runs. It was built and tested on an RTX 4070; other cards have not been tried yet.
-- **Memory:** it was built with 32 GB and swap. One step may use up to 20 GB.
+- **Memory:** 32 GB is best. The largest steps need about 12 GB for themselves.
 - **Disk space:** 80 to 130 GB for one of the two ready-made choices of models, with the programs they need.
-- **These programs:**
 
-  | Program | Version | Where from |
-  |---|---|---|
-  | git, curl, a C++ compiler (g++) | any | your system's package manager |
-  | [uv](https://docs.astral.sh/uv) | any recent one | its website; it also gets the right Python |
-  | [Node.js](https://nodejs.org) | 20.19, or 22.12 or newer | its website; the one in Ubuntu 22.04 and 24.04 is too old |
-  | [pnpm](https://pnpm.io) | any recent one | `npm install --global pnpm` |
-  | [Rust](https://rustup.rs) | a recent stable one | rustup |
-
-  Best quality also needs `libgl1` and `libopengl0` from your package manager. More in [Setting up](docs/guide.md#setting-up).
+Everything else is fetched for you.
 
 ## Start
 
+Open a terminal and paste this:
+
 ```sh
-git clone https://github.com/AEmotionStudio/Anazurie.git
-cd Anazurie
-scripts/studio.sh         # builds the page and the server, and prints the link to open
+curl -fsSL https://raw.githubusercontent.com/AEmotionStudio/Anazurie/main/install.sh | bash
 ```
 
-Open the link: the page works only on this computer. The first time, it asks which models you want. There are two ready-made choices:
+It puts Anazurie and what it needs into one folder of its own, `Anazurie` in your home folder, adds Anazurie to your applications menu and opens the page. It asks for your password only when your system lacks a program that has to come from its package manager, and says which. [What it does, and its options](docs/guide.md#setting-up).
+
+**Next time,** start Anazurie from the applications menu, or with `~/Anazurie/scripts/studio.sh`. To stop it, press Ctrl-C in its terminal window.
+
+The page works only on this computer. The first time, it asks which models you want. There are two ready-made choices:
 
 - **Commercial set** (65 GB), already ticked: only models whose licences allow commercial use, some within limits.
 - **Best quality** (101 GB): the sharpest textures, as in the film, but some of its models are for non-commercial use only, and one (HY-Motion) may not be used in the EU, the UK or South Korea.
 
-Accept the licences if it asks, and press **Save and download**. It fetches the models and sets up the programs they need, which can take hours on a slow line; then drop in a picture. You can add or remove models at any time under **Models**. Model files you already have in `~/ComfyUI` are used, not downloaded again. To stop Anazurie, press Ctrl-C in the terminal.
+Accept the licences if it asks, and press **Save and download**. It fetches the models and sets up the programs they need, which can take hours on a slow line; then drop in a picture. You can add or remove models at any time under **Models**. If you use ComfyUI, the model files it has in `~/ComfyUI/models` are used, not downloaded again.
 
 Or stay in the terminal:
 
 ```sh
+cd ~/Anazurie
 scripts/studio.sh models                                     # do this first
 scripts/studio.sh run photo.png                              # a textured model
 scripts/studio.sh run photo.png --preset animated-character  # with a skeleton and clips
@@ -150,13 +146,14 @@ Anazurie comes without models. You choose them in the page. **Each has a licence
 
 ## Updating and removing
 
-- **Update:** `git pull`, then start it again. When something has to be set up anew, the start-up screen says so; press **Save and update** under **Models**.
-- **Remove:** everything is inside the Anazurie folder; what you made is in `jobs`. Save what you want to keep, then delete the whole folder. uv, pnpm and Rust keep copies of what they downloaded in your home folder, which other projects may use too.
+- **Update:** stop Anazurie, then run the command from [Start](#start) again. It fetches the newest version and keeps your models and everything you made. When something has to be set up anew, the start-up screen says so; press **Save and update** under **Models**.
+- **Remove:** what you made is in `jobs` in the Anazurie folder. Save what you want to keep, then delete the whole folder. [The menu entry, and what is left in your home folder](docs/guide.md#moving-and-removing).
 
 ## Working on it
 
 - `app/server` (Rust) keeps the queue and serves the page, `app/ui` (Svelte) is the page.
 - `stages/<name>` holds one step each: `stage.toml` describes its settings, inputs and results, and a program does the work. The page and the command line are built from those descriptions.
+- `stages/native` holds the networks and mesh tools that several steps share, in plain PyTorch.
 - `stages/models.toml` lists the models, `stages/presets.toml` the ready-made settings.
 
 [How it is put together](docs/guide.md#how-it-is-put-together), the [tests](docs/guide.md#tests), the [changelog](CHANGELOG.md) and the [build log](docs/build-plan.md), with what was and was not checked.

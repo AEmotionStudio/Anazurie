@@ -24,10 +24,9 @@
 <!-- The pictures and films shown here live in the "README media" release, tag assets-v1, so the repository stays small.
      To replace one: gh release upload assets-v1 FILE --clobber -->
 
-[![Watch the film: a drawn fox becomes a 3D model, gets a skeleton and walks; a beaver dances, a dragon flies, and the whole cast moves together](https://github.com/AEmotionStudio/Anazurie/releases/download/assets-v1/anazurie-showcase.webp)](https://github.com/AEmotionStudio/Anazurie/releases/download/assets-v1/anazurie-showcase.mp4)
+[![Watch the film: a drawn fox becomes a 3D model, gets a skeleton and walks; a beaver dances, a dragon flies, and the whole cast moves together](https://github.com/AEmotionStudio/Anazurie/releases/download/assets-v1/anazurie-showcase.webp)](https://youtu.be/kVdSRN6lSJI)
 
-[▶ Watch the film with sound](https://github.com/AEmotionStudio/Anazurie/releases/download/assets-v1/anazurie-showcase.mp4)
-<!-- When the film is on YouTube, put its address here and take this comment away: • [on YouTube](https://youtu.be/...) -->
+[▶ Watch the film on YouTube](https://youtu.be/kVdSRN6lSJI) • [as a file](https://github.com/AEmotionStudio/Anazurie/releases/download/assets-v1/anazurie-showcase.mp4)
 
 *Every character in it was made with Anazurie, with the Best quality models, and none was touched up.*
 

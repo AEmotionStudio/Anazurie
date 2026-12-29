@@ -5,3 +5,5 @@ trimesh
 pyfqmr
 xatlas
 pytest
+safetensors
+tokenizers<1
